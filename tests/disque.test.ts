@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { execFileSync } from 'child_process'
+import { EventEmitter } from 'events'
 import {
   existsSync,
   mkdirSync,
@@ -19,6 +20,7 @@ import {
   nomsPris,
   renommer,
   statutGit,
+  surveiller,
   tousLesFichiers,
   transferer
 } from '../src/main/disque'
@@ -201,4 +203,23 @@ test('remplacer refuse de jeter le dossier qui contient la source', async () => 
   expect(jetes).toEqual([])
   expect(r.erreurs).toHaveLength(1)
   expect(existsSync(join(p, 'src', 'src', 'x.ts'))).toBe(true)
+})
+
+test('surveiller : relance la surveillance quand elle tombe en erreur, et le signale', async () => {
+  const ouverts: EventEmitter[] = []
+  const fermes: EventEmitter[] = []
+  const ouvrir = (() => {
+    const w = Object.assign(new EventEmitter(), { close: () => void fermes.push(w) })
+    ouverts.push(w)
+    return w
+  }) as unknown as typeof import('fs').watch
+  const recus: string[][] = []
+  const arreter = surveiller('/r', (c) => recus.push(c), { ouvrir, attente: 10 })
+  ouverts[0].emit('error', new Error('perdu'))
+  await new Promise((r) => setTimeout(r, 50))
+  expect(ouverts).toHaveLength(2)
+  expect(fermes).toEqual([ouverts[0]])
+  expect(recus).toEqual([['/r']])
+  arreter()
+  expect(fermes).toEqual([ouverts[0], ouverts[1]])
 })

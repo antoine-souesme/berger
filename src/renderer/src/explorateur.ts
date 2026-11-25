@@ -14,6 +14,7 @@ import {
 import {
   decoration,
   dossiersAPerimer,
+  dossiersOuverts,
   plage,
   type Entree,
   type GenreGit
@@ -45,6 +46,9 @@ let maison = ''
 // Le contenu des dossiers déjà lus, gardé tant que le disque ne le change pas.
 const cache = new Map<string, Liste>()
 const enLecture = new Set<string>()
+const aRelire = new Set<string>()
+// Les dossiers dépliés au dessin précédent (null avant le premier).
+let ouvertsAvant: string[] | null = null
 const gits = new Map<string, Git>()
 const gitPrevu = new Map<string, NodeJS.Timeout>()
 // Ce qui est choisi dans l'arbre (plusieurs avec ⌘-clic et ⇧-clic), le dernier
@@ -97,12 +101,14 @@ function dossiersDesSpaces(): Set<string> {
 }
 
 export function relire(dossier: string): void {
-  if (enLecture.has(dossier)) return
+  // Un changement pendant la lecture : on relira une fois celle-ci finie.
+  if (enLecture.has(dossier)) return void aRelire.add(dossier)
   enLecture.add(dossier)
   void window.berger.demander<Liste>('berger:dossier', { dossier }).then((r) => {
     enLecture.delete(dossier)
     cache.set(dossier, r)
     aRedessiner()
+    if (aRelire.delete(dossier)) relire(dossier)
   })
 }
 
@@ -341,6 +347,9 @@ function dessiner(): void {
     return
   }
   lignes = calculerLignes(liste)
+  const ouverts = lignes.filter((l) => l.dossier && estDeplie(l)).map((l) => l.chemin)
+  for (const d of dossiersOuverts(ouvertsAvant, ouverts)) if (cache.has(d)) relire(d)
+  ouvertsAvant = ouverts
   const spaces = dossiersDesSpaces()
   const enfants: HTMLElement[] = []
   let precedente: Ligne | null = null

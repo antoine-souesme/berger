@@ -137,6 +137,15 @@ export function dossiersAPerimer(changes: string[], affiches: string[]): string[
   return [...r]
 }
 
+// Les dossiers dépliés depuis le dessin précédent (rien au premier dessin, où
+// tout est encore à lire) : l'explorateur les relit, au cas où un changement
+// du disque n'aurait pas été signalé.
+export function dossiersOuverts(avant: string[] | null, apres: string[]): string[] {
+  if (avant === null) return []
+  const vus = new Set(avant)
+  return apres.filter((d) => !vus.has(d))
+}
+
 // ⇧-clic dans l'arbre : les lignes affichées de l'ancre jusqu'à la ligne
 // cliquée, dans un sens ou dans l'autre (la ligne seule si l'ancre a disparu).
 export function plage(chemins: string[], ancre: string | null, cible: string): string[] {

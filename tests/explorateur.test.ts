@@ -3,6 +3,7 @@ import {
   decoration,
   dossierDeCollage,
   dossiersAPerimer,
+  dossiersOuverts,
   lireStatutGit,
   MASQUES,
   nomDeCopie,
@@ -133,4 +134,10 @@ test('plage : de l’ancre à la ligne cliquée, dans les deux sens', async () =
   expect(plage(c, '/r/b', '/r/b')).toEqual(['/r/b'])
   expect(plage(c, '/ailleurs', '/r/b')).toEqual(['/r/b'])
   expect(plage(c, null, '/r/b')).toEqual(['/r/b'])
+})
+
+test('dossiersOuverts : ceux dépliés depuis le dessin précédent, rien au premier dessin', () => {
+  expect(dossiersOuverts(null, ['/p', '/p/src'])).toEqual([])
+  expect(dossiersOuverts(['/p'], ['/p', '/p/src', '/p/docs'])).toEqual(['/p/src', '/p/docs'])
+  expect(dossiersOuverts(['/p', '/p/src'], ['/p'])).toEqual([])
 })

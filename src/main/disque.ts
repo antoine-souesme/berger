@@ -165,28 +165,52 @@ export async function tousLesFichiers(racine: string): Promise<string[]> {
 }
 
 // Surveille une racine (récursif) ; les changements arrivent groupés toutes les 150 ms.
-export function surveiller(racine: string, changement: (chemins: string[]) => void): () => void {
-  let w: FSWatcher
+// Si la surveillance tombe en erreur, elle est relancée et la racine est
+// signalée comme changée (des changements ont pu être perdus entre-temps).
+export function surveiller(
+  racine: string,
+  changement: (chemins: string[]) => void,
+  o: { ouvrir?: typeof watch; attente?: number } = {}
+): () => void {
+  const ouvrir = o.ouvrir ?? watch
+  let w: FSWatcher | null = null
+  let arrete = false
+  let relance: NodeJS.Timeout | null = null
   const lot = new Set<string>()
   let minuteur: NodeJS.Timeout | null = null
-  try {
-    w = watch(racine, { recursive: true }, (_type, nom) => {
-      if (!nom) return
-      lot.add(join(racine, nom.toString()))
-      minuteur ??= setTimeout(() => {
-        minuteur = null
-        const chemins = [...lot]
-        lot.clear()
-        changement(chemins)
-      }, 150)
+  const demarrer = (): boolean => {
+    try {
+      w = ouvrir(racine, { recursive: true }, (_type, nom) => {
+        if (!nom) return
+        lot.add(join(racine, nom.toString()))
+        minuteur ??= setTimeout(() => {
+          minuteur = null
+          const chemins = [...lot]
+          lot.clear()
+          changement(chemins)
+        }, 150)
+      })
+    } catch {
+      return false
+    }
+    const courant = w
+    courant.on('error', () => {
+      if (arrete || w !== courant) return
+      courant.close()
+      w = null
+      relance = setTimeout(() => {
+        relance = null
+        if (!arrete && demarrer()) changement([racine])
+      }, o.attente ?? 1000)
     })
-    w.on('error', () => {})
-  } catch {
-    return () => {}
+    return true
   }
+  if (!demarrer()) return () => {}
   return () => {
+    arrete = true
     if (minuteur) clearTimeout(minuteur)
-    w.close()
+    if (relance) clearTimeout(relance)
+    w?.close()
   }
 }
 
