@@ -76,9 +76,27 @@ import { execFile, spawnSync } from 'child_process'
 type Mod = 'meta' | 'shift' | 'alt' | 'control'
 type LireSpace = (id: string) => Promise<unknown>
 
+let lireSpaceDuDocument: LireSpace = async () => null
+
+// Affiche un space avant d'y taper. S'il n'est pas dans le document (space de
+// test pas encore adopté, création ratée), Berger afficherait un autre space,
+// peut-être un d'Antoine, et les touches suivantes iraient dedans : on quitte.
+async function allerAuSpace(wc: Electron.WebContents, space: string | undefined): Promise<void> {
+  for (let i = 0; space && i < 10; i++) {
+    if ((await lireSpaceDuDocument(space)) !== null) {
+      wc.send('berger:scenario-space', { space })
+      return
+    }
+    await new Promise((r) => setTimeout(r, 300))
+  }
+  console.error(`[berger] scenario stopped: space ${space || '(none)'} is not in the document`)
+  app.exit(1)
+}
+
 export function jouerScenario(w: BrowserWindow, lireSpace: LireSpace): void {
   const scenario = process.env['BERGER_SCENARIO']
   if (!scenario) return
+  lireSpaceDuDocument = lireSpace
   // Jamais dans le dépôt : dans le dossier temporaire du système par défaut.
   const sortie = process.env['BERGER_SCENARIO_SORTIE'] ?? join(tmpdir(), 'berger-capture')
   const wc = w.webContents
@@ -378,7 +396,7 @@ export function jouerScenario(w: BrowserWindow, lireSpace: LireSpace): void {
         )
         space = r.space ?? ''
         console.log(`[berger] scenario: space d'essai ${space}`)
-        wc.send('berger:scenario-space', { space })
+        await allerAuSpace(wc, space)
       },
       () => touche('d', ['meta']),
       () => {
@@ -438,7 +456,7 @@ export function jouerScenario(w: BrowserWindow, lireSpace: LireSpace): void {
         )
         space = r.space ?? ''
         console.log(`[berger] scenario: space d'essai ${space}`)
-        wc.send('berger:scenario-space', { space })
+        await allerAuSpace(wc, space)
         // Le presse-papiers refuse d'écrire quand la fenêtre n'a pas le focus.
         w.focus()
       },
@@ -511,7 +529,7 @@ export function jouerScenario(w: BrowserWindow, lireSpace: LireSpace): void {
     const molette = (haut: number): Promise<void> =>
       wc.executeJavaScript(`window.bergerEssai?.editeur.setScrollTop(${haut})`)
     jouer([
-      [2000, () => wc.send('berger:scenario-space', { space })],
+      [2000, () => allerAuSpace(wc, space)],
       [3000, () => wc.send('berger:scenario-fichier', { chemin: fichier })],
       [4000, () => haut('ouvert')],
       [4100, () => molette(3000)],
@@ -652,7 +670,7 @@ export function jouerScenario(w: BrowserWindow, lireSpace: LireSpace): void {
       return
     }
     jouer([
-      [3500, () => wc.send('berger:scenario-space', { space })],
+      [3500, () => allerAuSpace(wc, space)],
       [6000, () => touche('w', ['meta'])],
       [
         7000,
@@ -751,20 +769,20 @@ export function jouerScenario(w: BrowserWindow, lireSpace: LireSpace): void {
         const r = await structure({ type: 'space.nouveau' })
         premier = r
         crees.push(r['space'])
-        wc.send('berger:scenario-space', { space: r['space'] })
+        await allerAuSpace(wc, r['space'])
       },
       () => cliquer('#zone-terminaux .panneau .corps'),
       () => taper(`cd ${dossier} && clear && git --no-pager log --oneline --graph`),
       async () => {
         const r = await structure({ type: 'space.nouveau' })
         crees.push(r['space'])
-        wc.send('berger:scenario-space', { space: r['space'] })
+        await allerAuSpace(wc, r['space'])
       },
       () => cliquer('#zone-terminaux .panneau .corps'),
       () => taper(`cd ${dossier} && clear`),
       () => structure({ type: 'space.renommer', space: crees[1], nom: 'site-vitrine' }),
       () => structure({ type: 'space.renommer', space: crees[0], nom: 'potager' }),
-      () => wc.send('berger:scenario-space', { space: crees[0] }),
+      () => allerAuSpace(wc, crees[0]),
       async () => {
         console.log(`[berger] scenario: demo panneau ${JSON.stringify(premier)}`)
         await structure({
@@ -964,7 +982,7 @@ export function jouerScenario(w: BrowserWindow, lireSpace: LireSpace): void {
         )
         space = r.space ?? ''
         console.log(`[berger] scenario: space d'essai ${space}`)
-        wc.send('berger:scenario-space', { space })
+        await allerAuSpace(wc, space)
       },
       async () => {
         const p = (await wc.executeJavaScript(
@@ -1075,7 +1093,7 @@ export function jouerScenario(w: BrowserWindow, lireSpace: LireSpace): void {
     }
     const largeur = Number(process.env['BERGER_SCENARIO_LARGEUR'] ?? 0)
     const liste: (() => void | Promise<void>)[] = [
-      () => wc.send('berger:scenario-space', { space }),
+      () => allerAuSpace(wc, space),
       // BERGER_SCENARIO_LARGEUR=<px> : tire le séparateur de l'explorateur de ce nombre de pixels.
       () => {
         if (largeur) glisser(351, 351 + largeur, 450)
@@ -1848,7 +1866,7 @@ async function jouerFenetreReglages(o: {
     'paper'
   ]
   if (space) {
-    wc.send('berger:scenario-space', { space })
+    await allerAuSpace(wc, space)
     await pause(1500)
     // Le premier onglet (le terminal du space de test), pas le fichier ouvert.
     touche('1', ['meta'])
@@ -1928,7 +1946,7 @@ async function jouerFenetreReglages(o: {
   await fermer()
 
   if (space) {
-    wc.send('berger:scenario-space', { space })
+    await allerAuSpace(wc, space)
     await pause(1500)
     // Le premier onglet (le terminal du space de test), pas le fichier ouvert.
     touche('1', ['meta'])
@@ -1965,7 +1983,7 @@ async function jouerFenetreReglages(o: {
   )
   await fermer()
   if (space) {
-    wc.send('berger:scenario-space', { space })
+    await allerAuSpace(wc, space)
     await pause(1500)
     // Le premier onglet (le terminal du space de test), pas le fichier ouvert.
     touche('1', ['meta'])
@@ -2047,7 +2065,7 @@ async function jouerReprise(
   if (process.env['BERGER_SCENARIO_PLEIN'] === '1') w.setFullScreen(true)
   else w.setBounds({ x: 120, y: 80, width: 1300, height: 820 })
   await pause(1500)
-  wc.send('berger:scenario-space', { space })
+  await allerAuSpace(wc, space)
   await pause(1000)
   wc.send('berger:scenario-oublier', { prefixe: dossier })
   await pause(300)
