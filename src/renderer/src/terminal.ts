@@ -28,6 +28,8 @@ type Ouvert = {
   attache: boolean
   cree: number
   ouvert: boolean
+  // Le clavier lui a été donné avant qu'il soit ouvert : il le prend à l'ouverture.
+  clavierEnAttente?: boolean
   // Redimensionnement en attente (le cadre bouge encore).
   attente?: ReturnType<typeof setTimeout>
 }
@@ -103,6 +105,10 @@ function envoyerTaille(adresse: string, o: Ouvert): void {
 function ouvrir(adresse: string, o: Ouvert): void {
   o.ouvert = true
   o.xterm.open(o.el)
+  if (o.clavierEnAttente) {
+    o.clavierEnAttente = false
+    o.xterm.focus()
+  }
   void policePrete.then(() => {
     if (ouverts.get(adresse) !== o) return
     try {
@@ -455,7 +461,12 @@ export function oublierTerminauxSauf(adresses: Set<string>): void {
 }
 
 export function donnerClavier(adresse: string): void {
-  ouverts.get(adresse)?.xterm.focus()
+  const o = ouverts.get(adresse)
+  if (!o) return
+  // Pas encore ouvert (recréé au retour sur l'onglet) : xterm n'a pas encore de
+  // champ où recevoir le clavier.
+  if (!o.ouvert) o.clavierEnAttente = true
+  else o.xterm.focus()
 }
 
 export function aLeClavier(adresse: string): boolean {

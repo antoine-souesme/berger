@@ -954,6 +954,7 @@ export function jouerScenario(w: BrowserWindow, lireSpace: LireSpace): void {
     // un clic seul ne l'ouvre pas, un ⌘-clic la donne au navigateur (journalisée
     // « lien ouvert », sans ouvrir le navigateur). Puis un chemin relatif suivi
     // d'une ligne (`note.md:3`) : le ⌘-clic l'ouvre dans l'éditeur, à sa ligne.
+    // Retour sur l'onglet du terminal : le clavier doit y être revenu.
     let space = ''
     const essai = mkdtempSync(join(tmpdir(), 'berger-essai-liens-'))
     writeFileSync(join(essai, 'note.md'), 'un\ndeux\ntrois\nquatre\n')
@@ -1018,7 +1019,14 @@ export function jouerScenario(w: BrowserWindow, lireSpace: LireSpace): void {
         )
         console.log(`[berger] scenario: liens fichier ${r}`)
         await capture('liens-fichier')
+        // Retour sur l'onglet du terminal : le clavier y revient sans clic.
+        await pointeur(wc)('left', '.onglets-terminaux .onglet')
+        await new Promise((f) => setTimeout(f, 600))
+        const ok = await wc.executeJavaScript(`!!document.activeElement?.closest('.xterm-hote')`)
+        console.log(`[berger] scenario: liens retour au terminal, clavier au terminal ${ok}`)
       },
+      // Le temps que le retour sur le terminal soit joué.
+      () => {},
       () =>
         void wc.executeJavaScript(
           `window.berger.demander('berger:structure', { type: 'space.fermer', space: ${JSON.stringify(space)} })`
