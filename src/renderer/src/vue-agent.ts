@@ -145,7 +145,12 @@ const ICONES_OUTILS: Record<string, string> = {
 }
 
 function lignesDiff(texte: string, signe: string, classe: string): HTMLElement[] {
-  return texte ? texte.replace(/\n$/, '').split('\n').map((l) => el('span', classe, `${signe} ${l}`)) : []
+  return texte
+    ? texte
+        .replace(/\n$/, '')
+        .split('\n')
+        .map((l) => el('span', classe, `${signe} ${l}`))
+    : []
 }
 
 function remplir(n: HTMLElement, e: Element): void {
