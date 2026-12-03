@@ -2307,3 +2307,48 @@ body {
   background: var(--survol);
   color: var(--vif);
 }
+.vue-agent.en-depart > :not(.agent-depart) {
+  display: none;
+}
+.agent-depart {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 20px;
+}
+.agent-comptes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+.agent-comptes button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border: 1px solid var(--bord);
+  border-radius: 9px;
+  background: var(--actif);
+  color: var(--vif);
+  font: inherit;
+  cursor: pointer;
+}
+.agent-comptes button:first-child {
+  border-color: var(--clavier);
+}
+.agent-comptes button:hover:enabled {
+  background: var(--survol);
+}
+.agent-comptes button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.agent-compte {
+  align-self: center;
+  color: var(--gris);
+  font-size: 12px;
+}

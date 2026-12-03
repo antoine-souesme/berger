@@ -162,7 +162,8 @@ export async function jouerAgent(o: {
     if (etapes.includes('blanc')) note('essai à blanc : rien tapé')
     else {
       await pause(1500)
-      await ouvrir(outils)
+      if (etapes.includes('comptes')) await comptes(outils)
+      else await ouvrir(outils)
       if (etapes.includes('fichiers')) await fichiers(outils)
       // En dernier : Claude s'y ferme.
       if (etapes.includes('base')) await base(outils)
@@ -266,4 +267,35 @@ async function fichiers(x: Outils): Promise<void> {
   await x.repos()
   x.note(`éléments : ${JSON.stringify(await x.textes('.agent-fil > *'))}`)
   await x.capture('11-image-recue')
+}
+
+// L'écran de départ : bouton inactif avec un texte commencé, puis chaque compte
+// lancé (la confiance du dossier est donnée), reconnu dans le champ, puis fermé.
+async function comptes(x: Outils): Promise<void> {
+  x.envoyer(`cd '${x.dossier}'`)
+  await x.pause(2000)
+  await x.bascule(1)
+  await x.attendre('comptes', `P.querySelector('.agent-comptes button:enabled')`, 10_000)
+  x.note(`départ : ${JSON.stringify(await x.textes('.agent-depart'))}`)
+  await x.capture('20-depart')
+  x.touches('l', 's')
+  await x.attendre('boutons inactifs', `P.querySelector('.agent-comptes button:disabled')`, 8000)
+  await x.capture('21-occupe')
+  x.touches('ctrl+u')
+  await x.attendre('boutons actifs', `P.querySelector('.agent-comptes button:enabled')`, 8000)
+  for (const nom of ['claude', 'antoine']) {
+    const i = (await x.textes('.agent-comptes button')).indexOf(nom)
+    if (i < 0) throw new Error(`compte ${nom} absent`)
+    await x.cliquer('.agent-comptes button', i)
+    await x.attendre(`${nom} lancé`, `P.querySelector('.programme')?.textContent === 'Claude Code'`)
+    await x.attendre('carte de confiance', `P.querySelector('.agent-choix')`, 20_000)
+    x.touches('down', 'enter')
+    await x.attendre('compte affiché', `P.querySelector('.agent-compte')?.textContent`, 20_000)
+    x.note(`compte : ${JSON.stringify(await x.textes('.agent-compte'))}`)
+    await x.pause(2500)
+    await x.capture(`22-${nom}`)
+    x.touches('ctrl+d', 'ctrl+d')
+    await x.attendre('retour au départ', `P.querySelector('.agent-comptes button:enabled')`, 20_000)
+    x.note(`premier compte : ${(await x.textes('.agent-comptes button'))[0]}`)
+  }
 }

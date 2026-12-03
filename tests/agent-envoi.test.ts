@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest'
-import { arreterTour, envoyerMessage, repondreChoix } from '../src/main/agent-envoi'
+import { arreterTour, envoyerMessage, lancerClaude, repondreChoix } from '../src/main/agent-envoi'
 import { lireChoix } from '../src/shared/conversation'
 
 // Un core simulé : rend les réponses données et note les appels.
@@ -107,4 +107,23 @@ test('envoyerMessage : Claude se ferme pendant que le core attend, l’envoi est
   await expect(envoyerMessage(requete, session, 't1', 'Salut', ouvrir)).rejects.toThrow(
     'Claude Code ne tourne plus dans ce terminal.'
   )
+})
+
+test.each([
+  ['occupé', { pid: 1, foreground: { pid: 2, argv: ['npm'] } }, '➜  x\n'],
+  ['avec un texte commencé', { pid: 1, foreground: { pid: 1 } }, '➜  x ls']
+])('lancerClaude : shell %s, rien n’est tapé', async (_nom, fiche, text) => {
+  const c = core({ 'terminal.get': fiche, 'terminal.read': { text } })
+  await expect(lancerClaude(c.requete, 't1', 'claude', c.ouvrir)).rejects.toThrow('occupé')
+  expect(c.noms()).not.toContain('terminal.send')
+})
+
+test('lancerClaude : shell à son invite, la commande part', async () => {
+  const c = core({
+    'terminal.get': { pid: 1, foreground: { pid: 1 } },
+    'terminal.read': { text: '➜  x' },
+    'terminal.send': {}
+  })
+  await lancerClaude(c.requete, 't1', 'claude', c.ouvrir)
+  expect(c.appels.at(-1)).toEqual(['terminal.send', { terminal: 't1', text: 'claude' }])
 })

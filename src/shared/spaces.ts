@@ -42,6 +42,8 @@ export type VueTerminal = {
   agent: EtatAgent
   /** Un programme qui donne son état (agent), même au repos. */
   estAgent: boolean
+  /** Un shell (à son invite ou non), sans programme connu par-dessus. */
+  estShell: boolean
   vivant: boolean
   clicsDroitsAuProgramme: boolean
   parent: string | null
@@ -117,6 +119,7 @@ function vueTerminal(t: TerminalCore, maison: string, vu: boolean): VueTerminal 
     cwd,
     agent: etatAgent(t, vu),
     estAgent: vivant && !!t.status?.state,
+    estShell: vivant && prog.icone === 'terminal',
     vivant,
     clicsDroitsAuProgramme: t.labels?.['herdr.right-click'] === 'program',
     parent: t.parent ?? null,

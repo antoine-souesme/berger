@@ -3,16 +3,19 @@
 import { ipcMain } from 'electron'
 import { open, readFile, readdir, stat } from 'fs/promises'
 import { homedir } from 'os'
-import { join } from 'path'
+import { basename, join } from 'path'
 import type { Coeur } from './coeur'
 import { Hc } from './hc'
 import {
   arreterTour,
+  lancerClaude,
+  shellPret,
   envoyerMessage,
   repondreChoix,
   type OuvrirEnvoi,
   type Session
 } from './agent-envoi'
+import { commandeLancement, comptesDe, type Compte } from '../shared/comptes'
 import { lireChoix, lireEntrees, memeChoix, type Choix, type Element } from '../shared/conversation'
 
 type Suivi = {
@@ -26,6 +29,7 @@ type Suivi = {
   premier: boolean
 }
 type Envoi = {
+  compte: string | null
   adresse: string
   session: boolean
   remise?: boolean
@@ -38,15 +42,28 @@ const RYTHME = 600
 const ELEMENTS_MAX = 400
 
 // Les dossiers de comptes de Claude Code (`~/.claude`, `~/.claude-…`).
-async function comptes(): Promise<string[]> {
-  const noms = await readdir(homedir()).catch(() => [] as string[])
-  return noms.filter((n) => /^\.claude(-[\w-]+)?$/.test(n)).map((n) => join(homedir(), n))
+async function comptes(): Promise<Compte[]> {
+  return comptesDe(await readdir(homedir()).catch(() => [] as string[]), homedir())
+}
+
+// Ceux qu'on propose de lancer : ils ont un `settings.json`.
+async function comptesProposes(): Promise<Compte[]> {
+  const l = await comptes()
+  const ok = await Promise.all(
+    l.map((c) =>
+      stat(join(c.dossier, 'settings.json')).then(
+        () => true,
+        () => false
+      )
+    )
+  )
+  return l.filter((_c, i) => ok[i])
 }
 
 // Claude Code écrit `sessions/<pid>.json` dans le dossier de son compte.
 async function sessionDe(pid: number): Promise<Session | null> {
   const trouvees: (Session & { date: number })[] = []
-  for (const dossier of await comptes()) {
+  for (const { dossier } of await comptes()) {
     const chemin = join(dossier, 'sessions', `${pid}.json`)
     try {
       const { mtimeMs } = await stat(chemin)
@@ -127,7 +144,15 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
     if (suivis.get(adresse) !== s) return
     if (!remise && !elements.length && bloque === s.bloque && memeChoix(choix, s.choix)) return
     Object.assign(s, { choix, bloque, premier: false })
-    envoyer({ adresse, session: !!session, remise, elements, bloque, choix })
+    envoyer({
+      adresse,
+      compte: session ? (comptesDe([basename(session.dossier)], homedir())[0]?.nom ?? null) : null,
+      session: !!session,
+      remise,
+      elements,
+      bloque,
+      choix
+    })
   }
 
   // Une boucle par terminal suivi ; elle s'arrête quand il n'est plus suivi.
@@ -173,6 +198,19 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
   }
   ipcMain.handle('berger:agent-envoyer', (_e, { adresse, texte }) =>
     repondre(() => envoyerMessage(requete, sessionDe, adresse, texte, ouvrirEnvoi))
+  )
+  // L'écran de départ : les comptes, et si le shell peut recevoir la commande.
+  ipcMain.handle('berger:agent-comptes', async (_e, { adresse }) => ({
+    comptes: await comptesProposes(),
+    libre: await shellPret(requete, adresse).catch(() => false)
+  }))
+  // La commande est refaite ici : la fenêtre ne donne que le nom du compte.
+  ipcMain.handle('berger:agent-lancer', (_e, { adresse, compte }) =>
+    repondre(async () => {
+      const c = (await comptesProposes()).find((x) => x.nom === compte)
+      if (!c) throw new Error('Compte inconnu.')
+      await lancerClaude(requete, adresse, commandeLancement(c, homedir()), ouvrirEnvoi)
+    })
   )
   ipcMain.handle('berger:agent-arreter', (_e, { adresse }) =>
     repondre(() => arreterTour(requete, sessionDe, adresse))

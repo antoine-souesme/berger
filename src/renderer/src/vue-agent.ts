@@ -5,6 +5,7 @@ import DOMPurify from 'dompurify'
 import type { Choix, Element } from '../../shared/conversation'
 import { ajouterSansDoublon, messageAvecFichiers } from '../../shared/agent-fichiers'
 import { lienWeb } from '../../shared/liens'
+import { creerDepart, type Depart } from './agent-depart'
 import { creerJoints, type Joints } from './agent-fichiers'
 import { etat, redessiner } from './etat'
 import { icone } from './icones'
@@ -23,6 +24,8 @@ type Vue = {
   noeuds: Map<string, HTMLElement>
   attentes: Attente[]
   joints: Joints
+  compte: HTMLElement
+  depart: Depart | null // l'écran de départ, tant qu'un shell attend
   bas: boolean
   haut: number // défilement, rendu quand le panneau est reposé
   choix: string | null // la carte affichée, refaite seulement si elle change
@@ -46,10 +49,10 @@ const brouillons = new Map<string, Brouillon>()
 const defilements = new Map<string, number>()
 const ELEMENTS_MAX = 400
 
-// Seulement pour un panneau où Claude Code tourne.
+// Un panneau où Claude Code tourne, ou un shell (écran de départ).
 export const peutVueAgent = (adresse: string): boolean => {
   const t = etat().vue.terminaux[adresse]
-  return !!t?.vivant && t.programme.nom === 'Claude Code'
+  return !!t?.vivant && (t.estShell || t.programme.nom === 'Claude Code')
 }
 export const enVueAgent = (adresse: string): boolean => voulus.has(adresse) && peutVueAgent(adresse)
 
@@ -177,8 +180,11 @@ function recevoir(
     elements: Element[]
     bloque: boolean
     choix: Choix | null
+    compte: string | null
   }
 ): void {
+  v.compte.textContent = m.compte ?? ''
+  v.compte.hidden = !m.compte
   if (m.remise) {
     v.noeuds.clear()
     v.fil.replaceChildren(...v.attentes.map((a) => a.el))
@@ -256,6 +262,7 @@ function carteChoix(v: Vue, adresse: string, choix: Choix | null): HTMLElement {
 }
 
 function montrerErreur(v: Vue, texte: string): void {
+  if (v.depart) return v.depart.erreur(texte)
   const n = el('div', 'agent-note erreur', texte)
   v.fil.append(n)
   v.bas = true
@@ -339,6 +346,8 @@ function creer(adresse: string): Vue {
     noeuds: new Map(),
     attentes: [],
     joints: creerJoints(racine, saisie),
+    compte: el('span', 'agent-compte'),
+    depart: null,
     bas: true,
     haut: 0,
     choix: null
@@ -364,7 +373,7 @@ function creer(adresse: string): Vue {
     ev.preventDefault()
     void envoyerMessage(v, adresse)
   })
-  cadre.append(v.joints.trombone, saisie, v.arreter, v.envoyer)
+  cadre.append(v.joints.trombone, saisie, v.compte, v.arreter, v.envoyer)
   racine.append(fil, pied, v.joints.el, cadre)
   const brouillon = brouillons.get(adresse)
   if (brouillon) poserBrouillon(v, brouillon)
@@ -380,6 +389,22 @@ window.berger.ecouter('berger:agent', (m) => {
   if (v) recevoir(v, m.adresse, m)
 })
 
+function poserDepart(v: Vue, adresse: string): void {
+  const voulu = !!etat().vue.terminaux[adresse]?.estShell
+  v.el.classList.toggle('en-depart', voulu)
+  if (voulu === !!v.depart) return
+  if (v.depart) {
+    v.depart.arreter()
+    v.depart.el.remove()
+    v.depart = null
+    if (v.el.contains(document.activeElement) || document.activeElement === document.body)
+      v.saisie.focus()
+    return
+  }
+  v.depart = creerDepart(adresse)
+  v.el.append(v.depart.el)
+}
+
 // Pose ou retire la vue agent sur le corps d'un panneau.
 export function poserVueAgent(corps: HTMLElement, adresse: string): void {
   const actif = enVueAgent(adresse)
@@ -389,6 +414,7 @@ export function poserVueAgent(corps: HTMLElement, adresse: string): void {
     return
   }
   const v = vues.get(adresse) ?? creer(adresse)
+  poserDepart(v, adresse)
   v.arreter.hidden = etat().vue.terminaux[adresse]?.agent !== 'travail'
   if (v.el.parentElement === corps) return
   corps.append(v.el)
@@ -406,6 +432,7 @@ export function oublierVuesAgentSauf(adresses: Set<string>): void {
       brouillons.set(adresse, { texte: v.saisie.value, chemins })
     if (v.bas) defilements.delete(adresse)
     else defilements.set(adresse, v.haut)
+    v.depart?.arreter()
     v.el.remove()
     vues.delete(adresse)
     window.berger.envoyer('berger:agent-oublier', { adresse })

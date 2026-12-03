@@ -35,6 +35,21 @@ test('un terminal vivant rangé dans aucun space va dans « autres »', () => {
   expect(vue.autres[0].libelle).toBe('berger-test')
 })
 
+test('estShell : un shell vivant, pas un programme', () => {
+  const vue = construireVue(doc, [
+    vivant('t1', { argv: ['/bin/zsh', '-l'] }),
+    vivant('t2', { argv: ['lazygit'] }),
+    vivant('t3', { argv: ['zsh'], status: { state: 'idle', app: 'claude-code' } }),
+    vivant('t4', { argv: ['zsh'], state: 'finished' })
+  ])
+  expect(['t1', 't2', 't3', 't4'].map((a) => vue.terminaux[a].estShell)).toEqual([
+    true,
+    false,
+    false,
+    false
+  ])
+})
+
 test("une adresse de l'arbre qui n'est plus vivante n'apparaît pas", () => {
   const vue = construireVue(doc, [vivant('t2b'), vivant('t2c')])
   expect(vue.spaces[0].terminaux.map((t) => t.adresse)).toEqual(['t2b', 't2c'])

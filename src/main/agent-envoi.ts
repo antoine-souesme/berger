@@ -1,4 +1,5 @@
 // Ce que la vue agent écrit dans un terminal : jamais à l'aveugle.
+import { lancementEnCours, shellLibre } from '../shared/comptes'
 import { lireChoix, memeChoix, type Choix } from '../shared/conversation'
 
 export type Requete = <T>(methode: string, params: object) => Promise<T>
@@ -120,4 +121,39 @@ export async function repondreChoix(
   }
   await verifier()
   await ecrire(ouvrir, verifier, 'terminal.keys', { terminal: adresse, keys: [touche] })
+}
+
+type FicheShell = { pid: number; foreground?: { pid: number; cwd?: string } | null }
+
+// Un terminal dont le shell attend à son invite, sans texte commencé.
+export async function shellPret(requete: Requete, adresse: string): Promise<boolean> {
+  const t = await requete<FicheShell>('terminal.get', { terminal: adresse })
+  if (!t.foreground || t.foreground.pid !== t.pid) return false
+  const { text } = await requete<{ text: string }>('terminal.read', { terminal: adresse, lines: 0 })
+  return shellLibre(t, text)
+}
+
+// Lance Claude Code : le shell est revérifié juste avant, puis tant que le core
+// attend pour taper. Une fois la commande à l'écran ou lancée, plus rien à annuler.
+export async function lancerClaude(
+  requete: Requete,
+  adresse: string,
+  commande: string,
+  ouvrir: OuvrirEnvoi
+): Promise<void> {
+  const occupe = new Error('Le terminal est occupé : rien n’a été tapé.')
+  if (!(await shellPret(requete, adresse))) throw occupe
+  const verifier = async (): Promise<void> => {
+    const t = await requete<FicheShell & { foreground?: { argv?: string[] } | null }>(
+      'terminal.get',
+      { terminal: adresse }
+    )
+    if (t.foreground?.argv?.[0]?.split('/').pop() === 'claude') return
+    const { text } = await requete<{ text: string }>('terminal.read', {
+      terminal: adresse,
+      lines: 0
+    })
+    if (!shellLibre(t, text) && !lancementEnCours(text, commande)) throw occupe
+  }
+  await ecrire(ouvrir, verifier, 'terminal.send', { terminal: adresse, text: commande })
 }
