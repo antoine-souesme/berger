@@ -3,9 +3,15 @@
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import type { Choix, Element } from '../../shared/conversation'
+import { ajouterSansDoublon, messageAvecFichiers } from '../../shared/agent-fichiers'
 import { lienWeb } from '../../shared/liens'
+import { creerJoints, type Joints } from './agent-fichiers'
 import { etat, redessiner } from './etat'
 import { icone } from './icones'
+
+// Un message envoyé que Claude n'a pas encore pris. Ses fichiers : le journal
+// peut les montrer autrement que leurs chemins (`[Image #1]`).
+type Attente = { texte: string; fichiers: boolean; el: HTMLElement }
 
 type Vue = {
   el: HTMLElement
@@ -15,7 +21,8 @@ type Vue = {
   envoyer: HTMLButtonElement
   arreter: HTMLButtonElement
   noeuds: Map<string, HTMLElement>
-  attentes: { texte: string; el: HTMLElement }[]
+  attentes: Attente[]
+  joints: Joints
   bas: boolean
   haut: number // défilement, rendu quand le panneau est reposé
   choix: string | null // la carte affichée, refaite seulement si elle change
@@ -33,7 +40,8 @@ const voulus = new Set<string>(
   })()
 )
 const vues = new Map<string, Vue>()
-const brouillons = new Map<string, string>()
+type Brouillon = { texte: string; chemins: string[] }
+const brouillons = new Map<string, Brouillon>()
 // Le défilement des vues fermées (retour sur l'onglet) ; absent : en bas.
 const defilements = new Map<string, number>()
 const ELEMENTS_MAX = 400
@@ -151,6 +159,11 @@ function remplir(n: HTMLElement, e: Element): void {
   }
 }
 
+// Le message du journal est-il celui qui attend ? Les blancs ont pu changer.
+const serrer = (t: string): string => t.replace(/\s+/g, '')
+const arrive = (a: Attente, texte: string): boolean =>
+  a.fichiers ? serrer(texte).endsWith(serrer(a.texte)) : serrer(texte) === serrer(a.texte)
+
 function descendre(v: Vue): void {
   if (v.bas) v.fil.scrollTop = v.fil.scrollHeight
 }
@@ -178,7 +191,7 @@ function recevoir(
       v.noeuds.set(e.id, n)
       if (e.type === 'moi') {
         // Le message envoyé d'ici est arrivé : sa bulle d'attente s'en va.
-        const i = v.attentes.findIndex((a) => a.texte === e.texte)
+        const i = v.attentes.findIndex((a) => arrive(a, e.texte))
         if (i >= 0) v.attentes.splice(i, 1)[0].el.remove()
       }
       const premiere = v.attentes[0]?.el
@@ -252,17 +265,24 @@ function montrerErreur(v: Vue, texte: string): void {
 
 async function envoyerMessage(v: Vue, adresse: string): Promise<void> {
   const texte = v.saisie.value.trim()
-  if (!texte) return
+  const chemins = v.joints.chemins()
+  if (!texte && !chemins.length) return
   v.saisie.value = ''
+  v.joints.poser([])
   ajusterSaisie(v)
-  const attente = { texte, el: el('div', 'agent-moi en-attente', texte) }
+  const noms = chemins.map((c) => c.slice(c.lastIndexOf('/') + 1)).join(', ')
+  const attente: Attente = {
+    texte,
+    fichiers: chemins.length > 0,
+    el: el('div', 'agent-moi en-attente', [noms, texte].filter(Boolean).join('\n'))
+  }
   v.attentes.push(attente)
   v.fil.append(attente.el)
   v.bas = true
   descendre(v)
   const r = await window.berger.demander<{ erreur?: string }>('berger:agent-envoyer', {
     adresse,
-    texte
+    texte: messageAvecFichiers(texte, chemins)
   })
   if (r.erreur) {
     const i = v.attentes.indexOf(attente)
@@ -270,15 +290,23 @@ async function envoyerMessage(v: Vue, adresse: string): Promise<void> {
     attente.el.remove()
     // La vue a pu être fermée ou refaite entre-temps.
     const ici = vues.get(adresse)
-    const rendre = (suite: string): string => (suite ? `${texte}\n${suite}` : texte)
+    const rendre = (b: Brouillon): Brouillon => ({
+      texte: [texte, b.texte].filter(Boolean).join('\n'),
+      chemins: ajouterSansDoublon(chemins, b.chemins)
+    })
     if (!ici) {
-      brouillons.set(adresse, rendre(brouillons.get(adresse) ?? ''))
+      brouillons.set(adresse, rendre(brouillons.get(adresse) ?? { texte: '', chemins: [] }))
       return
     }
-    ici.saisie.value = rendre(ici.saisie.value)
+    poserBrouillon(ici, rendre({ texte: ici.saisie.value, chemins: ici.joints.chemins() }))
     ajusterSaisie(ici)
     montrerErreur(ici, r.erreur)
   }
+}
+
+function poserBrouillon(v: Vue, b: Brouillon): void {
+  v.saisie.value = b.texte
+  v.joints.poser(b.chemins)
 }
 
 function ajusterSaisie(v: Vue): void {
@@ -310,6 +338,7 @@ function creer(adresse: string): Vue {
     }),
     noeuds: new Map(),
     attentes: [],
+    joints: creerJoints(racine, saisie),
     bas: true,
     haut: 0,
     choix: null
@@ -335,9 +364,10 @@ function creer(adresse: string): Vue {
     ev.preventDefault()
     void envoyerMessage(v, adresse)
   })
-  cadre.append(saisie, v.arreter, v.envoyer)
-  racine.append(fil, pied, cadre)
-  saisie.value = brouillons.get(adresse) ?? ''
+  cadre.append(v.joints.trombone, saisie, v.arreter, v.envoyer)
+  racine.append(fil, pied, v.joints.el, cadre)
+  const brouillon = brouillons.get(adresse)
+  if (brouillon) poserBrouillon(v, brouillon)
   brouillons.delete(adresse)
   if (saisie.value) requestAnimationFrame(() => ajusterSaisie(v))
   vues.set(adresse, v)
@@ -371,7 +401,9 @@ export function oublierVuesAgentSauf(adresses: Set<string>): void {
   for (const [adresse, v] of vues) {
     if (adresses.has(adresse) && enVueAgent(adresse)) continue
     // Un message pas encore envoyé est gardé.
-    if (v.saisie.value) brouillons.set(adresse, v.saisie.value)
+    const chemins = v.joints.chemins()
+    if (v.saisie.value || chemins.length)
+      brouillons.set(adresse, { texte: v.saisie.value, chemins })
     if (v.bas) defilements.delete(adresse)
     else defilements.set(adresse, v.haut)
     v.el.remove()

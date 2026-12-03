@@ -1,0 +1,103 @@
+// Les fichiers joints au message de la vue agent : trombone, dépôt sur la vue,
+// collage d'une image, et les pastilles au-dessus du champ.
+import { ajouterSansDoublon, estImage } from '../../shared/agent-fichiers'
+import { icone } from './icones'
+import { accepteDepot, cheminsDeposes } from './terminal'
+
+export type Joints = {
+  el: HTMLElement
+  trombone: HTMLButtonElement
+  chemins: () => string[]
+  poser: (chemins: string[]) => void
+}
+
+export function creerJoints(vue: HTMLElement, saisie: HTMLTextAreaElement): Joints {
+  let liste: string[] = []
+  const el = document.createElement('div')
+  el.className = 'agent-joints'
+  el.hidden = true
+
+  const pastille = (chemin: string): HTMLElement => {
+    const p = document.createElement('span')
+    p.className = 'agent-joint'
+    p.title = chemin
+    const image = estImage(chemin)
+    const dessin = icone(image ? 'image' : 'file', 'var(--gris-clair)', 14)
+    const nom = document.createElement('span')
+    nom.textContent = chemin.slice(chemin.lastIndexOf('/') + 1)
+    const croix = document.createElement('button')
+    croix.type = 'button'
+    croix.title = 'Retirer'
+    croix.setAttribute('aria-label', `Retirer ${nom.textContent}`)
+    croix.append(icone('x', 'currentColor', 12))
+    croix.addEventListener('click', () => {
+      poser(liste.filter((c) => c !== chemin))
+      saisie.focus()
+    })
+    p.append(dessin, nom, croix)
+    if (image)
+      void window.berger.demander<string | null>('berger:vignette', { chemin }).then((url) => {
+        if (!url) return
+        const i = document.createElement('img')
+        i.src = url
+        i.alt = ''
+        dessin.replaceWith(i)
+      })
+    return p
+  }
+  const poser = (chemins: string[]): void => {
+    liste = chemins
+    el.hidden = !liste.length
+    el.replaceChildren(...liste.map(pastille))
+  }
+  const ajouter = async (dt: DataTransfer): Promise<void> => {
+    poser(ajouterSansDoublon(liste, await cheminsDeposes(dt)))
+    saisie.focus()
+  }
+
+  vue.addEventListener('dragover', (ev) => {
+    if (!accepteDepot(ev)) return
+    ev.preventDefault()
+    ev.stopPropagation()
+    ev.dataTransfer!.dropEffect = 'copy'
+    vue.classList.add('depot')
+  })
+  vue.addEventListener('dragleave', (ev) => {
+    if (!vue.contains(ev.relatedTarget as Node | null)) vue.classList.remove('depot')
+  })
+  vue.addEventListener('drop', (ev) => {
+    vue.classList.remove('depot')
+    if (!accepteDepot(ev)) return
+    ev.preventDefault()
+    ev.stopPropagation()
+    void ajouter(ev.dataTransfer!)
+  })
+  // Une image (ou un fichier) collée ; un texte collé reste un texte.
+  saisie.addEventListener('paste', (ev) => {
+    const dt = ev.clipboardData
+    if (!dt?.files.length || dt.types.includes('text/html')) return
+    ev.preventDefault()
+    void ajouter(dt)
+  })
+
+  const champ = document.createElement('input')
+  champ.type = 'file'
+  champ.multiple = true
+  champ.hidden = true
+  champ.addEventListener('change', () => {
+    const chemins = [...(champ.files ?? [])].map((f) => window.berger.cheminDe(f))
+    champ.value = ''
+    poser(ajouterSansDoublon(liste, chemins))
+    saisie.focus()
+  })
+  const trombone = document.createElement('button')
+  trombone.type = 'button'
+  trombone.className = 'agent-icone'
+  trombone.title = 'Joindre des fichiers'
+  trombone.setAttribute('aria-label', 'Joindre des fichiers')
+  trombone.append(icone('paperclip', 'currentColor', 14), champ)
+  trombone.addEventListener('click', (ev) => {
+    if (ev.target !== champ) champ.click()
+  })
+  return { el, trombone, chemins: () => liste, poser }
+}

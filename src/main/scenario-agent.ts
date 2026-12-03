@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync } from 'fs'
+import { mkdtempSync, realpathSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { spawnSync } from 'child_process'
@@ -163,6 +163,8 @@ export async function jouerAgent(o: {
     else {
       await pause(1500)
       await ouvrir(outils)
+      if (etapes.includes('fichiers')) await fichiers(outils)
+      // En dernier : Claude s'y ferme.
       if (etapes.includes('base')) await base(outils)
     }
   } catch (e) {
@@ -223,4 +225,45 @@ async function base(x: Outils): Promise<void> {
   const ecran = x.ecran()
   x.note(`fin de l'écran : ${JSON.stringify(ecran.trim().split('\n').slice(-3))}`)
   await x.capture('07-claude-ferme')
+}
+
+// Une image « été b.png » et un fichier déposés sur la vue, un retiré, puis
+// l'image envoyée : Claude doit l'avoir reçue.
+async function fichiers(x: Outils): Promise<void> {
+  // Une image de 16 × 16 pixels rouges, dessinée par la page elle-même.
+  const octets = await x.panneau<string>(`(() => {
+    const c = document.createElement('canvas')
+    c.width = c.height = 16
+    const g = c.getContext('2d')
+    g.fillStyle = '#f00'
+    g.fillRect(0, 0, 16, 16)
+    return c.toDataURL('image/png').split(',')[1]
+  })()`)
+  const image = join(x.dossier, 'été b.png')
+  writeFileSync(image, Buffer.from(octets, 'base64'))
+  await x.panneau(`(() => {
+    const dt = new DataTransfer()
+    dt.setData('application/x-berger-chemins', ${JSON.stringify(JSON.stringify([image, join(x.dossier, 'b.txt')]))})
+    P.querySelector('.vue-agent').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }))
+  })()`)
+  await x.attendre('vignette', `P.querySelector('.agent-joint img')`, 10_000)
+  x.note(`joints : ${JSON.stringify(await x.textes('.agent-joint'))}`)
+  await x.capture('10-joints')
+  await x.cliquer('.agent-joint button', 1)
+  // Le brouillon et ses fichiers restent au changement de vue.
+  await x.bascule(0)
+  await x.pause(500)
+  await x.bascule(1)
+  await x.pause(500)
+  x.note(`joints gardés : ${JSON.stringify(await x.textes('.agent-joint'))}`)
+  const avant = (await x.textes('.agent-fil > *')).length
+  await x.ecrire('Quelle est la couleur de cette image ? Un seul mot.')
+  await x.attendre(
+    'réponse sur l’image',
+    `P.querySelectorAll('.agent-fil > *').length > ${avant} && [...P.querySelectorAll('.agent-texte')].some((e) => /rouge/i.test(e.innerText))`,
+    90_000
+  )
+  await x.repos()
+  x.note(`éléments : ${JSON.stringify(await x.textes('.agent-fil > *'))}`)
+  await x.capture('11-image-recue')
 }

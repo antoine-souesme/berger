@@ -1,10 +1,11 @@
-import { clipboard, dialog, ipcMain, shell, type BrowserWindow } from 'electron'
+import { clipboard, dialog, ipcMain, nativeImage, shell, type BrowserWindow } from 'electron'
 import { spawn } from 'child_process'
 import { mkdtemp, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { basename, join } from 'path'
 import type { Coeur } from './coeur'
 import { lireFichier, type Lecture } from './lecture'
+import { estImage } from '../shared/agent-fichiers'
 import type { FichierRacine } from '../shared/recherche'
 import {
   coller,
@@ -137,6 +138,20 @@ function brancherDisque(fenetre: () => BrowserWindow | null): void {
     return r.canceled ? null : (r.filePaths[0] ?? null)
   })
   ipcMain.handle('berger:fichiers-seuls', (_e, { chemins }) => fichiersSeuls(chemins))
+  // Une petite image d'un fichier joint à un message (96 px au plus).
+  ipcMain.handle('berger:vignette', (_e, { chemin }: { chemin: string }) => {
+    if (!estImage(chemin)) return null
+    const image = nativeImage.createFromPath(chemin)
+    if (image.isEmpty()) return null
+    const { width, height } = image.getSize()
+    const echelle = Math.min(1, 96 / Math.max(width, height))
+    return image
+      .resize({
+        width: Math.max(1, Math.round(width * echelle)),
+        height: Math.max(1, Math.round(height * echelle))
+      })
+      .toDataURL()
+  })
   ipcMain.handle('berger:image', (_e, { chemin }) => lireImage(chemin))
 }
 
