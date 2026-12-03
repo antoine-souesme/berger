@@ -518,7 +518,15 @@ function creer(adresse: string): Vue {
   })
   const lueur = el('span', 'agent-lueur')
   lueur.append(el('span'))
-  cadre.append(lueur, v.commandes.el, v.joints.trombone, v.commandes.champ, v.compte, v.arreter, v.envoyer)
+  cadre.append(
+    lueur,
+    v.commandes.el,
+    v.joints.trombone,
+    v.commandes.champ,
+    v.compte,
+    v.arreter,
+    v.envoyer
+  )
   racine.append(
     fil,
     v.sousAgents.ecran,
