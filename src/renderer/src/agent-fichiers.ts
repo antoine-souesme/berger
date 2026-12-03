@@ -51,7 +51,9 @@ export function creerJoints(vue: HTMLElement, saisie: HTMLTextAreaElement): Join
     el.replaceChildren(...liste.map(pastille))
   }
   const ajouter = async (dt: DataTransfer): Promise<void> => {
-    poser(ajouterSansDoublon(liste, await cheminsDeposes(dt)))
+    // La liste est lue après l'attente : elle a pu changer entre-temps.
+    const nouveaux = await cheminsDeposes(dt)
+    poser(ajouterSansDoublon(liste, nouveaux))
     saisie.focus()
   }
 
@@ -75,7 +77,8 @@ export function creerJoints(vue: HTMLElement, saisie: HTMLTextAreaElement): Join
   // Une image (ou un fichier) collée ; un texte collé reste un texte.
   saisie.addEventListener('paste', (ev) => {
     const dt = ev.clipboardData
-    if (!dt?.files.length || dt.types.includes('text/html')) return
+    // Une image copiée d'un site vient avec du `text/html`, sans texte.
+    if (!dt?.files.length || dt.getData('text/plain').trim()) return
     ev.preventDefault()
     void ajouter(dt)
   })

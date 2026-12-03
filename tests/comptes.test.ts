@@ -31,6 +31,7 @@ test.each([
   ['➜  x ls', false],
   ['antoine@mac berger % echo 5%', false],
   ['dquote>', false],
+  ['> echo 50%', false],
   ['', false]
 ])('shellLibre : %j → %s', (ecran, attendu) => {
   expect(shellLibre(invite, ecran)).toBe(attendu)

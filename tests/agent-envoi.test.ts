@@ -17,6 +17,8 @@ function core(reponses: Record<string, unknown>) {
   return { requete, appels, ouvrir, coupee: () => coupee, noms: () => appels.map(([m]) => m) }
 }
 
+const BLOQUE = { foreground: { pid: 7 }, status: { state: 'blocked' } }
+const SESSION = async () => ({ dossier: '/c', id: 's' })
 const ECRAN = ' Do you want to proceed?\n ❯ 1. Yes\n   2. No\n'
 
 test('envoyerMessage : sans session, rien n’est tapé dans le shell', async () => {
@@ -45,16 +47,19 @@ test('envoyerMessage : un état inconnu n’est jamais tapé à l’aveugle', as
 })
 
 test('repondreChoix : l’écran a changé, aucune touche', async () => {
-  const c = core({ 'terminal.read': { text: ' Autre ?\n ❯ 1. Oui\n   2. Non\n' } })
-  await expect(repondreChoix(c.requete, 't1', lireChoix(ECRAN)!, '1', c.ouvrir)).rejects.toThrow(
-    'Ce choix a changé'
-  )
+  const c = core({
+    'terminal.get': BLOQUE,
+    'terminal.read': { text: ' Autre ?\n ❯ 1. Oui\n   2. Non\n' }
+  })
+  await expect(
+    repondreChoix(c.requete, SESSION, 't1', lireChoix(ECRAN)!, '1', c.ouvrir)
+  ).rejects.toThrow('Ce choix a changé')
   expect(c.noms()).not.toContain('terminal.keys')
 })
 
 test('repondreChoix : écran identique, la touche part', async () => {
-  const c = core({ 'terminal.read': { text: ECRAN }, 'terminal.get': {}, 'terminal.keys': {} })
-  await repondreChoix(c.requete, 't1', lireChoix(ECRAN)!, '1', c.ouvrir)
+  const c = core({ 'terminal.read': { text: ECRAN }, 'terminal.get': BLOQUE, 'terminal.keys': {} })
+  await repondreChoix(c.requete, SESSION, 't1', lireChoix(ECRAN)!, '1', c.ouvrir)
   expect(c.appels.at(-1)).toEqual(['terminal.keys', { terminal: 't1', keys: ['1'] }])
 })
 
@@ -126,4 +131,24 @@ test('lancerClaude : shell à son invite, la commande part', async () => {
   })
   await lancerClaude(c.requete, 't1', 'claude', c.ouvrir)
   expect(c.appels.at(-1)).toEqual(['terminal.send', { terminal: 't1', text: 'claude' }])
+})
+
+test('repondreChoix : Claude fermé ou plus bloqué, l’ancien écran ne suffit pas', async () => {
+  const ferme = core({
+    'terminal.get': { foreground: { pid: 1 }, status: null },
+    'terminal.read': { text: ECRAN },
+    'terminal.keys': {}
+  })
+  await expect(
+    repondreChoix(ferme.requete, async () => null, 't1', lireChoix(ECRAN)!, '1', ferme.ouvrir)
+  ).rejects.toThrow('ne tourne plus')
+  const libre = core({
+    'terminal.get': { foreground: { pid: 7 }, status: { state: 'idle' } },
+    'terminal.read': { text: ECRAN },
+    'terminal.keys': {}
+  })
+  await expect(
+    repondreChoix(libre.requete, SESSION, 't1', lireChoix(ECRAN)!, '1', libre.ouvrir)
+  ).rejects.toThrow('Ce choix a changé')
+  expect([...ferme.noms(), ...libre.noms()]).not.toContain('terminal.keys')
 })

@@ -118,3 +118,18 @@ test('lireChoix : autorisation réelle, commande entre pointillés et option sur
     ]
   })
 })
+
+test('un message avec image mis en attente : son texte seul, et l’image comptée', () => {
+  const m = new Map<string, Element>()
+  lireEntrees(m, [
+    l({
+      type: 'attachment',
+      uuid: 'a',
+      attachment: {
+        type: 'queued_command',
+        prompt: [{ type: 'text', text: 'Regarde' }, { type: 'image' }]
+      }
+    })
+  ])
+  expect([...m.values()]).toMatchObject([{ type: 'moi', texte: 'Regarde', images: 1 }])
+})

@@ -33,6 +33,14 @@ function texteDe(contenu: unknown): string {
     .join('\n')
 }
 
+// Un message : son texte, et le nombre de ses images.
+function texteEtImages(contenu: unknown): [string, number] {
+  const blocs = Array.isArray(contenu) ? contenu.filter(estObj) : []
+  const texte =
+    typeof contenu === 'string' ? contenu : texteDe(blocs.filter((b) => b['type'] === 'text'))
+  return [texte, blocs.filter((b) => b['type'] === 'image').length]
+}
+
 // Ce qu'Antoine a tapé : sans les messages que Claude Code ajoute lui-même.
 // Une commande (`/clear`) est montrée par son nom ; null si rien à montrer.
 export function texteTape(brut: string): string | null {
@@ -90,7 +98,7 @@ export function lireEntrees(
       // Un message envoyé pendant que l'agent travaillait.
       const a = e['attachment']
       if (estObj(a) && a['type'] === 'queued_command' && a['isMeta'] !== true)
-        poserMoi(id, texteDe(a['prompt']), 0)
+        poserMoi(id, ...texteEtImages(a['prompt']))
       continue
     }
     if (e['type'] === 'system') {
@@ -114,10 +122,7 @@ export function lireEntrees(
             })
         }
       if (e['isMeta'] === true || e['isCompactSummary'] === true) continue
-      const blocs = Array.isArray(contenu) ? contenu.filter(estObj) : []
-      const textes =
-        typeof contenu === 'string' ? contenu : texteDe(blocs.filter((b) => b['type'] === 'text'))
-      const images = blocs.filter((b) => b['type'] === 'image').length
+      const [textes, images] = texteEtImages(contenu)
       if (textes || images) poserMoi(id, textes, images)
     } else if (e['type'] === 'assistant' && Array.isArray(contenu)) {
       contenu.filter(estObj).forEach((b, i) => {

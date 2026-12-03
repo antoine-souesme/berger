@@ -104,12 +104,16 @@ export async function envoyerMessage(
 // choix qui a été montré.
 export async function repondreChoix(
   requete: Requete,
+  sessionDe: SessionDe,
   adresse: string,
   choix: Choix,
   touche: string,
   ouvrir: OuvrirEnvoi
 ): Promise<void> {
   const verifier = async (): Promise<void> => {
+    // Claude a pu se fermer en laissant l'ancien choix à l'écran.
+    if ((await etatDeClaude(requete, sessionDe, adresse)) !== 'blocked')
+      throw new Error('Ce choix a changé : vérifie-le.')
     // L'écran seul : lire l'historique ferait défiler le programme.
     const { text } = await requete<{ text: string }>('terminal.read', {
       terminal: adresse,

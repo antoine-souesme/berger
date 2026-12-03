@@ -51,6 +51,8 @@ const CLE = 'berger.vue-agent'
 const choisies = lireChoixVues(localStorage.getItem(CLE))
 const vues = new Map<string, Vue>()
 type Brouillon = { texte: string; chemins: string[] }
+// Les messages que Claude n'a pas encore pris, gardés au changement d'onglet.
+const attentesDe = new Map<string, Attente[]>()
 const brouillons = new Map<string, Brouillon>()
 // Le défilement des vues fermées (retour sur l'onglet) ; absent : en bas.
 const defilements = new Map<string, number>()
@@ -261,12 +263,18 @@ function recevoir(
     v.fil.replaceChildren(...v.attentes.map((a) => a.el))
     if (!m.session) v.fil.prepend(el('div', 'agent-note', 'Session de Claude Code introuvable'))
   }
+  // À la reprise, seuls les derniers messages peuvent être ceux qui attendent.
+  const recents = new Set(
+    m.remise && v.attentes.length
+      ? m.elements.filter((e) => e.type === 'moi').slice(-v.attentes.length)
+      : m.elements
+  )
   for (const e of m.elements) {
     let n = v.noeuds.get(e.id)
     if (!n) {
       n = document.createElement('div')
       v.noeuds.set(e.id, n)
-      if (e.type === 'moi') {
+      if (e.type === 'moi' && recents.has(e)) {
         // Le message envoyé d'ici est arrivé : sa bulle d'attente s'en va.
         const i = v.attentes.findIndex((a) => arrive(a, e.texte))
         if (i >= 0) v.attentes.splice(i, 1)[0].el.remove()
@@ -332,7 +340,9 @@ function carteChoix(v: Vue, adresse: string, choix: Choix | null): HTMLElement {
       if (r.erreur) {
         for (const x of c.querySelectorAll('button')) x.disabled = false
         montrerErreur(v, r.erreur)
-      } else if (/type something|tell claude|chat about/i.test(o.libelle)) ouvrirTerminal()
+      } else
+        setTimeout(() => c.querySelectorAll('button').forEach((x) => (x.disabled = false)), 3000)
+      if (!r.erreur && /type something|tell claude|chat about/i.test(o.libelle)) ouvrirTerminal()
     })
     c.append(b)
   }
@@ -435,6 +445,7 @@ const majAnimations = (v: Vue): void => {
 
 function creer(adresse: string): Vue {
   const racine = el('div', 'vue-agent')
+  racine.tabIndex = -1
   const fil = el('div', 'agent-fil')
   const pied = el('div', 'agent-pied')
   const cadre = el('div', 'agent-saisie')
@@ -460,7 +471,7 @@ function creer(adresse: string): Vue {
     travail: creerTravail(),
     debutTour: null,
     boucle: setInterval(() => majTravail(v, adresse), 1000),
-    attentes: [],
+    attentes: attentesDe.get(adresse) ?? [],
     sousAgents: creerSousAgents(racine, adresse, remplir),
     joints: creerJoints(racine, saisie),
     compte: el('span', 'agent-compte'),
@@ -509,6 +520,8 @@ function creer(adresse: string): Vue {
   if (brouillon) poserBrouillon(v, brouillon)
   brouillons.delete(adresse)
   if (saisie.value) requestAnimationFrame(() => ajusterSaisie(v))
+  attentesDe.set(adresse, v.attentes)
+  fil.append(...v.attentes.map((a) => a.el))
   vues.set(adresse, v)
   majAnimations(v)
   racine.classList.toggle('en-pause', !document.hasFocus())
@@ -579,5 +592,10 @@ export function oublierVuesAgentSauf(adresses: Set<string>): void {
 }
 
 export function donnerClavierAgent(adresse: string): void {
-  vues.get(adresse)?.saisie.focus()
+  const v = vues.get(adresse)
+  if (!v) return
+  // Le champ est caché à l'écran de départ et dans un sous-agent : la vue prend
+  // le clavier, pour qu'il ne reste pas dans un autre terminal.
+  v.saisie.focus()
+  if (document.activeElement !== v.saisie) v.el.focus()
 }

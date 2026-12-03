@@ -35,6 +35,7 @@
   visibility: hidden;
 }
 .vue-agent {
+  outline: 0;
   position: absolute;
   inset: 0;
   interpolate-size: allow-keywords;

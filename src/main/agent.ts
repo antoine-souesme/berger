@@ -96,7 +96,8 @@ async function journalDe(s: Session): Promise<string | null> {
 // Les lignes entières ajoutées au journal depuis la dernière lecture.
 async function nouvellesLignes(s: Suivi): Promise<string[]> {
   const { size } = await stat(s.fichier!)
-  if (size <= s.position) return []
+  if (size < s.position) throw new Error('journal raccourci')
+  if (size === s.position) return []
   const f = await open(s.fichier!, 'r')
   try {
     const tampon = Buffer.alloc(size - s.position)
@@ -180,7 +181,7 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
     let remise = s.premier
     const cle = session ? `${session.dossier}/${session.id}` : null
     // Autre session (`/clear`, Claude relancé) : on repart de zéro.
-    if (cle !== s.session) {
+    if (cle !== s.session || s.premier) {
       Object.assign(s, { session: cle, fichier: null, position: 0, reste: Buffer.alloc(0) })
       s.elements.clear()
       remise = true
@@ -223,6 +224,9 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       try {
         await relever(adresse, s)
       } catch (e) {
+        // Des lignes lues n'ont peut-être pas été envoyées, ou le journal a disparu :
+        // tout est relu et renvoyé au prochain relevé.
+        Object.assign(s, { session: null, fichier: null, premier: true })
         if (process.env['BERGER_TRACE'])
           console.error(`[berger] agent view ${adresse}:`, (e as Error).message)
       }
@@ -302,6 +306,6 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
     repondre(() => arreterTour(requete, sessionDe, adresse))
   )
   ipcMain.handle('berger:agent-choisir', (_e, { adresse, choix, touche }) =>
-    repondre(() => repondreChoix(requete, adresse, choix, touche, ouvrirEnvoi))
+    repondre(() => repondreChoix(requete, sessionDe, adresse, choix, touche, ouvrirEnvoi))
   )
 }

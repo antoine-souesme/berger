@@ -29,8 +29,8 @@ export function shellLibre(
     if (dossier && suite === dossier) return true
     return /^\S+(\s+git:\([^)]*\)(\s+✗)?)?$/.test(suite)
   }
-  // Un seul signe d'invite, à la fin : le reste serait du texte tapé.
-  return /^[^%$❯]*[%$❯]$/.test(ligne)
+  // Un seul signe d'invite, à la fin et détaché : le reste serait du texte tapé.
+  return /^([^%$❯]*\s)?[%$❯]$/.test(ligne)
 }
 
 // Notre commande est au bout de l'écran (la largeur du terminal a pu la couper).
