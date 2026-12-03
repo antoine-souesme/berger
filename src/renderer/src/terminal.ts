@@ -205,6 +205,15 @@ export function appliquerTerminal(couleurs: CouleursTerminal, police: Reglages['
   }
 }
 
+// Si le réglage le veut, le texte part dans le presse-papiers, avec sa bulle.
+export function copierSelection(texte: string): void {
+  if (!POLICE.copierSelection || !texte) return
+  void navigator.clipboard
+    .writeText(texte)
+    .then(() => notifier('copie', 'Texte copié', apercuTexte(texte)))
+    .catch(() => {})
+}
+
 // Le texte sélectionné à la souris part dans le presse-papiers quand le bouton
 // est relâché (même hors du terminal). Seule la sélection de xterm compte : un
 // programme qui prend la souris (Claude Code en plein écran) fait la sienne et
@@ -218,13 +227,7 @@ function brancherCopieSelection(el: HTMLElement, xterm: Terminal): void {
         'mouseup',
         () =>
           setTimeout(() => {
-            if (!POLICE.copierSelection || !xterm.hasSelection()) return
-            const texte = xterm.getSelection()
-            if (!texte) return
-            void navigator.clipboard
-              .writeText(texte)
-              .then(() => notifier('copie', 'Texte copié', apercuTexte(texte)))
-              .catch(() => {})
+            if (xterm.hasSelection()) copierSelection(xterm.getSelection())
           }),
         { once: true, capture: true }
       )

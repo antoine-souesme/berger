@@ -18,6 +18,7 @@ import { creerCommandes, type MenuCommandes } from './agent-commandes'
 import { creerJoints, type Joints } from './agent-fichiers'
 import { etat, redessiner } from './etat'
 import { icone, momentane } from './icones'
+import { copierSelection } from './terminal'
 
 // Un message envoyé que Claude n'a pas encore pris. Ses fichiers : le journal
 // peut les montrer autrement que leurs chemins (`[Image #1]`).
@@ -40,7 +41,6 @@ type Vue = {
   attentes: Attente[]
   joints: Joints
   commandes: MenuCommandes
-  compte: HTMLElement
   sousAgents: SousAgents
   jauges: HTMLElement
   depart: Depart | null // l'écran de départ, tant qu'un shell attend
@@ -233,6 +233,29 @@ function remplirOutil(n: HTMLElement, e: Outil): void {
     d.append(el('pre', `agent-resultat ${e.erreur ? 'erreur' : 'resultat'}`, e.resultat))
 }
 
+// Comme dans le terminal : le texte sélectionné à la souris est copié quand le
+// bouton est relâché. Pas dans le champ, où l'on sélectionne pour remplacer.
+function brancherCopie(racine: HTMLElement, saisie: HTMLTextAreaElement): void {
+  racine.addEventListener('mousedown', (ev) => {
+    if (ev.button !== 0 || ev.target === saisie) return
+    const { clientX, clientY } = ev
+    window.addEventListener(
+      'mouseup',
+      (f) =>
+        setTimeout(() => {
+          // Un simple clic ne recopie pas une sélection restée là.
+          const tire = Math.hypot(f.clientX - clientX, f.clientY - clientY) > 3
+          if (!tire && f.detail < 2 && !f.shiftKey) return
+          const s = getSelection()
+          if (!s || s.isCollapsed || !racine.contains(s.anchorNode)) return
+          const texte = s.toString()
+          if (texte.trim()) copierSelection(texte)
+        }),
+      { once: true, capture: true }
+    )
+  })
+}
+
 // Un nouvel élément arrivé sous les yeux d'Antoine.
 function animerArrivee(n: HTMLElement): void {
   momentane(n, 'arrive', 180)
@@ -258,7 +281,6 @@ function recevoir(
     elements: Element[]
     bloque: boolean
     choix: Choix | null
-    compte: string | null
     jauges: Jauges | null
     sousAgents: SousAgent[]
   }
@@ -268,8 +290,6 @@ function recevoir(
     v.sousAgents.poser(m.sousAgents, !m.remise)
   }
   remplirJauges(v.jauges, m.jauges)
-  v.compte.textContent = m.compte ?? ''
-  v.compte.hidden = !m.compte
   if (m.remise) {
     v.noeuds.clear()
     v.elements.clear()
@@ -486,7 +506,6 @@ function creer(adresse: string): Vue {
     sousAgents: creerSousAgents(racine, adresse, remplir),
     joints: creerJoints(racine, saisie),
     commandes: creerCommandes(adresse, saisie),
-    compte: el('span', 'agent-compte'),
     jauges: el('div', 'agent-jauges'),
     depart: null,
     bas: true,
@@ -501,6 +520,7 @@ function creer(adresse: string): Vue {
     }
   })
   new ResizeObserver(() => descendre(v)).observe(fil)
+  brancherCopie(racine, saisie)
   // Un lien ne remplace jamais la fenêtre.
   racine.addEventListener('click', (ev) => {
     const a = (ev.target as globalThis.Element).closest('a')
@@ -518,15 +538,7 @@ function creer(adresse: string): Vue {
   })
   const lueur = el('span', 'agent-lueur')
   lueur.append(el('span'))
-  cadre.append(
-    lueur,
-    v.commandes.el,
-    v.joints.trombone,
-    v.commandes.champ,
-    v.compte,
-    v.arreter,
-    v.envoyer
-  )
+  cadre.append(lueur, v.commandes.el, v.joints.trombone, v.commandes.champ, v.arreter, v.envoyer)
   racine.append(
     fil,
     v.sousAgents.ecran,

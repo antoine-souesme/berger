@@ -40,6 +40,12 @@ type Outils = {
   note: (t: string) => void
   pause: (ms: number) => Promise<void>
   ouvrirReglages: () => void
+  souris: (
+    type: 'mouseDown' | 'mouseMove' | 'mouseUp',
+    x: number,
+    y: number,
+    clics?: number
+  ) => void
 }
 
 export async function jouerAgent(o: {
@@ -163,6 +169,8 @@ export async function jouerAgent(o: {
           `!P.querySelector('.agent-moi.en-attente') && P.querySelector('.vue-agent [title="Arrêter"]')?.hidden`
         ),
       panneau,
+      souris: (type, x, y, clickCount = 1) =>
+        wc.sendInputEvent({ type, x, y, button: 'left', clickCount }),
       ouvrirReglages: () => wc.send('berger:ouvrir-reglages', { section: 'vue-agent' }),
       note,
       pause
@@ -174,6 +182,7 @@ export async function jouerAgent(o: {
       await pause(1500)
       if (etapes.includes('comptes')) await comptes(outils)
       else if (etapes.includes('bascule')) await largeurBascule(outils)
+      else if (etapes.includes('copie')) await copie(outils, process.env['BERGER_DONNEES'])
       else if (etapes.includes('reglages')) await reglages(outils, process.env['BERGER_DONNEES'])
       else await ouvrir(outils)
       if (etapes.includes('animations')) await animations(outils, process.env['BERGER_DONNEES'])
@@ -193,6 +202,55 @@ export async function jouerAgent(o: {
       ).catch((e) => note(`fermeture : ${(e as Error).message}`))
     note('fin')
   }
+}
+
+// Le texte sélectionné dans la vue agent est copié (presse-papiers remplacé par
+// un faux : celui d'Antoine n'est pas touché). Rien tapé.
+async function copie(x: Outils, donnees: string): Promise<void> {
+  const regler = async (copierSelection: boolean): Promise<void> => {
+    writeFileSync(
+      join(donnees, 'reglages.json'),
+      JSON.stringify({ terminal: { copierSelection }, notifications: { copie: true } })
+    )
+    await x.pause(1200)
+  }
+  await regler(true)
+  await x.bascule(1)
+  await x.attendre('dossier', `P.querySelector('.agent-depart .agent-note')?.textContent`)
+  const copies = (): Promise<string> =>
+    x.panneau(`JSON.stringify(window.copiesEssai) + ' bulles=' + JSON.stringify(
+      [...document.querySelectorAll('.notification')].map((b) => b.innerText))`)
+  const r = await x.panneau<{ x: number; y: number }>(`(() => {
+    window.copiesEssai = []
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true, value: { writeText: async (t) => { window.copiesEssai.push(t) } } })
+    const essai = document.createElement('div')
+    essai.textContent = 'Un texte à copier dans la vue'
+    P.querySelector('.agent-depart').append(essai)
+    const b = essai.getBoundingClientRect()
+    return { x: Math.round(b.x), y: Math.round(b.y + b.height / 2) }
+  })()`)
+  const tirer = async (): Promise<void> => {
+    x.souris('mouseDown', r.x + 1, r.y)
+    for (let i = 1; i <= 5; i++) x.souris('mouseMove', r.x + i * 15, r.y)
+    x.souris('mouseUp', r.x + 75, r.y)
+    await x.pause(500)
+  }
+  await tirer()
+  x.note(`tirée : ${await copies()}`)
+  x.souris('mouseDown', r.x + 20, r.y)
+  x.souris('mouseUp', r.x + 20, r.y)
+  await x.pause(700)
+  x.note(`clic simple : ${await copies()}`)
+  for (const n of [1, 2]) {
+    x.souris('mouseDown', r.x + 20, r.y, n)
+    x.souris('mouseUp', r.x + 20, r.y, n)
+  }
+  await x.pause(500)
+  x.note(`double clic : ${await copies()}`)
+  await regler(false)
+  await tirer()
+  x.note(`réglage coupé : ${await copies()}`)
 }
 
 // Le menu des commandes, une commande de skill lancée, puis `/clear`.
@@ -392,8 +450,7 @@ async function comptes(x: Outils): Promise<void> {
     await x.attendre(`${nom} lancé`, `P.querySelector('.programme')?.textContent === 'Claude Code'`)
     await x.attendre('carte de confiance', `P.querySelector('.agent-choix')`, 20_000)
     x.touches('down', 'enter')
-    await x.attendre('compte affiché', `P.querySelector('.agent-compte')?.textContent`, 20_000)
-    x.note(`compte : ${JSON.stringify(await x.textes('.agent-compte'))}`)
+    await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 20_000)
     await x.pause(2500)
     await x.capture(`22-${nom.slice(3)}`)
     x.touches('ctrl+d', 'ctrl+d')

@@ -395,11 +395,6 @@
   opacity: 0.45;
   cursor: default;
 }
-.agent-compte {
-  line-height: var(--hauteur);
-  color: var(--gris);
-  font-size: 12px;
-}
 .agent-jauges {
   display: flex;
   flex-wrap: wrap;

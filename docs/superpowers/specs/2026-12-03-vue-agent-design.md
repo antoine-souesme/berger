@@ -82,7 +82,7 @@ remplacement du terminal, un changement du reste de l'interface de Berger.
   ce compte dans ce terminal, puis la conversation s'affiche.
 - Les comptes sont les dossiers `~/.claude` et `~/.claude-<nom>` qui contiennent
   un `settings.json` (choix). Le dernier compte choisi est proposé en premier.
-- Une session lancée garde son compte, rappelé dans le bandeau de saisie.
+- Une session lancée garde son compte.
 - Le shell doit être à son invite et vide ; sinon le bouton est inactif.
 
 ### 7. Réglages de la vue agent

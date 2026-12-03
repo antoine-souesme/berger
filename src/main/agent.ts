@@ -17,7 +17,7 @@ import {
 } from './agent-envoi'
 import { listerCommandes } from './commandes'
 import { INTEGREES } from '../shared/commandes'
-import { cheminCompte, commandeLancement, comptesDe, type Compte } from '../shared/comptes'
+import { commandeLancement, comptesDe, type Compte } from '../shared/comptes'
 import { lireSousAgent, type SousAgent } from '../shared/sous-agents'
 import { lireJauges, type Jauges } from '../shared/jauges'
 import { lireChoix, lireEntrees, memeChoix, type Choix, type Element } from '../shared/conversation'
@@ -37,7 +37,6 @@ type Suivi = {
 type Envoi = {
   sousAgents: SousAgent[]
   jauges: Jauges | null
-  compte: string | null
   adresse: string
   session: boolean
   remise?: boolean
@@ -216,7 +215,6 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
     Object.assign(s, { choix, bloque, etat, sousAgents: cleSous, premier: false })
     envoyer({
       adresse,
-      compte: session ? cheminCompte({ nom: '', dossier: session.dossier }) : null,
       jauges,
       sousAgents,
       session: !!session,
