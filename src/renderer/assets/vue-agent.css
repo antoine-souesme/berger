@@ -252,9 +252,17 @@
 .agent-saisie:focus-within {
   border-color: var(--clavier);
 }
-.agent-saisie textarea {
+.agent-champ {
   flex: 1;
   min-width: 0;
+  display: grid;
+}
+.agent-champ > * {
+  grid-area: 1 / 1;
+  width: 100%;
+  min-width: 0;
+}
+.agent-saisie :is(textarea, .agent-calque) {
   box-sizing: border-box;
   /* Le champ grandit seul avec le texte, sans sursaut à la première lettre. */
   field-sizing: content;
@@ -267,6 +275,25 @@
   background: none;
   color: var(--vif);
   font: inherit;
+  letter-spacing: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.agent-saisie .agent-calque {
+  display: none;
+  overflow: hidden;
+  pointer-events: none;
+}
+.agent-calque span {
+  color: var(--clavier);
+}
+.avec-commande .agent-calque {
+  display: block;
+}
+.agent-saisie .avec-commande textarea {
+  color: transparent;
+  caret-color: var(--vif);
+  scrollbar-width: none;
 }
 .agent-saisie .agent-icone {
   width: 26px;

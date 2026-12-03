@@ -1,9 +1,10 @@
 // Le menu des commandes de la vue agent : il s'ouvre quand le message commence
 // par « / » (↑ ↓ pour choisir, ⇥ ou ↵ pour compléter, échap pour fermer).
-import { chercher, debutDeCommande, type Commande } from '../../shared/commandes'
+import { chercher, commandeEnTete, debutDeCommande, type Commande } from '../../shared/commandes'
 
 export type MenuCommandes = {
   el: HTMLElement
+  champ: HTMLElement // la saisie, et son calque coloré
   noms: () => ReadonlySet<string>
   maj: () => void
   // Vrai si la touche était pour le menu.
@@ -19,7 +20,29 @@ export function creerCommandes(adresse: string, saisie: HTMLTextAreaElement): Me
   let noms: ReadonlySet<string> = new Set()
   let trouvees: Commande[] = []
   let choisie = 0
-  // Vrai tant que la saisie est une commande : la liste est relue à chaque fois.
+  // Un champ ne colore pas une partie de son texte : quand une commande connue
+  // l'ouvre, un calque le redessine par-dessus, aux mêmes mesures.
+  const champ = document.createElement('div')
+  champ.className = 'agent-champ'
+  const calque = document.createElement('div')
+  calque.className = 'agent-calque'
+  calque.setAttribute('aria-hidden', 'true')
+  champ.append(saisie, calque)
+  const suivre = (): void => {
+    calque.scrollTop = saisie.scrollTop
+  }
+  saisie.addEventListener('scroll', suivre)
+  const colorer = (): void => {
+    const commande = commandeEnTete(saisie.value, noms)
+    champ.classList.toggle('avec-commande', commande !== null)
+    const nom = document.createElement('span')
+    nom.textContent = commande ?? ''
+    // Le saut final, sinon ignoré, compte comme dans le champ.
+    const suite = commande === null ? '' : `${saisie.value.slice(commande.length)}\u200b`
+    calque.replaceChildren(nom, suite)
+    suivre()
+  }
+  // Vrai tant que la saisie commence par « / » : la liste est relue à chaque fois.
   let enCours = false
   let fermee = false
 
@@ -65,13 +88,15 @@ export function creerCommandes(adresse: string, saisie: HTMLTextAreaElement): Me
     const l = await window.berger.demander<Commande[]>('berger:agent-commandes', { adresse })
     liste = l
     noms = new Set(l.map((c) => c.nom))
+    colorer()
     dessiner()
   }
   const maj = (): void => {
-    const debut = debutDeCommande(saisie.value)
-    if (debut !== null && !enCours) void relire()
-    enCours = debut !== null
-    fermee = false
+    const commence = saisie.value.startsWith('/')
+    if (commence && !enCours) void relire()
+    enCours = commence
+    fermee = document.activeElement !== saisie
+    colorer()
     dessiner()
   }
   saisie.addEventListener('blur', () => {
@@ -99,5 +124,5 @@ export function creerCommandes(adresse: string, saisie: HTMLTextAreaElement): Me
     ev.stopPropagation()
     return true
   }
-  return { el, noms: () => noms, maj, touche }
+  return { el, champ, noms: () => noms, maj, touche }
 }

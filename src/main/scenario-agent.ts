@@ -223,6 +223,16 @@ async function commandes(x: Outils): Promise<void> {
     `P.querySelector('.vue-agent textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`
   )
   x.note(`complété : ${await x.panneau(`P.querySelector('.vue-agent textarea').value`)}`)
+  await x.pause(300)
+  await taper('/antoine:handoff ' + 'un texte assez long pour passer à la ligne '.repeat(4))
+  await x.pause(300)
+  x.note(
+    `calque : ${await x.panneau(`['textarea', '.agent-calque'].map((s) => {
+      const e = P.querySelector('.agent-saisie ' + s)
+      return [e.clientWidth, e.clientHeight, e.scrollHeight].join('x')
+    }).join(' | ') + ' ' + P.querySelector('.agent-calque span').textContent`)}`
+  )
+  await x.capture('25b-calque')
   const commande = (await x.textes(noms)).length ? '' : 'fermé'
   x.note(`menu ${commande}`)
   await x.ecrire('/essai-ok tout de suite')
