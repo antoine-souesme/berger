@@ -3,7 +3,7 @@
 import { ipcMain } from 'electron'
 import { open, readFile, readdir, stat } from 'fs/promises'
 import { homedir } from 'os'
-import { basename, join } from 'path'
+import { join } from 'path'
 import type { Coeur } from './coeur'
 import { Hc } from './hc'
 import {
@@ -15,7 +15,9 @@ import {
   type OuvrirEnvoi,
   type Session
 } from './agent-envoi'
-import { commandeLancement, comptesDe, type Compte } from '../shared/comptes'
+import { listerCommandes } from './commandes'
+import { INTEGREES } from '../shared/commandes'
+import { cheminCompte, commandeLancement, comptesDe, type Compte } from '../shared/comptes'
 import { lireSousAgent, type SousAgent } from '../shared/sous-agents'
 import { lireJauges, type Jauges } from '../shared/jauges'
 import { lireChoix, lireEntrees, memeChoix, type Choix, type Element } from '../shared/conversation'
@@ -44,6 +46,8 @@ type Envoi = {
   choix: Choix | null
 }
 
+type SessionLue = Session & { travail: string | null }
+
 const RYTHME = 600
 const ELEMENTS_MAX = 400
 
@@ -67,15 +71,20 @@ async function comptesProposes(): Promise<Compte[]> {
 }
 
 // Claude Code écrit `sessions/<pid>.json` dans le dossier de son compte.
-async function sessionDe(pid: number): Promise<Session | null> {
-  const trouvees: (Session & { date: number })[] = []
+async function sessionDe(pid: number): Promise<SessionLue | null> {
+  const trouvees: (SessionLue & { date: number })[] = []
   for (const { dossier } of await comptes()) {
     const chemin = join(dossier, 'sessions', `${pid}.json`)
     try {
       const { mtimeMs } = await stat(chemin)
       const s = JSON.parse(await readFile(chemin, 'utf8'))
       if (s.pid === pid && /^[\w-]+$/.test(s.sessionId))
-        trouvees.push({ dossier, id: s.sessionId, date: mtimeMs })
+        trouvees.push({
+          dossier,
+          id: s.sessionId,
+          travail: typeof s.cwd === 'string' ? s.cwd : null,
+          date: mtimeMs
+        })
     } catch {
       // Pas ce compte.
     }
@@ -207,7 +216,7 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
     Object.assign(s, { choix, bloque, etat, sousAgents: cleSous, premier: false })
     envoyer({
       adresse,
-      compte: session ? (comptesDe([basename(session.dossier)], homedir())[0]?.nom ?? null) : null,
+      compte: session ? cheminCompte({ nom: '', dossier: session.dossier }) : null,
       jauges,
       sousAgents,
       session: !!session,
@@ -287,6 +296,19 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       return elements
     } catch {
       return []
+    }
+  })
+  // Les commandes de la session (`/clear`, skills, plugins).
+  ipcMain.handle('berger:agent-commandes', async (_e, { adresse }) => {
+    try {
+      const t = await requete<{ foreground?: { pid: number } | null }>('terminal.get', {
+        terminal: adresse
+      })
+      const s = t.foreground ? await sessionDe(t.foreground.pid) : null
+      if (!s?.travail) return INTEGREES
+      return await listerCommandes(s.dossier, s.travail, await journalDe(s))
+    } catch {
+      return INTEGREES
     }
   })
   // L'écran de départ : les comptes, et si le shell peut recevoir la commande.

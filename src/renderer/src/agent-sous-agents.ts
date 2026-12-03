@@ -1,4 +1,4 @@
-// Les sous-agents de la session : une ligne repliable au-dessus du champ, et la
+// Les sous-agents au travail : une ligne repliable sous le champ, et la
 // conversation de l'un d'eux en lecture seule, relue tant qu'elle est ouverte.
 import { dureeTour } from '../../shared/activite'
 import type { Element } from '../../shared/conversation'
@@ -14,12 +14,6 @@ export type SousAgents = {
   arreter: () => void
 }
 
-const MARQUES = {
-  travail: ['loader-circle', 'var(--jaune)', 'Au travail'],
-  fini: ['check', 'var(--vert)', 'Fini'],
-  arrete: ['square', 'var(--gris)', 'Arrêté']
-} as const
-
 const span = (classe: string, texte: string): HTMLElement => {
   const e = document.createElement('span')
   e.className = classe
@@ -32,7 +26,7 @@ export function creerSousAgents(
   adresse: string,
   dessiner: (n: HTMLElement, e: Element) => void
 ): SousAgents {
-  let liste: SousAgent[] = []
+  let liste: SousAgent[] = [] // ceux qui sont montrés : au travail
   let ouvert: string | null = null
   let noeuds = new Map<string, { n: HTMLElement; cle: string }>()
 
@@ -61,7 +55,7 @@ export function creerSousAgents(
   fil.className = 'agent-fil'
   ecran.append(tete, fil)
 
-  const duree = (s: SousAgent): string => dureeTour((s.fin ?? Date.now()) - s.debut)
+  const duree = (s: SousAgent): string => dureeTour(Date.now() - s.debut)
   const dureesVives = (): void => {
     if (!el.open || !el.isConnected) return
     lignes.querySelectorAll<HTMLElement>('.duree').forEach((d, i) => {
@@ -109,25 +103,22 @@ export function creerSousAgents(
   return {
     el,
     ecran,
-    poser: (l, anime) => {
+    poser: (tous, anime) => {
+      const l = tous.filter((s) => s.etat === 'travail')
       const connus = new Set(liste.map((s) => s.id))
       if (anime && !connus.size && l.length) momentane(el, 'deplie', 180)
       liste = l
       el.hidden = !l.length
-      if (ouvert && !l.some((s) => s.id === ouvert)) ouvrir(null)
-      const actifs = l.filter((s) => s.etat === 'travail').length
-      nombre.textContent =
-        `${l.length} sous-agent${l.length > 1 ? 's' : ''}` +
-        (actifs ? ` · ${actifs} au travail` : '')
+      if (ouvert && !tous.some((s) => s.id === ouvert)) ouvrir(null)
+      nombre.textContent = `${l.length} sous-agent${l.length > 1 ? 's' : ''} au travail`
       lignes.replaceChildren(
         ...l.map((s) => {
           const b = document.createElement('button')
           b.type = 'button'
           b.className = 'agent-sous-agent'
-          const [image, couleur, etat] = MARQUES[s.etat]
-          b.title = etat
+          b.title = 'Au travail'
           b.append(
-            icone(image, couleur, 13),
+            icone('loader-circle', 'var(--jaune)', 13),
             span('type', s.type),
             span('agent-resume', s.description),
             span('duree', duree(s))

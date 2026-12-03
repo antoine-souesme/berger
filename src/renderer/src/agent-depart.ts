@@ -1,6 +1,6 @@
 // L'écran de départ de la vue agent, dans un panneau où un shell attend : un
 // bouton par compte de Claude Code, et le dossier du panneau.
-import type { Compte } from '../../shared/comptes'
+import { cheminCompte, type Compte } from '../../shared/comptes'
 import { etat } from './etat'
 import { icone } from './icones'
 
@@ -62,9 +62,9 @@ export function creerDepart(adresse: string): Depart {
         ...liste.map((c) => {
           const b = document.createElement('button')
           b.type = 'button'
-          b.title = `Lancer Claude Code avec le compte ${c.nom}`
+          b.title = `Lancer Claude Code avec ${cheminCompte(c)}`
           const nom = document.createElement('span')
-          nom.textContent = c.nom
+          nom.textContent = cheminCompte(c)
           b.append(icone('bot', 'currentColor', 16), nom)
           b.addEventListener('click', () => void lancer(c))
           return b

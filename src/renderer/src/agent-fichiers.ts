@@ -1,4 +1,4 @@
-// Les fichiers joints au message de la vue agent : trombone, dépôt sur la vue,
+// Les fichiers joints au message de la vue agent : bouton +, dépôt sur la vue,
 // collage d'une image, et les pastilles au-dessus du champ.
 import { ajouterSansDoublon, estImage } from '../../shared/agent-fichiers'
 import { icone } from './icones'
@@ -98,7 +98,7 @@ export function creerJoints(vue: HTMLElement, saisie: HTMLTextAreaElement): Join
   trombone.className = 'agent-icone'
   trombone.title = 'Joindre des fichiers'
   trombone.setAttribute('aria-label', 'Joindre des fichiers')
-  trombone.append(icone('paperclip', 'currentColor', 14), champ)
+  trombone.append(icone('plus', 'currentColor', 14), champ)
   trombone.addEventListener('click', (ev) => {
     if (ev.target !== champ) champ.click()
   })

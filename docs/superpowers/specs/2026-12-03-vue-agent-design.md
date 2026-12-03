@@ -68,8 +68,8 @@ remplacement du terminal, un changement du reste de l'interface de Berger.
 
 ### 5. Sous-agents
 
-- Au-dessus du champ, une ligne repliable « n sous-agents » dès que la session en
-  a lancé ; chacun montre son type, sa description, son état et sa durée.
+- Sous le champ, une ligne repliable « n sous-agents au travail » ; chacun montre
+  son type, sa description et sa durée. Ceux qui ont fini ne sont plus montrés.
 - Un clic ouvre sa conversation dans le panneau, en lecture seule, avec une
   flèche de retour.
 - Les terminaux lancés par `hc run` restent dans la liste des agents de Berger.

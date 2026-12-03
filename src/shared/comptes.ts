@@ -10,6 +10,10 @@ export function comptesDe(noms: string[], maison: string): Compte[] {
   })
 }
 
+// Le dossier d'un compte, comme on l'écrit : `~/.claude-antoine`.
+export const cheminCompte = (c: Compte): string =>
+  `~/${c.dossier.slice(c.dossier.lastIndexOf('/') + 1)}`
+
 // Le compte par défaut se lance sans variable : sinon sa connexion n'est pas retrouvée.
 export function commandeLancement(c: Compte, maison: string): string {
   if (c.dossier.includes("'")) throw new Error('Nom de compte impossible.')

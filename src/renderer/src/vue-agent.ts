@@ -13,6 +13,8 @@ import { remplirJauges } from './agent-jauges'
 import type { Jauges } from '../../shared/jauges'
 import { creerSousAgents, type SousAgents } from './agent-sous-agents'
 import type { SousAgent } from '../../shared/sous-agents'
+import { commandeEnTete } from '../../shared/commandes'
+import { creerCommandes, type MenuCommandes } from './agent-commandes'
 import { creerJoints, type Joints } from './agent-fichiers'
 import { etat, redessiner } from './etat'
 import { icone, momentane } from './icones'
@@ -37,6 +39,7 @@ type Vue = {
   boucle: ReturnType<typeof setInterval>
   attentes: Attente[]
   joints: Joints
+  commandes: MenuCommandes
   compte: HTMLElement
   sousAgents: SousAgents
   jauges: HTMLElement
@@ -155,10 +158,20 @@ function lignesDiff(texte: string, signe: string, classe: string): HTMLElement[]
     : []
 }
 
+// Un message d'Antoine ; la commande qui l'ouvre est en surbrillance.
+function remplirMoi(n: HTMLElement, texte: string, commande: string | null): void {
+  n.className = 'agent-moi'
+  if (!commande || !texte.startsWith(commande)) {
+    n.textContent = texte
+    return
+  }
+  n.classList.add('lance')
+  n.replaceChildren(el('span', 'agent-commande', commande), texte.slice(commande.length))
+}
+
 function remplir(n: HTMLElement, e: Element): void {
   if (e.type === 'moi') {
-    n.className = 'agent-moi'
-    n.textContent = e.texte
+    remplirMoi(n, e.texte, e.commande)
     for (let i = 0; i < e.images && !e.texte.includes('[Image'); i++)
       n.append(icone('image', 'var(--gris-clair)'))
   } else if (e.type === 'texte') {
@@ -364,13 +377,16 @@ async function envoyerMessage(v: Vue, adresse: string): Promise<void> {
   if (!texte && !chemins.length) return
   v.saisie.value = ''
   v.joints.poser([])
-  ajusterSaisie(v)
+  v.commandes.maj()
   const noms = chemins.map((c) => c.slice(c.lastIndexOf('/') + 1)).join(', ')
   const attente: Attente = {
     texte,
     fichiers: chemins.length > 0,
-    el: el('div', 'agent-moi en-attente', [noms, texte].filter(Boolean).join('\n'))
+    el: el('div')
   }
+  const montre = [noms, texte].filter(Boolean).join('\n')
+  remplirMoi(attente.el, montre, commandeEnTete(montre, v.commandes.noms()))
+  attente.el.classList.add('en-attente')
   v.attentes.push(attente)
   v.fil.append(attente.el)
   v.bas = true
@@ -394,7 +410,6 @@ async function envoyerMessage(v: Vue, adresse: string): Promise<void> {
       return
     }
     poserBrouillon(ici, rendre({ texte: ici.saisie.value, chemins: ici.joints.chemins() }))
-    ajusterSaisie(ici)
     montrerErreur(ici, r.erreur)
   }
 }
@@ -402,11 +417,6 @@ async function envoyerMessage(v: Vue, adresse: string): Promise<void> {
 function poserBrouillon(v: Vue, b: Brouillon): void {
   v.saisie.value = b.texte
   v.joints.poser(b.chemins)
-}
-
-function ajusterSaisie(v: Vue): void {
-  v.saisie.style.height = 'auto'
-  v.saisie.style.height = `${Math.min(v.saisie.scrollHeight, 180)}px`
 }
 
 // La ligne « Réfléchit · 12 s », avec ses trois points.
@@ -474,6 +484,7 @@ function creer(adresse: string): Vue {
     attentes: attentesDe.get(adresse) ?? [],
     sousAgents: creerSousAgents(racine, adresse, remplir),
     joints: creerJoints(racine, saisie),
+    commandes: creerCommandes(adresse, saisie),
     compte: el('span', 'agent-compte'),
     jauges: el('div', 'agent-jauges'),
     depart: null,
@@ -497,29 +508,29 @@ function creer(adresse: string): Vue {
     const lien = lienWeb(a.getAttribute('href') ?? '')
     if (lien) window.berger.envoyer('berger:ouvrir-lien', { url: lien })
   })
-  saisie.addEventListener('input', () => ajusterSaisie(v))
+  saisie.addEventListener('input', () => v.commandes.maj())
   saisie.addEventListener('keydown', (ev) => {
+    if (v.commandes.touche(ev)) return
     if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return
     ev.preventDefault()
     void envoyerMessage(v, adresse)
   })
   const lueur = el('span', 'agent-lueur')
   lueur.append(el('span'))
-  cadre.append(lueur, v.joints.trombone, saisie, v.compte, v.arreter, v.envoyer)
+  cadre.append(lueur, v.commandes.el, v.joints.trombone, saisie, v.compte, v.arreter, v.envoyer)
   racine.append(
     fil,
     v.sousAgents.ecran,
-    v.sousAgents.el,
     pied,
     v.travail.el,
     v.joints.el,
     cadre,
-    v.jauges
+    v.jauges,
+    v.sousAgents.el
   )
   const brouillon = brouillons.get(adresse)
   if (brouillon) poserBrouillon(v, brouillon)
   brouillons.delete(adresse)
-  if (saisie.value) requestAnimationFrame(() => ajusterSaisie(v))
   attentesDe.set(adresse, v.attentes)
   fil.append(...v.attentes.map((a) => a.el))
   vues.set(adresse, v)
@@ -565,7 +576,7 @@ export function poserVueAgent(corps: HTMLElement, adresse: string): void {
   const v = vues.get(adresse) ?? creer(adresse)
   poserDepart(v, adresse)
   majTravail(v, adresse)
-  if (bascule) momentane(v.el, 'bascule', 150)
+  if (bascule) momentane(v.el, 'entre-en-vue', 150)
   if (v.el.parentElement === corps) return
   corps.append(v.el)
   v.fil.scrollTop = v.haut

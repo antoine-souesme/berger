@@ -1,4 +1,12 @@
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  utimesSync,
+  writeFileSync
+} from 'fs'
 import { homedir, tmpdir } from 'os'
 import { join } from 'path'
 import { spawnSync } from 'child_process'
@@ -165,10 +173,12 @@ export async function jouerAgent(o: {
     else {
       await pause(1500)
       if (etapes.includes('comptes')) await comptes(outils)
+      else if (etapes.includes('bascule')) await largeurBascule(outils)
       else if (etapes.includes('reglages')) await reglages(outils, process.env['BERGER_DONNEES'])
       else await ouvrir(outils)
       if (etapes.includes('animations')) await animations(outils, process.env['BERGER_DONNEES'])
       if (etapes.includes('jauges')) await jauges(outils)
+      if (etapes.includes('commandes')) await commandes(outils)
       if (etapes.includes('sous-agents')) await sousAgents(outils)
       if (etapes.includes('fichiers')) await fichiers(outils)
       // En dernier : Claude s'y ferme.
@@ -185,7 +195,83 @@ export async function jouerAgent(o: {
   }
 }
 
+// Le menu des commandes, une commande de skill lancée, puis `/clear`.
+async function commandes(x: Outils): Promise<void> {
+  const taper = (t: string): Promise<void> =>
+    x.panneau(`(() => {
+      const c = P.querySelector('.vue-agent textarea')
+      c.focus()
+      c.value = ${JSON.stringify(t)}
+      c.dispatchEvent(new Event('input', { bubbles: true }))
+    })()`)
+  const noms = '.agent-commandes button .agent-commande'
+  const boite = (): Promise<string> =>
+    x.panneau(`['.agent-saisie', 'textarea', '.envoyer', '.agent-icone'].map((s) => {
+      const r = P.querySelector('.vue-agent').querySelector(s).getBoundingClientRect()
+      return s + ' ' + r.top + ' ' + r.height
+    }).join(' | ')`)
+  x.note(`vide : ${await boite()}`)
+  await taper('a')
+  x.note(`une lettre : ${await boite()}`)
+  await taper('/')
+  await x.attendre('menu', `P.querySelector('.agent-commandes button:nth-child(2)')`, 10_000)
+  x.note(`commandes : ${JSON.stringify(await x.textes(noms))}`)
+  await x.capture('25-menu')
+  await taper('/hand')
+  x.note(`/hand : ${JSON.stringify(await x.textes(noms))}`)
+  await x.panneau(
+    `P.querySelector('.vue-agent textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`
+  )
+  x.note(`complété : ${await x.panneau(`P.querySelector('.vue-agent textarea').value`)}`)
+  const commande = (await x.textes(noms)).length ? '' : 'fermé'
+  x.note(`menu ${commande}`)
+  await x.ecrire('/essai-ok tout de suite')
+  await x.pause(300)
+  await x.capture('26-attente')
+  await x.attendre(
+    'commande en surbrillance',
+    `P.querySelector('.agent-moi.lance:not(.en-attente)')`
+  )
+  await x.repos()
+  await x.capture('27-commande')
+  x.note(`éléments : ${JSON.stringify(await x.textes('.agent-fil > *'))}`)
+  await x.ecrire('/clear')
+  await x.attendre(
+    'conversation vidée',
+    `P.querySelectorAll('.agent-texte').length === 0 && !P.querySelector('.en-attente')`,
+    20_000
+  )
+  await x.pause(1500)
+  x.note(`après /clear : ${JSON.stringify(await x.textes('.agent-fil > *'))}`)
+  await x.capture('28-clear')
+}
+
+// La vue agent remplit le panneau dès la première image de son fondu (rien tapé).
+async function largeurBascule(x: Outils): Promise<void> {
+  for (let i = 0; i < 2; i++) {
+    await x.bascule(1)
+    const r = await x.panneau<string>(`(async () => {
+      const mesures = []
+      for (const fin = performance.now() + 400; performance.now() < fin; await new Promise((f) => setTimeout(f, 20))) {
+        const v = P.querySelector('.vue-agent').getBoundingClientRect()
+        const c = P.querySelector('.corps').getBoundingClientRect()
+        mesures.push(Math.round(v.width) + 'x' + Math.round(v.height) + '/' + Math.round(c.width) + 'x' + Math.round(c.height))
+      }
+      return [...new Set(mesures)].join(' ')
+    })()`)
+    x.note(`bascule ${i + 1} : ${r}`)
+    await x.bascule(0)
+    await x.pause(500)
+  }
+}
+
 async function ouvrir(x: Outils): Promise<void> {
+  const skill = join(x.dossier, '.claude', 'skills', 'essai-ok')
+  mkdirSync(skill, { recursive: true })
+  writeFileSync(
+    join(skill, 'SKILL.md'),
+    '---\nname: essai-ok\ndescription: Commande d’essai\n---\nRéponds seulement OK, sans outil.\n'
+  )
   x.envoyer(`cd '${x.dossier}' && claude --model haiku --permission-mode default`)
   await x.attendre('Claude Code', `P.querySelector('.programme')?.textContent === 'Claude Code'`)
   await x.bascule(1)
@@ -289,7 +375,7 @@ async function comptes(x: Outils): Promise<void> {
   await x.capture('21-occupe')
   x.touches('ctrl+u')
   await x.attendre('boutons actifs', `P.querySelector('.agent-comptes button:enabled')`, 8000)
-  for (const nom of ['claude', 'antoine']) {
+  for (const nom of ['~/.claude', '~/.claude-antoine']) {
     const i = (await x.textes('.agent-comptes button')).indexOf(nom)
     if (i < 0) throw new Error(`compte ${nom} absent`)
     await x.cliquer('.agent-comptes button', i)
@@ -299,7 +385,7 @@ async function comptes(x: Outils): Promise<void> {
     await x.attendre('compte affiché', `P.querySelector('.agent-compte')?.textContent`, 20_000)
     x.note(`compte : ${JSON.stringify(await x.textes('.agent-compte'))}`)
     await x.pause(2500)
-    await x.capture(`22-${nom}`)
+    await x.capture(`22-${nom.slice(3)}`)
     x.touches('ctrl+d', 'ctrl+d')
     await x.attendre('retour au départ', `P.querySelector('.agent-comptes button:enabled')`, 20_000)
     x.note(`premier compte : ${(await x.textes('.agent-comptes button'))[0]}`)
@@ -341,7 +427,7 @@ async function jauges(x: Outils): Promise<void> {
 // Un sous-agent court : sa ligne, sa conversation en lecture seule, le retour.
 async function sousAgents(x: Outils): Promise<void> {
   await x.ecrire(
-    'Lance un seul sous-agent (outil Agent, type general-purpose) avec la consigne « Réponds seulement OK, sans outil », puis réponds FINI.'
+    'Lance un seul sous-agent (outil Agent, type general-purpose) avec la consigne « Lance avec Bash la commande sleep 8 puis réponds OK », puis réponds FINI.'
   )
   for (let i = 0; i < 2; i++) {
     await x.attendre(
@@ -358,12 +444,9 @@ async function sousAgents(x: Outils): Promise<void> {
   await x.pause(500)
   x.note(`liste : ${JSON.stringify(await x.textes('.agent-sous-agent'))}`)
   await x.capture('40-liste')
-  await x.attendre(
-    'sous-agent fini',
-    `P.querySelector('.agent-sous-agent')?.title === 'Fini'`,
-    90_000
-  )
   await x.cliquer('.agent-sous-agent')
+  // Elle reste ouverte quand il finit ; sa ligne, elle, s'en va.
+  await x.attendre('sous-agent fini', `P.querySelector('.agent-sous-agents')?.hidden`, 90_000)
   await x.attendre(
     'conversation du sous-agent',
     `P.querySelector('.agent-sous-ecran .agent-texte')`

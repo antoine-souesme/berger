@@ -48,6 +48,25 @@ test('un message envoyé pendant le travail est montré', () => {
   expect([...m.values()]).toMatchObject([{ type: 'moi', texte: 'Et ça ?' }])
 })
 
+test('une commande lancée est reconnue, un message non', () => {
+  const m = new Map<string, Element>()
+  lireEntrees(m, [
+    l({
+      type: 'user',
+      uuid: 'a',
+      message: {
+        content:
+          '<command-message>x:y</command-message>\n<command-name>/x:y</command-name>\n<command-args>z</command-args>'
+      }
+    }),
+    l({ type: 'user', uuid: 'b', message: { content: '/tmp est plein' } })
+  ])
+  expect([...m.values()]).toMatchObject([
+    { texte: '/x:y z', commande: '/x:y' },
+    { texte: '/tmp est plein', commande: null }
+  ])
+})
+
 test('texteTape : commandes et rappels', () => {
   expect(texteTape('<command-name>/clear</command-name><command-args></command-args>')).toBe(
     '/clear'

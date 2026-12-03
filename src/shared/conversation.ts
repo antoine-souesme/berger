@@ -2,7 +2,7 @@
 // ligne JSON par entrée) aux éléments affichés, et de l'écran du terminal au
 // choix que l'agent attend.
 export type Element =
-  | { id: string; type: 'moi'; texte: string; images: number }
+  | { id: string; type: 'moi'; texte: string; images: number; commande: string | null }
   | { id: string; type: 'texte'; texte: string }
   | { id: string; type: 'note'; texte: string }
   | {
@@ -60,6 +60,10 @@ export function texteTape(brut: string): string | null {
   return t || null
 }
 
+// La commande lancée (`/clear`), montrée à part du texte ; null pour un message.
+export const commandeLancee = (brut: string): string | null =>
+  /<command-name>([^<]*)<\/command-name>/.exec(brut)?.[1] ?? null
+
 function resumeOutil(e: Obj): string {
   for (const cle of ['description', 'file_path', 'command', 'pattern', 'query', 'skill', 'url']) {
     const v = chaine(e[cle]).trim()
@@ -82,7 +86,8 @@ export function lireEntrees(
   }
   const poserMoi = (id: string, brut: string, images: number): void => {
     const texte = texteTape(brut)
-    if (texte !== null || images) poser({ id, type: 'moi', texte: texte ?? '', images })
+    if (texte !== null || images)
+      poser({ id, type: 'moi', texte: texte ?? '', images, commande: commandeLancee(brut) })
   }
   for (const ligne of lignes) {
     let e: unknown

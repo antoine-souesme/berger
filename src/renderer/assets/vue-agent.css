@@ -76,6 +76,64 @@
 .agent-moi.en-attente {
   opacity: 0.55;
 }
+.agent-commande {
+  color: var(--clavier);
+  font-family: var(--agent-police-code);
+  font-size: var(--agent-taille-code);
+}
+.agent-moi.lance {
+  border: 1px solid color-mix(in srgb, var(--clavier) 45%, transparent);
+  background: color-mix(in srgb, var(--clavier) 14%, transparent);
+}
+.agent-moi.lance .agent-commande {
+  font-weight: 600;
+}
+.agent-commandes {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 5;
+  max-height: 260px;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--bord);
+  border-radius: 10px;
+  background: var(--fond);
+}
+.agent-commandes[hidden] {
+  display: none;
+}
+.agent-commandes button {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--gris-clair);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.agent-commandes button:hover {
+  background: var(--survol);
+}
+.agent-commandes button.actif {
+  background: var(--actif);
+}
+.agent-commandes .agent-commande {
+  flex-shrink: 0;
+}
+.agent-commandes .description {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+}
 .agent-texte > :first-child {
   margin-top: 0;
 }
@@ -178,12 +236,15 @@
   color: var(--gris-clair);
 }
 .agent-saisie {
+  /* Une ligne de texte et un bouton ont la même hauteur : tout est centré. */
+  --ligne: calc(var(--agent-taille) * var(--agent-interligne));
+  --hauteur: max(26px, var(--ligne));
   position: relative;
   display: flex;
   align-items: flex-end;
   gap: 6px;
   margin: 0 12px 12px;
-  padding: 7px 8px 7px 12px;
+  padding: 7px 8px;
   border: 1px solid var(--bord);
   border-radius: 10px;
   background: var(--fond);
@@ -194,7 +255,12 @@
 .agent-saisie textarea {
   flex: 1;
   min-width: 0;
-  padding: 2px 0;
+  box-sizing: border-box;
+  /* Le champ grandit seul avec le texte, sans sursaut à la première lettre. */
+  field-sizing: content;
+  min-height: var(--hauteur);
+  max-height: 180px;
+  padding: calc((var(--hauteur) - var(--ligne)) / 2) 0;
   border: 0;
   outline: 0;
   resize: none;
@@ -205,6 +271,7 @@
 .agent-saisie .agent-icone {
   width: 26px;
   height: 26px;
+  margin: calc((var(--hauteur) - 26px) / 2) 0;
   border-radius: 7px;
 }
 .agent-saisie .envoyer {
@@ -275,8 +342,8 @@
 }
 .agent-comptes {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
+  flex-direction: column;
+  align-items: stretch;
   gap: 10px;
 }
 .agent-comptes button {
@@ -302,7 +369,7 @@
   cursor: default;
 }
 .agent-compte {
-  align-self: center;
+  line-height: var(--hauteur);
   color: var(--gris);
   font-size: 12px;
 }
@@ -321,6 +388,9 @@
   display: flex;
   align-items: center;
   gap: 6px;
+}
+.agent-modele {
+  color: var(--gris-clair);
 }
 .agent-barre {
   width: 44px;
@@ -584,7 +654,7 @@
 .vue-agent .arrive {
   animation: agent-arrive 180ms ease-out;
 }
-.vue-agent.bascule,
+.vue-agent.entre-en-vue,
 .corps.retour-terminal > .xterm-hote {
   animation: agent-fondu 150ms ease-out;
 }
