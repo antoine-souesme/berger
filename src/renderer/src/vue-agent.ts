@@ -17,6 +17,7 @@ import { commandeEnTete } from '../../shared/commandes'
 import { creerCommandes, type MenuCommandes } from './agent-commandes'
 import { rappel } from '../../shared/mentions'
 import type { Mode } from '../../shared/ecran-agent'
+import { comptesDiff, creerDiff } from './agent-diff'
 import { creerRecherche, type RechercheAgent } from './agent-recherche'
 import { creerJoints, type Joints } from './agent-fichiers'
 import { etat, ouvrirChemins, redessiner } from './etat'
@@ -155,15 +156,6 @@ const ICONES_OUTILS: Record<string, string> = {
   Skill: 'puzzle'
 }
 
-function lignesDiff(texte: string, signe: string, classe: string): HTMLElement[] {
-  return texte
-    ? texte
-        .replace(/\n$/, '')
-        .split('\n')
-        .map((l) => el('span', classe, `${signe} ${l}`))
-    : []
-}
-
 // Le bouton de copie d'un bloc de code ; hors du bloc, qui défile.
 function poserCopie(pre: HTMLElement): void {
   const boite = el('div', 'agent-code')
@@ -233,8 +225,8 @@ function remplirOutil(n: HTMLElement, e: Outil): void {
     const resume = el('span', 'agent-resume', e.resume || e.nom)
     if (e.fichier) {
       const chemin = e.fichier
-      const nom = el('span', 'agent-fichier', resume.textContent ?? '')
-      nom.title = 'Ouvrir dans l’éditeur'
+      const nom = el('span', 'agent-fichier', chemin.slice(chemin.lastIndexOf('/') + 1))
+      nom.title = `Ouvrir ${chemin}`
       nom.addEventListener('click', (ev) => {
         // Sans déplier l'outil ; une sélection à la souris n'ouvre rien.
         ev.preventDefault()
@@ -242,28 +234,34 @@ function remplirOutil(n: HTMLElement, e: Outil): void {
       })
       resume.replaceChildren(nom)
     }
-    s.append(icone(dessin, 'var(--gris-clair)'), resume, fin)
+    s.append(
+      icone(dessin, 'var(--gris-clair)'),
+      resume,
+      ...(e.diff ? [comptesDiff(e.diff)] : []),
+      fin
+    )
     d.append(s)
     if (e.diff) {
-      const p = el('pre', 'agent-diff')
-      const lignes = [
-        ...lignesDiff(e.diff.avant, '−', 'moins'),
-        ...lignesDiff(e.diff.apres, '+', 'plus')
-      ]
-      // L'une après l'autre, 400 ms au plus en tout (250 de retards et 150 de fondu).
-      const pas = Math.min(25, 250 / lignes.length)
-      lignes.forEach((l, i) => l.style.setProperty('--retard', `${Math.round(i * pas)}ms`))
-      p.append(...lignes)
-      d.append(p)
+      d.append(creerDiff(e.diff, e.fichier))
+      n.dataset['diff'] = JSON.stringify(e.diff)
     } else if (e.detail) d.append(el('pre', '', e.detail))
     n.replaceChildren(d)
   } else if (n.classList.contains('en-cours') && e.resultat !== null) {
     deja.replaceChildren(marqueFin(e))
     momentane(n, e.erreur ? 'vient-d-echouer' : 'vient-de-finir', 250)
   }
+  // La modification est faite : elle prend sa place et ses numéros.
+  if (deja && e.diff && n.dataset['diff'] !== JSON.stringify(e.diff)) {
+    n.dataset['diff'] = JSON.stringify(e.diff)
+    const neuf = creerDiff(e.diff, e.fichier)
+    n.querySelector('.agent-diff')?.replaceWith(neuf)
+    const comptes = n.querySelector('.agent-comptes-diff')
+    comptes?.replaceWith(comptesDiff(e.diff))
+  }
   n.classList.toggle('en-cours', e.resultat === null)
   const d = n.querySelector('details')!
-  if (e.resultat && !d.querySelector('.agent-resultat'))
+  // Sous une modification, seul un échec a quelque chose à dire.
+  if (e.resultat && (!e.diff || e.erreur) && !d.querySelector('.agent-resultat'))
     d.append(el('pre', `agent-resultat ${e.erreur ? 'erreur' : 'resultat'}`, e.resultat))
 }
 

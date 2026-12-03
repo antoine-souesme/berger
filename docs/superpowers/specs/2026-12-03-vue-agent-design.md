@@ -133,6 +133,13 @@ ci-dessous est proposé (choix).
   lecture de l'écran ; si l'écran n'est pas reconnu, Échap et un message.
 - Questions à cases à cocher et confiance d'un dossier : on y répond dans la carte.
 - Le nom d'un fichier lu ou modifié l'ouvre dans l'éditeur.
+- Modifications (demandé, proposition acceptée) : seulement les passages changés
+  avec trois lignes autour, numéros de ligne, couleurs du langage et mots changés ;
+  « +n −n » dans le titre ; au-delà d'une vingtaine de lignes, le reste se déplie.
+  Un clic sur une ligne ouvre le fichier à cet endroit. Source : `structuredPatch`
+  du journal (toujours là pour une modification) ; vide pour un fichier créé, dont
+  tout est ajouté. Avant la réponse de Claude Code, les deux textes comparés, sans
+  numéros. Un fichier de plus de 400 lignes changées est coupé.
 - Chaque bloc de code a un bouton pour le copier.
 - « @ » propose les fichiers du dossier du terminal.
 - ↑ dans un champ vide rappelle les messages précédents de la conversation.

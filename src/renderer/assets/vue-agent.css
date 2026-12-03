@@ -221,14 +221,99 @@
 .agent-outil pre.erreur {
   color: var(--rouge);
 }
-.agent-outil pre span {
+.agent-comptes-diff {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.agent-comptes-diff .plus {
+  color: var(--vert);
+}
+.agent-comptes-diff .moins {
+  color: var(--rouge);
+}
+.agent-diff {
+  max-height: 480px;
+  overflow: auto;
+  padding: 4px 0;
+  border-top: 1px solid var(--bord);
+  font-family: var(--agent-police-code);
+  font-size: var(--agent-taille-code);
+  line-height: 1.55;
+}
+.agent-ligne {
+  display: grid;
+  grid-template-columns: 5ch 2ch minmax(0, 1fr);
+  padding-right: 10px;
+}
+.agent-ligne[hidden],
+.agent-saut[hidden] {
+  display: none;
+}
+.agent-ligne .numero,
+.agent-ligne .signe,
+.agent-saut {
+  color: var(--gris);
+  user-select: none;
+}
+.agent-ligne .numero {
+  text-align: right;
+  opacity: 0.7;
+}
+.agent-ligne .signe {
+  text-align: center;
+}
+.agent-ligne .code {
+  min-height: 1lh;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.agent-ligne.plus {
+  background: color-mix(in srgb, var(--vert) 12%, transparent);
+}
+.agent-ligne.moins {
+  background: color-mix(in srgb, var(--rouge) 13%, transparent);
+}
+.agent-ligne.plus .signe {
+  color: var(--vert);
+}
+.agent-ligne.moins .signe {
+  color: var(--rouge);
+}
+.agent-ligne mark {
+  color: inherit;
+}
+.agent-ligne.plus mark {
+  background: color-mix(in srgb, var(--vert) 32%, transparent);
+}
+.agent-ligne.moins mark {
+  background: color-mix(in srgb, var(--rouge) 36%, transparent);
+}
+.agent-ligne.ouvrable {
+  cursor: pointer;
+}
+.agent-ligne.ouvrable:hover .numero {
+  color: var(--vif);
+  opacity: 1;
+}
+.agent-saut {
   display: block;
+  padding: 2px 10px 2px 3ch;
 }
-.agent-outil .plus {
-  background: color-mix(in srgb, var(--vert) 14%, transparent);
+.agent-reste {
+  width: 100%;
+  padding: 5px;
+  border: 0;
+  background: none;
+  color: var(--gris-clair);
+  font: inherit;
+  cursor: pointer;
 }
-.agent-outil .moins {
-  background: color-mix(in srgb, var(--rouge) 16%, transparent);
+.agent-reste:hover {
+  background: var(--survol);
+  color: var(--vif);
 }
 .agent-choix {
   display: flex;
@@ -845,7 +930,7 @@
   overflow: hidden;
   animation: agent-deplie 180ms ease-out;
 }
-.agent-outil .revele span {
+.agent-outil .revele .agent-ligne {
   animation: agent-fondu 150ms ease-out backwards;
   animation-delay: var(--retard);
 }

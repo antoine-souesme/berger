@@ -312,7 +312,7 @@ function ouvrirLien(ev: MouseEvent, url: string): void {
   if (lienWeb(url)) window.berger.envoyer('berger:ouvrir-lien', { url })
 }
 
-function ouvrirFichier(cible: CibleFichier): void {
+export function ouvrirFichier(cible: CibleFichier): void {
   liensFichiers?.ouvrir(cible)
 }
 

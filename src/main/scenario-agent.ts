@@ -207,6 +207,7 @@ export async function jouerAgent(o: {
       if (etapes.includes('commandes')) await commandes(outils)
       if (etapes.includes('sous-agents')) await sousAgents(outils)
       if (etapes.includes('frappe')) await frappe(outils)
+      if (etapes.includes('diffs')) await diffs(outils)
       if (etapes.includes('ajouts')) await ajouts(outils)
       if (etapes.includes('depots')) await depots(outils)
       if (etapes.includes('fichiers')) await fichiers(outils)
@@ -547,6 +548,56 @@ async function frappe(x: Outils): Promise<void> {
   await lire('sans clavier')
   x.lettre('c')
   await lire('c')
+}
+
+// Une modification de deux passages éloignés, puis un long fichier créé ; un clic
+// sur une ligne ouvre l'éditeur à cet endroit (en dernier).
+async function diffs(x: Outils): Promise<void> {
+  const l = Array.from({ length: 60 }, (_, i) => `export const valeur${i} = ${i} // numéro ${i}`)
+  l[10] = 'export function saluer(nom: string): string {\n\treturn "Bonjour " + nom\n}'
+  writeFileSync(join(x.dossier, 'grand.ts'), l.join('\n') + '\n')
+  const accepter = async (n: number): Promise<void> => {
+    for (let i = 0; i < 30; i++) {
+      await x.pause(2000)
+      if (
+        await x.panneau<boolean>(
+          `P.querySelectorAll('.agent-outil[data-diff] .agent-fin path').length >= ${n} && !P.querySelector('.agent-option')`
+        )
+      )
+        return
+      if (await x.panneau<boolean>(`!!P.querySelector('.agent-option:enabled')`)) {
+        await x.capture(`70-demande-${n}`)
+        await x.cliquer('.agent-option')
+      }
+    }
+    throw new Error('modification pas faite')
+  }
+  await x.ecrire(
+    'Lis grand.ts, puis avec un seul appel à Edit remplace dans grand.ts la ligne return "Bonjour " + nom par return "Bonsoir " + nom + "!". Puis réponds FINI.'
+  )
+  await accepter(1)
+  await x.repos()
+  x.note(`numéros : ${JSON.stringify(await x.textes('.agent-ligne .numero'))}`)
+  x.note(`lignes : ${JSON.stringify(await x.textes('.agent-ligne .code'))}`)
+  x.note(
+    `mots : ${JSON.stringify(await x.textes('.agent-ligne mark'))} titre ${JSON.stringify(await x.textes('.agent-outil[data-diff] summary'))}`
+  )
+  await x.ecrire(
+    'Crée avec Write le fichier long.ts de 40 lignes : export const a0 = 0 jusqu’à export const a39 = 39. Puis réponds FINI.'
+  )
+  await accepter(2)
+  await x.repos()
+  x.note(`reste : ${JSON.stringify(await x.textes('.agent-reste'))}`)
+  await x.pause(800)
+  await x.capture('71-diffs')
+  await x.cliquer('.agent-reste')
+  x.note(`montrées : ${await x.panneau(`P.querySelectorAll('.agent-ligne:not([hidden])').length`)}`)
+  await x.panneau(`P.querySelector('.agent-diff').scrollIntoView({ block: 'center' })`)
+  await x.pause(800)
+  await x.capture('72-diff')
+  await x.cliquer('.agent-ligne.plus')
+  await x.pause(1500)
+  await x.capture('73-ligne')
 }
 
 // Un vrai dépôt de fichiers (comme du Finder) sur la vue : PNG, WebP et texte.

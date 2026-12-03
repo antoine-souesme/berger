@@ -17,7 +17,7 @@ type Bloc = { ancien: number; nouveau: number; nbAncien: number; nbNouveau: numb
 
 // Les blocs changés (positions à partir de 0), par l'algorithme de Myers (celui
 // de git) : le plus court chemin de suppressions et d'ajouts.
-function blocs(a: string[], b: string[]): Bloc[] {
+export function blocs(a: string[], b: string[]): Bloc[] {
   let debut = 0
   while (debut < a.length && debut < b.length && a[debut] === b[debut]) debut++
   let finA = a.length

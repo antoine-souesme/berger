@@ -1,6 +1,8 @@
 // Règles pures de la vue agent : du journal d'une session de Claude Code (une
 // ligne JSON par entrée) aux éléments affichés, et de l'écran du terminal au
 // choix que l'agent attend.
+import { diffCreation, diffTextes, lirePatch, type Diff } from './diff-agent'
+
 export type Element =
   | { id: string; type: 'moi'; texte: string; images: number; commande: string | null }
   | { id: string; type: 'texte'; texte: string }
@@ -12,7 +14,7 @@ export type Element =
       resume: string
       detail: string
       fichier: string | null // à ouvrir dans l'éditeur
-      diff: { avant: string; apres: string } | null
+      diff: Diff | null
       resultat: string | null
       erreur: boolean
     }
@@ -64,6 +66,9 @@ export function texteTape(brut: string): string | null {
 // La commande lancée (`/clear`), montrée à part du texte ; null pour un message.
 export const commandeLancee = (brut: string): string | null =>
   /<command-name>([^<]*)<\/command-name>/.exec(brut)?.[1] ?? null
+
+const diffFait = (resultat: unknown): Diff | null =>
+  estObj(resultat) ? lirePatch(resultat['structuredPatch']) : null
 
 function resumeOutil(e: Obj): string {
   for (const cle of ['description', 'file_path', 'command', 'pattern', 'query', 'skill', 'url']) {
@@ -123,6 +128,8 @@ export function lireEntrees(
           if (o?.type === 'outil')
             poser({
               ...o,
+              // La modification faite, à sa place dans le fichier.
+              diff: diffFait(e['toolUseResult']) ?? o.diff,
               resultat: couper(texteDe(b['content'])),
               erreur: b['is_error'] === true
             })
@@ -140,9 +147,9 @@ export function lireEntrees(
           const nom = chaine(b['name'])
           const diff =
             nom === 'Edit'
-              ? { avant: chaine(entree['old_string']), apres: chaine(entree['new_string']) }
+              ? diffTextes(chaine(entree['old_string']), chaine(entree['new_string']))
               : nom === 'Write'
-                ? { avant: '', apres: chaine(entree['content']) }
+                ? diffCreation(chaine(entree['content']))
                 : null
           poser({
             id: chaine(b['id']),
@@ -153,7 +160,7 @@ export function lireEntrees(
             detail: couper(
               chaine(entree['command']) || (diff ? '' : JSON.stringify(entree, null, 2))
             ),
-            diff: diff && { avant: couper(diff.avant), apres: couper(diff.apres) },
+            diff,
             resultat: null,
             erreur: false
           })
