@@ -40,6 +40,7 @@ type Outils = {
   note: (t: string) => void
   pause: (ms: number) => Promise<void>
   ouvrirReglages: () => void
+  lettre: (c: string) => void
   deposer: (type: string, x: number, y: number, files: string[]) => Promise<unknown>
   souris: (
     type: 'mouseDown' | 'mouseMove' | 'mouseUp',
@@ -172,6 +173,12 @@ export async function jouerAgent(o: {
       panneau,
       souris: (type, x, y, clickCount = 1) =>
         wc.sendInputEvent({ type, x, y, button: 'left', clickCount }),
+      // Une vraie touche, donnée à la fenêtre d'essai seule.
+      lettre: (c) => {
+        wc.sendInputEvent({ type: 'keyDown', keyCode: c })
+        wc.sendInputEvent({ type: 'char', keyCode: c })
+        wc.sendInputEvent({ type: 'keyUp', keyCode: c })
+      },
       deposer: (type, x, y, files) => {
         if (!wc.debugger.isAttached()) wc.debugger.attach('1.3')
         return wc.debugger.sendCommand('Input.dispatchDragEvent', {
@@ -199,6 +206,7 @@ export async function jouerAgent(o: {
       if (etapes.includes('jauges')) await jauges(outils)
       if (etapes.includes('commandes')) await commandes(outils)
       if (etapes.includes('sous-agents')) await sousAgents(outils)
+      if (etapes.includes('frappe')) await frappe(outils)
       if (etapes.includes('ajouts')) await ajouts(outils)
       if (etapes.includes('depots')) await depots(outils)
       if (etapes.includes('fichiers')) await fichiers(outils)
@@ -514,6 +522,31 @@ async function ajouts(x: Outils): Promise<void> {
   await x.cliquer('.agent-fichier')
   await x.pause(1500)
   await x.capture('64-fichier')
+}
+
+// Taper quand la vue a le clavier sans son champ : clic dans la conversation,
+// puis bouton disparu (rien n'a le clavier). Rien n'est envoyé.
+async function frappe(x: Outils): Promise<void> {
+  const lire = async (quand: string): Promise<void> => {
+    await x.pause(300)
+    x.note(
+      `${quand} : « ${await x.panneau(`P.querySelector('.vue-agent textarea').value`)} » champ ${await x.panneau(`document.activeElement === P.querySelector('.vue-agent textarea')`)}`
+    )
+  }
+  const r = await x.panneau<{ x: number; y: number }>(`(() => {
+    const b = P.querySelector('.agent-fil').getBoundingClientRect()
+    return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) } })()`)
+  x.souris('mouseDown', r.x, r.y)
+  x.souris('mouseUp', r.x, r.y)
+  await lire('clic')
+  x.lettre('a')
+  await x.pause(100)
+  x.lettre('b')
+  await lire('ab')
+  await x.panneau(`document.activeElement.blur()`)
+  await lire('sans clavier')
+  x.lettre('c')
+  await lire('c')
 }
 
 // Un vrai dépôt de fichiers (comme du Finder) sur la vue : PNG, WebP et texte.

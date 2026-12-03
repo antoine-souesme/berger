@@ -717,3 +717,21 @@ export function chercherAgent(adresse: string): void {
   const v = vues.get(adresse)
   if (v && !v.depart && !v.el.classList.contains('en-sous-agent')) v.recherche.ouvrir()
 }
+
+// Une lettre tapée alors que la vue a le clavier, hors de son champ : le champ
+// le prend avant que la lettre (ou le collage) n'arrive.
+export function versSaisieAgent(ev: KeyboardEvent): void {
+  const actif = document.activeElement
+  if (actif?.matches('input, textarea, [contenteditable]')) return
+  const colle = ev.metaKey && !ev.ctrlKey && !ev.altKey && ev.key.toLowerCase() === 'v'
+  const lettre = !ev.metaKey && !ev.ctrlKey && (ev.key.length === 1 || ev.key === 'Dead')
+  if (!colle && !lettre) return
+  // Espace actionne le bouton qui a le clavier.
+  if (ev.key === ' ' && actif?.matches('button, summary')) return
+  // Le bouton qui avait le clavier a pu disparaître : le panneau choisi compte.
+  const racine =
+    actif === document.body
+      ? document.querySelector('.panneau.clavier .vue-agent')
+      : actif?.closest('.vue-agent')
+  for (const v of vues.values()) if (v.el === racine) v.saisie.focus()
+}

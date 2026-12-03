@@ -1,7 +1,7 @@
 // Les raccourcis de Berger : un écouteur en phase de capture, avant le
 // terminal et l'éditeur. La table et le partage des touches sont dans
 // `src/shared/raccourcis.ts`.
-import { chercherAgent, enVueAgent } from './vue-agent'
+import { chercherAgent, enVueAgent, versSaisieAgent } from './vue-agent'
 import { agentVoisin } from '../../shared/agents'
 import { ongletN, ongletVoisin, type PlaceAgent } from '../../shared/onglets'
 import { actionDe, type ActionClavier, type Cible } from '../../shared/raccourcis'
@@ -182,7 +182,7 @@ export function brancherClavier(): void {
         tableActuelle(),
         dispositionActuelle()
       )
-      if (!action) return
+      if (!action) return versSaisieAgent(ev)
       ev.preventDefault()
       ev.stopPropagation()
       if (!ev.repeat || action.type.endsWith('voisin')) executer(action)
