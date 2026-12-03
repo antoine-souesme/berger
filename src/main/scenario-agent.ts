@@ -1,5 +1,5 @@
-import { mkdtempSync, realpathSync, writeFileSync } from 'fs'
-import { tmpdir } from 'os'
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from 'fs'
+import { homedir, tmpdir } from 'os'
 import { join } from 'path'
 import { spawnSync } from 'child_process'
 import type { BrowserWindow } from 'electron'
@@ -164,6 +164,7 @@ export async function jouerAgent(o: {
       await pause(1500)
       if (etapes.includes('comptes')) await comptes(outils)
       else await ouvrir(outils)
+      if (etapes.includes('jauges')) await jauges(outils)
       if (etapes.includes('fichiers')) await fichiers(outils)
       // En dernier : Claude s'y ferme.
       if (etapes.includes('base')) await base(outils)
@@ -298,4 +299,36 @@ async function comptes(x: Outils): Promise<void> {
     await x.attendre('retour au départ', `P.querySelector('.agent-comptes button:enabled')`, 20_000)
     x.note(`premier compte : ${(await x.textes('.agent-comptes button'))[0]}`)
   }
+}
+
+// Les jauges après un message ; puis le fichier d'état de cette session (lui
+// seul) est vieilli, rougi, abîmé.
+async function jauges(x: Outils): Promise<void> {
+  await x.ecrire('Réponds seulement OK')
+  await x.attendre('réponse', `P.querySelector('.agent-texte')`)
+  await x.repos()
+  await x.attendre('jauges', `P.querySelectorAll('.agent-jauge').length >= 2`, 20_000)
+  const lire = async (quoi: string): Promise<void> =>
+    x.note(
+      `jauges ${quoi} : ${JSON.stringify(await x.panneau(`[...P.querySelectorAll('.agent-jauge')].map((e) => [e.innerText, e.title, e.className])`))}`
+    )
+  await lire('réelles')
+  await x.capture('30-jauges')
+  const racine = join(homedir(), '.cache', 'berger', 'etat')
+  const fichier = readdirSync(racine)
+    .filter((n) => n.endsWith('.json'))
+    .map((n) => join(racine, n))
+    .find((f) => readFileSync(f, 'utf8').includes(x.dossier))
+  if (!fichier) throw new Error('fichier d’état de la session introuvable')
+  const brut = JSON.parse(readFileSync(fichier, 'utf8'))
+  brut.context_window = { ...brut.context_window, used_percentage: 72 }
+  writeFileSync(fichier, JSON.stringify(brut))
+  const avant = Date.now() / 1000 - 12 * 60
+  utimesSync(fichier, avant, avant)
+  await x.pause(2500)
+  await lire('vieilles')
+  await x.capture('31-vieilles')
+  writeFileSync(fichier, '{"abîmé')
+  await x.pause(2500)
+  await lire('abîmées')
 }

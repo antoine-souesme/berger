@@ -2352,3 +2352,44 @@ body {
   color: var(--gris);
   font-size: 12px;
 }
+.agent-jauges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: -4px 16px 10px;
+  color: var(--gris);
+  font-size: 11px;
+}
+.agent-jauges[hidden] {
+  display: none;
+}
+.agent-jauge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.agent-barre {
+  width: 44px;
+  height: 3px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--actif);
+}
+.agent-barre span {
+  display: block;
+  height: 100%;
+  background: var(--gris-clair);
+}
+.agent-jauge.rouge {
+  color: var(--rouge);
+}
+.agent-jauge.rouge .agent-barre span {
+  background: var(--rouge);
+}
+.agent-jauge.vieille {
+  color: var(--gris);
+  opacity: 0.6;
+}
+.agent-jauge.vieille .agent-barre span {
+  background: var(--gris);
+}

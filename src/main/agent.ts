@@ -16,9 +16,11 @@ import {
   type Session
 } from './agent-envoi'
 import { commandeLancement, comptesDe, type Compte } from '../shared/comptes'
+import { lireJauges, type Jauges } from '../shared/jauges'
 import { lireChoix, lireEntrees, memeChoix, type Choix, type Element } from '../shared/conversation'
 
 type Suivi = {
+  etat: string // date du fichier d'état et minute de lecture
   session: string | null
   fichier: string | null
   position: number
@@ -29,6 +31,7 @@ type Suivi = {
   premier: boolean
 }
 type Envoi = {
+  jauges: Jauges | null
   compte: string | null
   adresse: string
   session: boolean
@@ -110,6 +113,19 @@ const ouvrirEnvoi: OuvrirEnvoi = async () => {
   return { requete: (m, p) => hc.requete(m, p), fermer: () => hc.fermer() }
 }
 
+// Contexte et limites de la session, écrits par la ligne d'état de Claude Code
+// (`scripts/ligne-etat.sh`). La clé change avec le fichier, et chaque minute (l'âge).
+async function etatDe(id: string): Promise<{ cle: string; jauges: Jauges | null }> {
+  const chemin = join(homedir(), '.cache', 'berger', 'etat', `${id}.json`)
+  try {
+    const { mtimeMs } = await stat(chemin)
+    const jauges = lireJauges(await readFile(chemin, 'utf8'), mtimeMs, Date.now())
+    return { cle: `${id}/${mtimeMs}/${Math.floor(Date.now() / 60_000)}`, jauges }
+  } catch {
+    return { cle: '', jauges: null }
+  }
+}
+
 export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
   const suivis = new Map<string, Suivi>()
   const requete = <T>(methode: string, params: object): Promise<T> => {
@@ -141,12 +157,21 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
     if (remise) elements = [...s.elements.values()].slice(-ELEMENTS_MAX)
     const bloque = t.status?.state === 'blocked'
     const choix = bloque ? await lireEcran(adresse) : null
+    const { cle: etat, jauges } = session ? await etatDe(session.id) : { cle: '', jauges: null }
     if (suivis.get(adresse) !== s) return
-    if (!remise && !elements.length && bloque === s.bloque && memeChoix(choix, s.choix)) return
-    Object.assign(s, { choix, bloque, premier: false })
+    if (
+      !remise &&
+      etat === s.etat &&
+      !elements.length &&
+      bloque === s.bloque &&
+      memeChoix(choix, s.choix)
+    )
+      return
+    Object.assign(s, { choix, bloque, etat, premier: false })
     envoyer({
       adresse,
       compte: session ? (comptesDe([basename(session.dossier)], homedir())[0]?.nom ?? null) : null,
+      jauges,
       session: !!session,
       remise,
       elements,
@@ -177,6 +202,7 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       elements: new Map(),
       choix: null,
       bloque: false,
+      etat: '',
       premier: true
     }
     suivis.set(adresse, s)

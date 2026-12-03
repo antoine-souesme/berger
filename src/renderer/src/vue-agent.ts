@@ -6,6 +6,8 @@ import type { Choix, Element } from '../../shared/conversation'
 import { ajouterSansDoublon, messageAvecFichiers } from '../../shared/agent-fichiers'
 import { lienWeb } from '../../shared/liens'
 import { creerDepart, type Depart } from './agent-depart'
+import { remplirJauges } from './agent-jauges'
+import type { Jauges } from '../../shared/jauges'
 import { creerJoints, type Joints } from './agent-fichiers'
 import { etat, redessiner } from './etat'
 import { icone } from './icones'
@@ -25,6 +27,7 @@ type Vue = {
   attentes: Attente[]
   joints: Joints
   compte: HTMLElement
+  jauges: HTMLElement
   depart: Depart | null // l'écran de départ, tant qu'un shell attend
   bas: boolean
   haut: number // défilement, rendu quand le panneau est reposé
@@ -181,8 +184,10 @@ function recevoir(
     bloque: boolean
     choix: Choix | null
     compte: string | null
+    jauges: Jauges | null
   }
 ): void {
+  remplirJauges(v.jauges, m.jauges)
   v.compte.textContent = m.compte ?? ''
   v.compte.hidden = !m.compte
   if (m.remise) {
@@ -347,6 +352,7 @@ function creer(adresse: string): Vue {
     attentes: [],
     joints: creerJoints(racine, saisie),
     compte: el('span', 'agent-compte'),
+    jauges: el('div', 'agent-jauges'),
     depart: null,
     bas: true,
     haut: 0,
@@ -374,7 +380,7 @@ function creer(adresse: string): Vue {
     void envoyerMessage(v, adresse)
   })
   cadre.append(v.joints.trombone, saisie, v.compte, v.arreter, v.envoyer)
-  racine.append(fil, pied, v.joints.el, cadre)
+  racine.append(fil, pied, v.joints.el, cadre, v.jauges)
   const brouillon = brouillons.get(adresse)
   if (brouillon) poserBrouillon(v, brouillon)
   brouillons.delete(adresse)
