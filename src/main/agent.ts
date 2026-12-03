@@ -1,0 +1,183 @@
+// La vue agent : suit le journal de la session de Claude Code qui tourne dans
+// un terminal, et lui parle par herdr-core (le terminal reste la seule session).
+import { ipcMain } from 'electron'
+import { open, readFile, readdir, stat } from 'fs/promises'
+import { homedir } from 'os'
+import { join } from 'path'
+import type { Coeur } from './coeur'
+import { Hc } from './hc'
+import {
+  arreterTour,
+  envoyerMessage,
+  repondreChoix,
+  type OuvrirEnvoi,
+  type Session
+} from './agent-envoi'
+import { lireChoix, lireEntrees, memeChoix, type Choix, type Element } from '../shared/conversation'
+
+type Suivi = {
+  session: string | null
+  fichier: string | null
+  position: number
+  reste: Buffer
+  elements: Map<string, Element>
+  choix: Choix | null
+  bloque: boolean
+  premier: boolean
+}
+type Envoi = {
+  adresse: string
+  session: boolean
+  remise?: boolean
+  elements: Element[]
+  bloque: boolean
+  choix: Choix | null
+}
+
+const RYTHME = 600
+const ELEMENTS_MAX = 400
+
+// Les dossiers de comptes de Claude Code (`~/.claude`, `~/.claude-…`).
+async function comptes(): Promise<string[]> {
+  const noms = await readdir(homedir()).catch(() => [] as string[])
+  return noms.filter((n) => /^\.claude(-[\w-]+)?$/.test(n)).map((n) => join(homedir(), n))
+}
+
+// Claude Code écrit `sessions/<pid>.json` dans le dossier de son compte.
+async function sessionDe(pid: number): Promise<Session | null> {
+  const trouvees: (Session & { date: number })[] = []
+  for (const dossier of await comptes()) {
+    const chemin = join(dossier, 'sessions', `${pid}.json`)
+    try {
+      const { mtimeMs } = await stat(chemin)
+      const s = JSON.parse(await readFile(chemin, 'utf8'))
+      if (s.pid === pid && /^[\w-]+$/.test(s.sessionId))
+        trouvees.push({ dossier, id: s.sessionId, date: mtimeMs })
+    } catch {
+      // Pas ce compte.
+    }
+  }
+  return trouvees.sort((a, b) => b.date - a.date)[0] ?? null
+}
+
+// Le journal est rangé par dossier de départ : on le cherche par son nom.
+async function journalDe(s: Session): Promise<string | null> {
+  const racine = join(s.dossier, 'projects')
+  for (const projet of await readdir(racine).catch(() => [] as string[])) {
+    const chemin = join(racine, projet, `${s.id}.jsonl`)
+    if (await stat(chemin).catch(() => null)) return chemin
+  }
+  return null
+}
+
+// Les lignes entières ajoutées au journal depuis la dernière lecture.
+async function nouvellesLignes(s: Suivi): Promise<string[]> {
+  const { size } = await stat(s.fichier!)
+  if (size <= s.position) return []
+  const f = await open(s.fichier!, 'r')
+  try {
+    const tampon = Buffer.alloc(size - s.position)
+    const { bytesRead } = await f.read(tampon, 0, tampon.length, s.position)
+    s.position += bytesRead
+    const tout = Buffer.concat([s.reste, tampon.subarray(0, bytesRead)])
+    const fin = tout.lastIndexOf(0x0a)
+    s.reste = Buffer.from(tout.subarray(fin + 1))
+    return fin < 0 ? [] : tout.subarray(0, fin).toString('utf8').split('\n').filter(Boolean)
+  } finally {
+    await f.close()
+  }
+}
+
+const ouvrirEnvoi: OuvrirEnvoi = async () => {
+  const hc = await Hc.ouvrir()
+  return { requete: (m, p) => hc.requete(m, p), fermer: () => hc.fermer() }
+}
+
+export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
+  const suivis = new Map<string, Suivi>()
+  const requete = <T>(methode: string, params: object): Promise<T> => {
+    if (!coeur.requetes) return Promise.reject(new Error('Déconnecté de herdr-core.'))
+    return coeur.requetes.requete<T>(methode, params)
+  }
+  // L'écran seul : lire l'historique ferait défiler le programme.
+  const lireEcran = async (adresse: string): Promise<Choix | null> =>
+    lireChoix(
+      (await requete<{ text: string }>('terminal.read', { terminal: adresse, lines: 0 })).text
+    )
+
+  const relever = async (adresse: string, s: Suivi): Promise<void> => {
+    const t = await requete<{
+      foreground?: { pid: number } | null
+      status?: { state?: string } | null
+    }>('terminal.get', { terminal: adresse })
+    const session = t.foreground ? await sessionDe(t.foreground.pid) : null
+    let remise = s.premier
+    const cle = session ? `${session.dossier}/${session.id}` : null
+    // Autre session (`/clear`, Claude relancé) : on repart de zéro.
+    if (cle !== s.session) {
+      Object.assign(s, { session: cle, fichier: null, position: 0, reste: Buffer.alloc(0) })
+      s.elements.clear()
+      remise = true
+    }
+    if (session && !s.fichier) s.fichier = await journalDe(session)
+    let elements = s.fichier ? lireEntrees(s.elements, await nouvellesLignes(s)) : []
+    if (remise) elements = [...s.elements.values()].slice(-ELEMENTS_MAX)
+    const bloque = t.status?.state === 'blocked'
+    const choix = bloque ? await lireEcran(adresse) : null
+    if (suivis.get(adresse) !== s) return
+    if (!remise && !elements.length && bloque === s.bloque && memeChoix(choix, s.choix)) return
+    Object.assign(s, { choix, bloque, premier: false })
+    envoyer({ adresse, session: !!session, remise, elements, bloque, choix })
+  }
+
+  // Une boucle par terminal suivi ; elle s'arrête quand il n'est plus suivi.
+  const boucle = async (adresse: string, s: Suivi): Promise<void> => {
+    while (suivis.get(adresse) === s) {
+      try {
+        await relever(adresse, s)
+      } catch (e) {
+        if (process.env['BERGER_TRACE'])
+          console.error(`[berger] agent view ${adresse}:`, (e as Error).message)
+      }
+      await new Promise((ok) => setTimeout(ok, RYTHME))
+    }
+  }
+
+  ipcMain.on('berger:agent-suivre', (_e, { adresse }: { adresse: string }) => {
+    const s: Suivi = {
+      session: null,
+      fichier: null,
+      position: 0,
+      reste: Buffer.alloc(0),
+      elements: new Map(),
+      choix: null,
+      bloque: false,
+      premier: true
+    }
+    suivis.set(adresse, s)
+    void boucle(adresse, s)
+  })
+  ipcMain.on('berger:agent-oublier', (_e, { adresse }: { adresse: string }) =>
+    suivis.delete(adresse)
+  )
+
+  const repondre = async (
+    f: () => Promise<unknown>
+  ): Promise<{ ok: true } | { erreur: string }> => {
+    try {
+      await f()
+      return { ok: true }
+    } catch (e) {
+      return { erreur: (e as Error).message }
+    }
+  }
+  ipcMain.handle('berger:agent-envoyer', (_e, { adresse, texte }) =>
+    repondre(() => envoyerMessage(requete, sessionDe, adresse, texte, ouvrirEnvoi))
+  )
+  ipcMain.handle('berger:agent-arreter', (_e, { adresse }) =>
+    repondre(() => arreterTour(requete, sessionDe, adresse))
+  )
+  ipcMain.handle('berger:agent-choisir', (_e, { adresse, choix, touche }) =>
+    repondre(() => repondreChoix(requete, adresse, choix, touche, ouvrirEnvoi))
+  )
+}

@@ -1,0 +1,120 @@
+import { expect, test } from 'vitest'
+import { lireChoix, lireEntrees, texteTape, type Element } from '../src/shared/conversation'
+
+const l = (o: object): string => JSON.stringify(o)
+
+test('un outil reçoit son résultat', () => {
+  const m = new Map<string, Element>()
+  lireEntrees(m, [
+    l({ type: 'user', uuid: 'a', message: { content: 'Salut' } }),
+    l({
+      type: 'assistant',
+      uuid: 'b',
+      message: {
+        content: [
+          { type: 'text', text: 'Je regarde' },
+          { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'ls' } }
+        ]
+      }
+    })
+  ])
+  expect([...m.values()].map((e) => e.type)).toEqual(['moi', 'texte', 'outil'])
+  const changes = lireEntrees(m, [
+    l({
+      type: 'user',
+      uuid: 'c',
+      message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'a.txt' }] }
+    })
+  ])
+  expect(changes).toMatchObject([{ id: 't1', resultat: 'a.txt', erreur: false }])
+})
+
+test('ni messages internes, ni sous-agents, ni lignes abîmées', () => {
+  const m = new Map<string, Element>()
+  lireEntrees(m, [
+    '{abîmé',
+    l({ type: 'user', uuid: 'a', isMeta: true, message: { content: 'x' } }),
+    l({ type: 'user', uuid: 'b', isSidechain: true, message: { content: 'x' } }),
+    l({ type: 'user', uuid: 'c', message: { content: '<task-notification>x' } })
+  ])
+  expect(m.size).toBe(0)
+})
+
+test('un message envoyé pendant le travail est montré', () => {
+  const m = new Map<string, Element>()
+  lireEntrees(m, [
+    l({ type: 'attachment', uuid: 'a', attachment: { type: 'queued_command', prompt: 'Et ça ?' } })
+  ])
+  expect([...m.values()]).toMatchObject([{ type: 'moi', texte: 'Et ça ?' }])
+})
+
+test('texteTape : commandes et rappels', () => {
+  expect(texteTape('<command-name>/clear</command-name><command-args></command-args>')).toBe(
+    '/clear'
+  )
+  expect(texteTape('<system-reminder>x</system-reminder>\nBonjour')).toBe('Bonjour')
+})
+
+test('lireChoix : le texte et les options, sans le reste de l’écran', () => {
+  const ecran = [
+    '1. une liste',
+    '2. ailleurs',
+    '────────────────────',
+    ' Bash command',
+    '   npm test',
+    '',
+    ' Do you want to proceed?',
+    ' ❯ 1. Yes',
+    '   2. No, and tell Claude what to do',
+    '',
+    ' Esc to cancel'
+  ].join('\n')
+  expect(lireChoix(ecran)).toEqual({
+    texte: ' Bash command\n   npm test\n\n Do you want to proceed?',
+    options: [
+      { touche: '1', libelle: 'Yes' },
+      { touche: '2', libelle: 'No, and tell Claude what to do' }
+    ]
+  })
+})
+
+test('lireChoix : rien sans curseur, ni pour des cases à cocher', () => {
+  expect(lireChoix('1. a\n2. b')).toBeNull()
+  expect(lireChoix('❯ 1. [ ] a\n  2. [ ] b')).toBeNull()
+})
+
+// Écran réel de Claude Code 2.1.335 (autorisation de Bash).
+test('lireChoix : autorisation réelle, commande entre pointillés et option sur deux lignes', () => {
+  const ecran = [
+    '⏺ Creating essai.txt then waiting 3 seconds',
+    '  ⎿  $ touch essai.txt && sleep 3',
+    '',
+    '─'.repeat(114),
+    ' Bash command',
+    ' Create essai.txt then wait 3 seconds',
+    '╌'.repeat(114),
+    ' touch essai.txt && sleep 3',
+    '╌'.repeat(114),
+    ' Do you want to proceed?',
+    ' ❯ 1. Yes',
+    '   2. Yes, and always allow access to',
+    '      /private/var/berger-essai from this project',
+    '   3. Yes, and switch to auto mode',
+    '   4. No',
+    '',
+    ' Esc to cancel · Tab to amend · ctrl+x r to report unwanted prompt'
+  ].join('\n')
+  expect(lireChoix(ecran)).toEqual({
+    texte:
+      ' Bash command\n Create essai.txt then wait 3 seconds\n\n touch essai.txt && sleep 3\n\n Do you want to proceed?',
+    options: [
+      { touche: '1', libelle: 'Yes' },
+      {
+        touche: '2',
+        libelle: 'Yes, and always allow access to /private/var/berger-essai from this project'
+      },
+      { touche: '3', libelle: 'Yes, and switch to auto mode' },
+      { touche: '4', libelle: 'No' }
+    ]
+  })
+})

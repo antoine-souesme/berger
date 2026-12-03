@@ -1,0 +1,110 @@
+import { expect, test, vi } from 'vitest'
+import { arreterTour, envoyerMessage, repondreChoix } from '../src/main/agent-envoi'
+import { lireChoix } from '../src/shared/conversation'
+
+// Un core simulé : rend les réponses données et note les appels.
+function core(reponses: Record<string, unknown>) {
+  const appels: [string, object][] = []
+  const requete = vi.fn(async (methode: string, params: object) => {
+    appels.push([methode, params])
+    const r = reponses[methode]
+    if (r instanceof Error) throw r
+    return r
+  }) as unknown as <T>(m: string, p: object) => Promise<T>
+  // La connexion à part des envois : le même core, qu'on peut couper.
+  let coupee = 0
+  const ouvrir = async () => ({ requete, fermer: () => void coupee++ })
+  return { requete, appels, ouvrir, coupee: () => coupee, noms: () => appels.map(([m]) => m) }
+}
+
+const ECRAN = ' Do you want to proceed?\n ❯ 1. Yes\n   2. No\n'
+
+test('envoyerMessage : sans session, rien n’est tapé dans le shell', async () => {
+  const c = core({ 'terminal.get': { foreground: { pid: 7 }, status: null } })
+  await expect(envoyerMessage(c.requete, async () => null, 't1', 'rm x', c.ouvrir)).rejects.toThrow(
+    'Claude Code ne tourne plus dans ce terminal.'
+  )
+  expect(c.noms()).not.toContain('terminal.send')
+})
+
+test('envoyerMessage : le core ne tape que si l’état est toujours celui qu’on a vu', async () => {
+  const c = core({
+    'terminal.get': { foreground: { pid: 7 }, status: { state: 'idle' } },
+    'terminal.send': {}
+  })
+  await envoyerMessage(c.requete, async () => ({ dossier: '/c', id: 's' }), 't1', 'Salut', c.ouvrir)
+  expect(c.appels.at(-1)).toEqual(['terminal.send', { terminal: 't1', text: 'Salut', if: 'idle' }])
+})
+
+test('envoyerMessage : un état inconnu n’est jamais tapé à l’aveugle', async () => {
+  const c = core({ 'terminal.get': { foreground: { pid: 7 }, status: null } })
+  await expect(
+    envoyerMessage(c.requete, async () => ({ dossier: '/c', id: 's' }), 't1', 'Salut', c.ouvrir)
+  ).rejects.toThrow()
+  expect(c.noms()).not.toContain('terminal.send')
+})
+
+test('repondreChoix : l’écran a changé, aucune touche', async () => {
+  const c = core({ 'terminal.read': { text: ' Autre ?\n ❯ 1. Oui\n   2. Non\n' } })
+  await expect(repondreChoix(c.requete, 't1', lireChoix(ECRAN)!, '1', c.ouvrir)).rejects.toThrow(
+    'Ce choix a changé'
+  )
+  expect(c.noms()).not.toContain('terminal.keys')
+})
+
+test('repondreChoix : écran identique, la touche part', async () => {
+  const c = core({ 'terminal.read': { text: ECRAN }, 'terminal.get': {}, 'terminal.keys': {} })
+  await repondreChoix(c.requete, 't1', lireChoix(ECRAN)!, '1', c.ouvrir)
+  expect(c.appels.at(-1)).toEqual(['terminal.keys', { terminal: 't1', keys: ['1'] }])
+})
+
+test('envoyerMessage : l’état a changé pendant l’attente, tout est revérifié', async () => {
+  const refus = Object.assign(new Error('t1 is working, not idle'), { kind: 'status_mismatch' })
+  const c = core({
+    'terminal.get': { foreground: { pid: 7 }, status: { state: 'idle' } },
+    'terminal.send': refus
+  })
+  let ici = true
+  const session = async () => {
+    const s = ici ? { dossier: '/c', id: 's' } : null
+    ici = false
+    return s
+  }
+  await expect(envoyerMessage(c.requete, session, 't1', 'Salut', c.ouvrir)).rejects.toThrow(
+    'Claude Code ne tourne plus'
+  )
+  expect(c.noms()).toEqual(['terminal.get', 'terminal.send', 'terminal.get'])
+})
+
+test('arreterTour : sans session, aucune touche d’arrêt', async () => {
+  const c = core({ 'terminal.get': { foreground: { pid: 7 }, status: null } })
+  await expect(arreterTour(c.requete, async () => null, 't1')).rejects.toThrow('ne tourne plus')
+  expect(c.noms()).toEqual(['terminal.get'])
+})
+
+test('envoyerMessage : après un tour (« done »), le core est appelé sans `if`', async () => {
+  const c = core({
+    'terminal.get': { foreground: { pid: 7 }, status: { state: 'done' } },
+    'terminal.send': {}
+  })
+  await envoyerMessage(c.requete, async () => ({ dossier: '/c', id: 's' }), 't1', 'Salut', c.ouvrir)
+  expect(c.appels.at(-1)).toEqual(['terminal.send', { terminal: 't1', text: 'Salut' }])
+})
+
+test('envoyerMessage : Claude se ferme pendant que le core attend, l’envoi est coupé', async () => {
+  let ferme = false
+  const requete = (async () => ({
+    foreground: { pid: ferme ? 1 : 7 },
+    status: ferme ? null : { state: 'done' }
+  })) as unknown as <T>(m: string, p: object) => Promise<T>
+  let couper = (): void => {}
+  const envoi = (async () => {
+    ferme = true
+    await new Promise((_ok, ko) => (couper = () => ko(new Error('connexion fermée'))))
+  }) as unknown as typeof requete
+  const ouvrir = async () => ({ requete: envoi, fermer: () => couper() })
+  const session = async (pid: number) => (pid === 7 ? { dossier: '/c', id: 's' } : null)
+  await expect(envoyerMessage(requete, session, 't1', 'Salut', ouvrir)).rejects.toThrow(
+    'Claude Code ne tourne plus dans ce terminal.'
+  )
+})

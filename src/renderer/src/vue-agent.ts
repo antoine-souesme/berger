@@ -1,0 +1,385 @@
+// La vue agent d'un panneau : la même session que son terminal, dessinée en
+// conversation. Le terminal reste dessous, attaché, et garde sa taille.
+import { marked } from 'marked'
+import DOMPurify from 'dompurify'
+import type { Choix, Element } from '../../shared/conversation'
+import { lienWeb } from '../../shared/liens'
+import { etat, redessiner } from './etat'
+import { icone } from './icones'
+
+type Vue = {
+  el: HTMLElement
+  fil: HTMLElement
+  pied: HTMLElement
+  saisie: HTMLTextAreaElement
+  envoyer: HTMLButtonElement
+  arreter: HTMLButtonElement
+  noeuds: Map<string, HTMLElement>
+  attentes: { texte: string; el: HTMLElement }[]
+  bas: boolean
+  haut: number // défilement, rendu quand le panneau est reposé
+  choix: string | null // la carte affichée, refaite seulement si elle change
+}
+
+const CLE = 'berger.vue-agent'
+const voulus = new Set<string>(
+  (() => {
+    try {
+      const l = JSON.parse(localStorage.getItem(CLE) ?? '[]')
+      return Array.isArray(l) ? l.filter((a) => typeof a === 'string') : []
+    } catch {
+      return []
+    }
+  })()
+)
+const vues = new Map<string, Vue>()
+const brouillons = new Map<string, string>()
+// Le défilement des vues fermées (retour sur l'onglet) ; absent : en bas.
+const defilements = new Map<string, number>()
+const ELEMENTS_MAX = 400
+
+// Seulement pour un panneau où Claude Code tourne.
+export const peutVueAgent = (adresse: string): boolean => {
+  const t = etat().vue.terminaux[adresse]
+  return !!t?.vivant && t.programme.nom === 'Claude Code'
+}
+export const enVueAgent = (adresse: string): boolean => voulus.has(adresse) && peutVueAgent(adresse)
+
+// La vue agent reste choisie, même quand Claude Code s'est fermé.
+export const vueAgentChoisie = (adresse: string): boolean => voulus.has(adresse)
+
+export function basculerVueAgent(adresse: string): void {
+  if (!voulus.delete(adresse)) voulus.add(adresse)
+  localStorage.setItem(CLE, JSON.stringify([...voulus]))
+  redessiner()
+}
+
+const el = (balise: string, classe = '', texte = ''): HTMLElement => {
+  const e = document.createElement(balise)
+  if (classe) e.className = classe
+  if (texte) e.textContent = texte
+  return e
+}
+
+function bouton(nom: string, titre: string, classe: string, faire: () => void): HTMLButtonElement {
+  const b = document.createElement('button')
+  b.type = 'button'
+  b.className = classe
+  b.title = titre
+  b.setAttribute('aria-label', titre)
+  b.append(icone(nom, 'currentColor', 14))
+  b.addEventListener('click', faire)
+  return b
+}
+
+// La bascule du bandeau : deux icônes, le terminal et la conversation.
+export function basculeVue(adresse: string): HTMLElement {
+  const actif = enVueAgent(adresse)
+  const g = el('span', 'bascule-vue')
+  for (const [nom, titre, choisi] of [
+    ['terminal', 'Vue terminal', !actif],
+    ['message-square', 'Vue agent', actif]
+  ] as const) {
+    const b = bouton(nom, titre, choisi ? 'actif' : '', () => {
+      if (!choisi) basculerVueAgent(adresse)
+    })
+    b.setAttribute('aria-pressed', String(choisi))
+    g.append(b)
+  }
+  return g
+}
+
+const ICONES_OUTILS: Record<string, string> = {
+  Bash: 'terminal',
+  Read: 'file',
+  Edit: 'pencil',
+  Write: 'file-plus',
+  Grep: 'search',
+  Glob: 'search',
+  WebSearch: 'globe',
+  WebFetch: 'globe',
+  Agent: 'bot',
+  Task: 'bot',
+  Skill: 'puzzle'
+}
+
+function lignesDiff(texte: string, signe: string, classe: string): HTMLElement[] {
+  return texte ? texte.split('\n').map((l) => el('span', classe, `${signe} ${l}`)) : []
+}
+
+function remplir(n: HTMLElement, e: Element): void {
+  if (e.type === 'moi') {
+    n.className = 'agent-moi'
+    n.textContent = e.texte
+    for (let i = 0; i < e.images && !e.texte.includes('[Image'); i++)
+      n.append(icone('image', 'var(--gris-clair)'))
+  } else if (e.type === 'texte') {
+    n.className = 'agent-texte apercu-markdown'
+    n.innerHTML = DOMPurify.sanitize(marked.parse(e.texte, { async: false, gfm: true }), {
+      FORBID_TAGS: ['img', 'style', 'form', 'input', 'button'],
+      FORBID_ATTR: ['style', 'class', 'id']
+    })
+  } else if (e.type === 'note') {
+    n.className = 'agent-note'
+    n.textContent = e.texte
+  } else {
+    const ouvert = n.querySelector('details')?.open ?? e.nom === 'Edit'
+    n.className = 'agent-outil'
+    const d = document.createElement('details')
+    d.open = ouvert
+    const s = document.createElement('summary')
+    s.title = e.nom
+    const fin =
+      e.resultat === null
+        ? icone('loader-circle', 'var(--jaune)', 13)
+        : e.erreur
+          ? icone('x', 'var(--rouge)', 13)
+          : icone('check', 'var(--vert)', 13)
+    s.append(
+      icone(ICONES_OUTILS[e.nom] ?? 'wrench', 'var(--gris-clair)'),
+      el('span', 'agent-resume', e.resume || e.nom),
+      fin
+    )
+    d.append(s)
+    if (e.diff) {
+      const p = el('pre')
+      p.append(...lignesDiff(e.diff.avant, '−', 'moins'), ...lignesDiff(e.diff.apres, '+', 'plus'))
+      d.append(p)
+    } else if (e.detail) d.append(el('pre', '', e.detail))
+    if (e.resultat) d.append(el('pre', e.erreur ? 'erreur' : 'resultat', e.resultat))
+    n.replaceChildren(d)
+  }
+}
+
+function descendre(v: Vue): void {
+  if (v.bas) v.fil.scrollTop = v.fil.scrollHeight
+}
+
+function recevoir(
+  v: Vue,
+  adresse: string,
+  m: {
+    session: boolean
+    remise?: boolean
+    elements: Element[]
+    bloque: boolean
+    choix: Choix | null
+  }
+): void {
+  if (m.remise) {
+    v.noeuds.clear()
+    v.fil.replaceChildren(...v.attentes.map((a) => a.el))
+    if (!m.session) v.fil.prepend(el('div', 'agent-note', 'Session de Claude Code introuvable'))
+  }
+  for (const e of m.elements) {
+    let n = v.noeuds.get(e.id)
+    if (!n) {
+      n = document.createElement('div')
+      v.noeuds.set(e.id, n)
+      if (e.type === 'moi') {
+        // Le message envoyé d'ici est arrivé : sa bulle d'attente s'en va.
+        const i = v.attentes.findIndex((a) => a.texte === e.texte)
+        if (i >= 0) v.attentes.splice(i, 1)[0].el.remove()
+      }
+      const premiere = v.attentes[0]?.el
+      if (premiere) v.fil.insertBefore(n, premiere)
+      else v.fil.append(n)
+    }
+    remplir(n, e)
+  }
+  for (const [id, n] of v.noeuds) {
+    if (v.noeuds.size <= ELEMENTS_MAX) break
+    v.noeuds.delete(id)
+    n.remove()
+  }
+  const carte = m.bloque ? JSON.stringify(m.choix) : null
+  if (carte !== v.choix) {
+    v.choix = carte
+    v.pied.replaceChildren(...(m.bloque ? [carteChoix(v, adresse, m.choix)] : []))
+  }
+  // Retour sur l'onglet : la conversation revient où elle était.
+  const haut = defilements.get(adresse)
+  if (m.remise && haut !== undefined) {
+    defilements.delete(adresse)
+    v.bas = false
+    v.haut = haut
+    v.fil.scrollTop = haut
+  }
+  descendre(v)
+}
+
+function carteChoix(v: Vue, adresse: string, choix: Choix | null): HTMLElement {
+  const c = el('div', 'agent-choix')
+  const ouvrirTerminal = (): void => {
+    if (enVueAgent(adresse)) basculerVueAgent(adresse)
+  }
+  if (!choix) {
+    c.append(
+      el('span', '', 'Claude t’attend dans le terminal'),
+      bouton('terminal', 'Vue terminal', 'agent-icone', ouvrirTerminal)
+    )
+    return c
+  }
+  c.append(el('pre', '', choix.texte))
+  for (const o of choix.options) {
+    const b = el('button', 'agent-option') as HTMLButtonElement
+    b.type = 'button'
+    b.append(el('kbd', '', o.touche), el('span', '', o.libelle))
+    b.addEventListener('click', async () => {
+      for (const x of c.querySelectorAll('button')) x.disabled = true
+      const r = await window.berger.demander<{ erreur?: string }>('berger:agent-choisir', {
+        adresse,
+        choix,
+        touche: o.touche
+      })
+      if (r.erreur) {
+        for (const x of c.querySelectorAll('button')) x.disabled = false
+        montrerErreur(v, r.erreur)
+      } else if (/type something|tell claude|chat about/i.test(o.libelle)) ouvrirTerminal()
+    })
+    c.append(b)
+  }
+  return c
+}
+
+function montrerErreur(v: Vue, texte: string): void {
+  const n = el('div', 'agent-note erreur', texte)
+  v.fil.append(n)
+  v.bas = true
+  descendre(v)
+  setTimeout(() => n.remove(), 8000)
+}
+
+async function envoyerMessage(v: Vue, adresse: string): Promise<void> {
+  const texte = v.saisie.value.trim()
+  if (!texte) return
+  v.saisie.value = ''
+  ajusterSaisie(v)
+  const attente = { texte, el: el('div', 'agent-moi en-attente', texte) }
+  v.attentes.push(attente)
+  v.fil.append(attente.el)
+  v.bas = true
+  descendre(v)
+  const r = await window.berger.demander<{ erreur?: string }>('berger:agent-envoyer', {
+    adresse,
+    texte
+  })
+  if (r.erreur) {
+    const i = v.attentes.indexOf(attente)
+    if (i >= 0) v.attentes.splice(i, 1)
+    attente.el.remove()
+    // La vue a pu être fermée ou refaite entre-temps.
+    const ici = vues.get(adresse)
+    const rendre = (suite: string): string => (suite ? `${texte}\n${suite}` : texte)
+    if (!ici) {
+      brouillons.set(adresse, rendre(brouillons.get(adresse) ?? ''))
+      return
+    }
+    ici.saisie.value = rendre(ici.saisie.value)
+    ajusterSaisie(ici)
+    montrerErreur(ici, r.erreur)
+  }
+}
+
+function ajusterSaisie(v: Vue): void {
+  v.saisie.style.height = 'auto'
+  v.saisie.style.height = `${Math.min(v.saisie.scrollHeight, 180)}px`
+}
+
+function creer(adresse: string): Vue {
+  const racine = el('div', 'vue-agent')
+  const fil = el('div', 'agent-fil')
+  const pied = el('div', 'agent-pied')
+  const cadre = el('div', 'agent-saisie')
+  const saisie = document.createElement('textarea')
+  saisie.rows = 1
+  saisie.placeholder = 'Message à Claude…'
+  saisie.setAttribute('aria-label', 'Message à Claude')
+  const v: Vue = {
+    el: racine,
+    fil,
+    pied,
+    saisie,
+    envoyer: bouton('arrow-up', 'Envoyer (↵)', 'agent-icone envoyer', () => {
+      void envoyerMessage(v, adresse)
+    }),
+    arreter: bouton('square', 'Arrêter', 'agent-icone', () => {
+      void window.berger
+        .demander<{ erreur?: string }>('berger:agent-arreter', { adresse })
+        .then((r) => r.erreur && montrerErreur(v, r.erreur))
+    }),
+    noeuds: new Map(),
+    attentes: [],
+    bas: true,
+    haut: 0,
+    choix: null
+  }
+  fil.addEventListener('scroll', () => {
+    if (fil.isConnected && fil.clientHeight) {
+      v.bas = fil.scrollHeight - fil.scrollTop - fil.clientHeight < 60
+      v.haut = fil.scrollTop
+    }
+  })
+  new ResizeObserver(() => descendre(v)).observe(fil)
+  // Un lien ne remplace jamais la fenêtre.
+  fil.addEventListener('click', (ev) => {
+    const a = (ev.target as globalThis.Element).closest('a')
+    if (!a) return
+    ev.preventDefault()
+    const lien = lienWeb(a.getAttribute('href') ?? '')
+    if (lien) window.berger.envoyer('berger:ouvrir-lien', { url: lien })
+  })
+  saisie.addEventListener('input', () => ajusterSaisie(v))
+  saisie.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return
+    ev.preventDefault()
+    void envoyerMessage(v, adresse)
+  })
+  cadre.append(saisie, v.arreter, v.envoyer)
+  racine.append(fil, pied, cadre)
+  saisie.value = brouillons.get(adresse) ?? ''
+  brouillons.delete(adresse)
+  if (saisie.value) requestAnimationFrame(() => ajusterSaisie(v))
+  vues.set(adresse, v)
+  window.berger.envoyer('berger:agent-suivre', { adresse })
+  return v
+}
+
+window.berger.ecouter('berger:agent', (m) => {
+  const v = vues.get(m.adresse)
+  if (v) recevoir(v, m.adresse, m)
+})
+
+// Pose ou retire la vue agent sur le corps d'un panneau.
+export function poserVueAgent(corps: HTMLElement, adresse: string): void {
+  const actif = enVueAgent(adresse)
+  corps.classList.toggle('en-vue-agent', actif)
+  if (!actif) {
+    corps.querySelector(':scope > .vue-agent')?.remove()
+    return
+  }
+  const v = vues.get(adresse) ?? creer(adresse)
+  v.arreter.hidden = etat().vue.terminaux[adresse]?.agent !== 'travail'
+  if (v.el.parentElement === corps) return
+  corps.append(v.el)
+  v.fil.scrollTop = v.haut
+  descendre(v)
+}
+
+// Les vues qui ne sont plus à l'écran ne suivent plus leur session.
+export function oublierVuesAgentSauf(adresses: Set<string>): void {
+  for (const [adresse, v] of vues) {
+    if (adresses.has(adresse) && enVueAgent(adresse)) continue
+    // Un message pas encore envoyé est gardé.
+    if (v.saisie.value) brouillons.set(adresse, v.saisie.value)
+    if (v.bas) defilements.delete(adresse)
+    else defilements.set(adresse, v.haut)
+    v.el.remove()
+    vues.delete(adresse)
+    window.berger.envoyer('berger:agent-oublier', { adresse })
+  }
+}
+
+export function donnerClavierAgent(adresse: string): void {
+  vues.get(adresse)?.saisie.focus()
+}

@@ -2058,3 +2058,202 @@ body {
     transform: translateY(6px);
   }
 }
+
+/* Vue agent d'un panneau (vue-agent.ts), posée sur son terminal. */
+.bascule-vue {
+  margin-left: auto;
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.bascule-vue + .fermer-panneau {
+  margin-left: 0;
+}
+.bascule-vue button,
+.agent-icone {
+  width: 22px;
+  height: 20px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  padding: 0;
+  background: none;
+  color: var(--gris);
+  cursor: pointer;
+}
+.bascule-vue button:hover,
+.agent-icone:hover {
+  background: var(--survol);
+  color: var(--vif);
+}
+.bascule-vue button.actif {
+  background: var(--actif);
+  color: var(--vif);
+}
+.en-vue-agent > .xterm-hote {
+  visibility: hidden;
+}
+.vue-agent {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panneau);
+  color: var(--texte);
+  font-size: 13.5px;
+  line-height: 1.55;
+  user-select: text;
+}
+.agent-fil {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.agent-fil > * {
+  flex-shrink: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.agent-moi {
+  align-self: flex-end;
+  max-width: 85%;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--actif);
+  color: var(--vif);
+  white-space: pre-wrap;
+}
+.agent-moi.en-attente {
+  opacity: 0.55;
+}
+.agent-texte > :first-child {
+  margin-top: 0;
+}
+.agent-texte > :last-child {
+  margin-bottom: 0;
+}
+.agent-note {
+  align-self: center;
+  color: var(--gris);
+  font-size: 12px;
+}
+.agent-note.erreur {
+  color: var(--rouge);
+}
+.agent-outil {
+  border: 1px solid var(--bord);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.agent-outil summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  font-size: 12.5px;
+  cursor: pointer;
+  list-style: none;
+}
+.agent-outil summary:hover {
+  background: var(--survol);
+}
+.agent-resume {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.agent-outil pre,
+.agent-choix pre {
+  margin: 0;
+  max-height: 300px;
+  overflow: auto;
+  font: 12px/1.55 'IBM Plex Mono', Menlo, monospace;
+  white-space: pre-wrap;
+}
+.agent-outil pre {
+  padding: 8px 10px;
+  border-top: 1px solid var(--bord);
+}
+.agent-outil pre.resultat {
+  color: var(--gris-clair);
+}
+.agent-outil pre.erreur {
+  color: var(--rouge);
+}
+.agent-outil pre span {
+  display: block;
+}
+.agent-outil .plus {
+  background: color-mix(in srgb, var(--vert) 14%, transparent);
+}
+.agent-outil .moins {
+  background: color-mix(in srgb, var(--rouge) 16%, transparent);
+}
+.agent-choix {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 12px 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--rouge);
+  border-radius: 8px;
+}
+.agent-option {
+  display: flex;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--actif);
+  color: var(--vif);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.agent-option:hover {
+  background: var(--survol);
+}
+.agent-option kbd {
+  color: var(--gris-clair);
+}
+.agent-saisie {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  margin: 0 12px 12px;
+  padding: 7px 8px 7px 12px;
+  border: 1px solid var(--bord);
+  border-radius: 10px;
+  background: var(--fond);
+}
+.agent-saisie:focus-within {
+  border-color: var(--clavier);
+}
+.agent-saisie textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: none;
+  color: var(--vif);
+  font: inherit;
+}
+.agent-saisie .agent-icone {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+}
+.agent-saisie .envoyer {
+  background: var(--clavier);
+  color: var(--fond);
+}

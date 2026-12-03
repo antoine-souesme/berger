@@ -32,6 +32,11 @@ import {
   Terminal,
   Trash2,
   X,
+  Globe,
+  Image,
+  MessageSquare,
+  Square,
+  Wrench,
   ClipboardPaste,
   Code,
   Copy,
@@ -95,6 +100,11 @@ const ICONES: Record<string, IconNode> = {
   'folder-minus': FolderMinus,
   'folder-open': FolderOpen,
   link: Link,
+  globe: Globe,
+  image: Image,
+  'message-square': MessageSquare,
+  square: Square,
+  wrench: Wrench,
   x: X
 }
 

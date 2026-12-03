@@ -1,0 +1,226 @@
+import { mkdtempSync, realpathSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import { spawnSync } from 'child_process'
+import type { BrowserWindow } from 'electron'
+import { terminauxDeLArbre } from '../shared/spaces'
+
+// BERGER_SCENARIO=agent BERGER_DONNEES=<dossier à part> BERGER_SCENARIO_ETAPES=blanc|base,…
+//   La vue agent, dans un space créé puis fermé et un dossier `berger-essai…`.
+//   Le dossier de données à part ouvre un workspace vide : aucun terminal
+//   d'Antoine n'est affiché (refusé sinon). `blanc` vérifie l'adresse et
+//   l'étiquette sans rien taper. Un peu des limites de Claude est consommé.
+//
+// Règles : l'adresse vient du document (jamais de la page) ; avant chaque
+// touche ou envoi, le terminal porte l'étiquette du space créé et l'élément
+// visé est dans son panneau ; au premier doute ou à la première attente
+// manquée, tout s'arrête et seul le space créé est fermé.
+type Outils = {
+  t: string
+  dossier: string
+  attendre: (quoi: string, code: string, ms?: number) => Promise<void>
+  capture: (nom: string) => Promise<void>
+  cliquer: (selecteur: string, i?: number) => Promise<void>
+  bascule: (i: 0 | 1) => Promise<void>
+  textes: (selecteur: string) => Promise<string[]>
+  ecrire: (texte: string) => Promise<void>
+  envoyer: (texte: string) => void
+  touches: (...noms: string[]) => void
+  ecran: () => string
+  repos: () => Promise<void>
+  panneau: <T>(code: string) => Promise<T>
+  note: (t: string) => void
+  pause: (ms: number) => Promise<void>
+}
+
+export async function jouerAgent(o: {
+  w: BrowserWindow
+  capture: (nom: string) => Promise<void>
+  lireSpace: (id: string) => Promise<unknown>
+}): Promise<void> {
+  const { w, capture } = o
+  const wc = w.webContents
+  const note = (t: string): void => console.log(`[berger] scenario: agent ${t}`)
+  const pause = (ms: number): Promise<void> => new Promise((f) => setTimeout(f, ms))
+  if (!process.env['BERGER_DONNEES']) return note('refusé : BERGER_DONNEES manque. fin')
+  const etapes = (process.env['BERGER_SCENARIO_ETAPES'] ?? 'blanc').split(',')
+  const dossier = realpathSync(mkdtempSync(join(tmpdir(), 'berger-essai-agent-')))
+  const js = <T>(code: string): Promise<T> => wc.executeJavaScript(code)
+  let space = ''
+  try {
+    await pause(3000)
+    const deja = await js<number>(`document.querySelectorAll('.xterm-hote').length`)
+    if (deja) throw new Error(`${deja} terminal affiché avant le space de test`)
+    const r = await js<{ space?: string; erreur?: string }>(
+      `window.berger.demander('berger:structure', { type: 'space.nouveau' })`
+    )
+    space = r.space ?? ''
+    if (!/^sp[0-9a-f]{32}$/.test(space)) throw new Error(`space inattendu « ${space} »`)
+    // L'adresse : le seul terminal du space dans le document.
+    let t = ''
+    for (let i = 0; i < 20 && !t; i++, await pause(300)) {
+      const doc = (await o.lireSpace(space)) as { tabs?: { root?: unknown }[] } | null
+      const l = (doc?.tabs ?? []).flatMap((x) => terminauxDeLArbre(x.root))
+      if (l.length > 1) throw new Error(`plusieurs terminaux dans le space : ${l.join(' ')}`)
+      t = l[0] ?? ''
+    }
+    if (!t) throw new Error('space absent du document')
+
+    // Le terminal est bien celui du space créé ; sinon rien ne part.
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([k]) => !k.startsWith('HC_'))
+    )
+    const hc = (...args: string[]): string => {
+      const p = spawnSync('hc', args, { encoding: 'utf8', env })
+      if (p.status !== 0) throw new Error(`hc ${args[0]} : ${p.stderr.trim()}`)
+      return p.stdout
+    }
+    const garde = (): void => {
+      const f = JSON.parse(hc('get', t, '--json')) as {
+        address: string
+        state: string
+        labels?: Record<string, string>
+      }
+      if (f.address !== t || f.state !== 'live' || f.labels?.['herdr.space'] !== space)
+        throw new Error(`${t} n'est pas le terminal de test`)
+    }
+    garde()
+    note(`adresse ${t}, étiquette ${space}, dossier ${dossier}`)
+    wc.send('berger:scenario-space', { space })
+    // Tout ce qui touche la page passe par le panneau de cette adresse.
+    const P = `document.querySelector('.xterm-hote[data-adresse=${JSON.stringify(t)}]')?.closest('.panneau')`
+    const panneau = <T>(code: string): Promise<T> =>
+      js(`(() => { const P = ${P}; if (!P) throw new Error('panneau absent'); return ${code} })()`)
+    const attendre = async (quoi: string, code: string, ms = 60_000): Promise<void> => {
+      for (const fin = Date.now() + ms; Date.now() < fin; await pause(300))
+        if (await js<boolean>(`(() => { const P = ${P}; return !!P && !!(${code}) })()`))
+          return note(`vu : ${quoi}`)
+      await capture(`pas-vu-${quoi.replace(/[^a-z0-9]+/gi, '-')}`)
+      throw new Error(`PAS VU : ${quoi}`)
+    }
+    // Un seul terminal affiché, le nôtre, et le space de test est celui de la page.
+    const gardePage = async (): Promise<void> => {
+      garde()
+      const seul = await js<string[]>(
+        `[...document.querySelectorAll('.xterm-hote')].map((e) => e.dataset.adresse)`
+      )
+      if (seul.length !== 1 || seul[0] !== t) throw new Error(`page inattendue : ${seul.join(' ')}`)
+    }
+    const cliquer = async (selecteur: string, i = 0): Promise<void> => {
+      await gardePage()
+      const ok = await panneau<boolean>(
+        `(() => { const e = P.querySelectorAll(${JSON.stringify(selecteur)})[${i}]; e?.click(); return !!e })()`
+      )
+      if (!ok) throw new Error(`introuvable : ${selecteur}`)
+    }
+    // Le texte et ↵ sont donnés au champ lui-même : même sans le clavier, ils ne
+    // peuvent pas arriver ailleurs.
+    const ecrire = async (texte: string): Promise<void> => {
+      await gardePage()
+      const ok = await panneau<boolean>(`(() => {
+        const c = P.querySelector('.vue-agent textarea')
+        if (!c) return false
+        c.focus()
+        if (document.hasFocus() && document.activeElement !== c) return false
+        c.value = ${JSON.stringify(texte)}
+        c.dispatchEvent(new Event('input', { bubbles: true }))
+        c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+        return true
+      })()`)
+      if (!ok) throw new Error('le champ de message n’a pas le clavier')
+    }
+    const outils: Outils = {
+      t,
+      dossier,
+      attendre,
+      capture,
+      cliquer,
+      bascule: (i) => cliquer('.bascule-vue button', i),
+      textes: (s) =>
+        panneau(`[...P.querySelectorAll(${JSON.stringify(s)})].map((e) => e.innerText)`),
+      ecrire,
+      envoyer: (texte) => {
+        garde()
+        hc('send', t, texte)
+      },
+      touches: (...noms) => {
+        garde()
+        hc('keys', t, ...noms)
+      },
+      ecran: () => hc('read', '--lines', '0', t),
+      repos: () =>
+        attendre(
+          'tour fini',
+          `!P.querySelector('.agent-moi.en-attente') && P.querySelector('.vue-agent [title="Arrêter"]')?.hidden`
+        ),
+      panneau,
+      note,
+      pause
+    }
+    await attendre('terminal de test', `P.querySelector('.xterm-screen')`, 10_000)
+    await gardePage()
+    if (etapes.includes('blanc')) note('essai à blanc : rien tapé')
+    else {
+      await pause(1500)
+      await ouvrir(outils)
+      if (etapes.includes('base')) await base(outils)
+    }
+  } catch (e) {
+    note(`ARRÊT : ${(e as Error).message}`)
+  } finally {
+    if (space)
+      await js(
+        `window.berger.demander('berger:structure', { type: 'space.fermer', space: ${JSON.stringify(space)} })`
+      ).catch((e) => note(`fermeture : ${(e as Error).message}`))
+    note('fin')
+  }
+}
+
+async function ouvrir(x: Outils): Promise<void> {
+  x.envoyer(`cd '${x.dossier}' && claude --model haiku --permission-mode default`)
+  await x.attendre('Claude Code', `P.querySelector('.programme')?.textContent === 'Claude Code'`)
+  await x.bascule(1)
+  await x.attendre('vue agent', `P.querySelector('.vue-agent')`)
+  // Dossier neuf : la question de confiance n'est pas numérotée, la carte renvoie au terminal.
+  await x.attendre('carte de confiance', `P.querySelector('.agent-choix')`, 20_000)
+  x.note(`carte : ${JSON.stringify(await x.textes('.agent-choix'))}`)
+  await x.capture('01-confiance')
+  x.touches('down', 'enter')
+  await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 15_000)
+  await x.pause(3000)
+}
+
+// Un message, une autorisation, le même message dans le terminal, puis Claude
+// se ferme : la vue redevient le terminal et un message ne part pas dans le shell.
+async function base(x: Outils): Promise<void> {
+  await x.ecrire('Réponds seulement OK')
+  await x.pause(300)
+  await x.capture('02-en-attente')
+  await x.attendre('réponse', `P.querySelector('.agent-texte')`)
+  await x.repos()
+  x.note(`éléments : ${JSON.stringify(await x.textes('.agent-fil > *'))}`)
+  await x.capture('03-reponse')
+  await x.ecrire('Lance avec Bash la commande exacte : touch essai.txt && sleep 3')
+  await x.attendre('autorisation', `P.querySelector('.agent-option')`)
+  x.note(`carte : ${JSON.stringify(await x.textes('.agent-choix'))}`)
+  x.note(`écran : ${JSON.stringify(x.ecran())}`)
+  await x.capture('04-autorisation')
+  await x.cliquer('.agent-option')
+  await x.attendre('carte partie', `!P.querySelector('.agent-choix')`)
+  await x.repos()
+  x.note(`éléments : ${JSON.stringify(await x.textes('.agent-fil > *'))}`)
+  await x.capture('05-outil')
+  await x.bascule(0)
+  await x.pause(800)
+  x.note(`terminal montre le message : ${x.ecran().includes('Réponds seulement OK')}`)
+  await x.capture('06-terminal')
+  await x.bascule(1)
+  await x.attendre('conversation revenue', `P.querySelector('.agent-texte')`)
+  // Claude se ferme pendant qu'un message part (le core attend 3 s avant de taper).
+  await x.ecrire('NE PAS TAPER DANS LE SHELL')
+  x.touches('ctrl+d', 'ctrl+d')
+  await x.pause(8000)
+  const ecran = x.ecran()
+  x.note(`fin de l'écran : ${JSON.stringify(ecran.trim().split('\n').slice(-3))}`)
+  await x.capture('07-claude-ferme')
+}
