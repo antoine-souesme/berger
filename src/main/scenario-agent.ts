@@ -167,6 +167,7 @@ export async function jouerAgent(o: {
       if (etapes.includes('comptes')) await comptes(outils)
       else if (etapes.includes('reglages')) await reglages(outils, process.env['BERGER_DONNEES'])
       else await ouvrir(outils)
+      if (etapes.includes('animations')) await animations(outils, process.env['BERGER_DONNEES'])
       if (etapes.includes('jauges')) await jauges(outils)
       if (etapes.includes('sous-agents')) await sousAgents(outils)
       if (etapes.includes('fichiers')) await fichiers(outils)
@@ -411,4 +412,58 @@ async function reglages(x: Outils, donnees: string): Promise<void> {
   x.ouvrirReglages()
   await x.pause(1500)
   await x.capture('51-rubrique')
+}
+
+// Un outil à trois instants (début, en cours, fini), une modification, puis le
+// réglage coupé. La fenêtre peut être en arrière-plan : on lui fait croire
+// qu'elle est devant (seul le terminal de test est affiché).
+async function animations(x: Outils, donnees: string): Promise<void> {
+  const devant = (quoi: 'focus' | 'blur'): Promise<unknown> =>
+    x.panneau(`window.dispatchEvent(new Event('${quoi}'))`)
+  const lire = async (quoi: string): Promise<void> =>
+    x.note(
+      `animations ${quoi} : ${await x.panneau(`JSON.stringify({ classe: P.querySelector('.vue-agent').className, ligne: P.querySelector('.agent-travail').hidden ? null : P.querySelector('.agent-travail').innerText, bord: getComputedStyle(P.querySelector('.agent-saisie')).borderColor, jeu: [...new Set(P.getAnimations({ subtree: true }).map((a) => (a.animationName ?? a.transitionProperty) + ':' + a.playState))] })`)}`
+    )
+  await devant('focus')
+  await x.ecrire('Lance avec Bash la commande exacte : sleep 8 && touch fin.txt')
+  await x.attendre('au travail', `P.querySelector('.vue-agent.au-travail')`)
+  await lire('début du tour')
+  await x.capture('60-reflechit')
+  await x.attendre('autorisation', `P.querySelector('.agent-option')`)
+  await lire('carte')
+  await x.capture('61-carte')
+  await x.cliquer('.agent-option')
+  await x.attendre(
+    'outil en cours',
+    `P.querySelector('.au-travail .en-cours') && !P.querySelector('.agent-option')`
+  )
+  await devant('focus')
+  await lire('outil au début')
+  await x.capture('62-outil-debut')
+  await x.pause(3000)
+  await lire('outil en cours')
+  await x.capture('63-outil-en-cours')
+  await devant('blur')
+  await lire('en arrière-plan')
+  await devant('focus')
+  await x.attendre('outil fini', `P.querySelector('.vient-de-finir')`, 30_000)
+  await lire('outil fini')
+  await x.capture('64-outil-fini')
+  await x.repos()
+  await x.pause(600)
+  await lire('au repos')
+  await x.ecrire('Écris avec Write le fichier a.txt avec trois lignes : un, deux, trois')
+  await x.attendre('modification autorisée', `P.querySelector('.agent-option')`)
+  await x.cliquer('.agent-option')
+  await x.attendre('modification', `P.querySelector('.agent-diff')`)
+  await x.repos()
+  await x.capture('65-modification')
+  writeFileSync(join(donnees, 'reglages.json'), '{ "vueAgent": { "animations": false } }')
+  await x.pause(1200)
+  await x.ecrire('Compte de 1 à 60 en toutes lettres')
+  await x.attendre('au travail', `P.querySelector('.vue-agent.au-travail')`)
+  await x.pause(500)
+  await lire('coupées')
+  await x.capture('66-coupees')
+  await x.repos()
 }

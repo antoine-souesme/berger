@@ -3,14 +3,14 @@
 import { dureeTour } from '../../shared/activite'
 import type { Element } from '../../shared/conversation'
 import type { SousAgent } from '../../shared/sous-agents'
-import { icone } from './icones'
+import { icone, momentane } from './icones'
 
 const RELECTURE = 1500
 
 export type SousAgents = {
   el: HTMLElement // la ligne et sa liste
   ecran: HTMLElement // la conversation ouverte
-  poser: (liste: SousAgent[]) => void
+  poser: (liste: SousAgent[], anime: boolean) => void
   arreter: () => void
 }
 
@@ -109,7 +109,9 @@ export function creerSousAgents(
   return {
     el,
     ecran,
-    poser: (l) => {
+    poser: (l, anime) => {
+      const connus = new Set(liste.map((s) => s.id))
+      if (anime && !connus.size && l.length) momentane(el, 'deplie', 180)
       liste = l
       el.hidden = !l.length
       if (ouvert && !l.some((s) => s.id === ouvert)) ouvrir(null)
@@ -130,6 +132,7 @@ export function creerSousAgents(
             span('agent-resume', s.description),
             span('duree', duree(s))
           )
+          if (anime && !connus.has(s.id)) momentane(b, 'deplie', 180)
           b.addEventListener('click', () => ouvrir(s.id))
           return b
         })

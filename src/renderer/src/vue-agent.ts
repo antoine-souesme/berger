@@ -6,6 +6,7 @@ import type { Choix, Element } from '../../shared/conversation'
 import { ajouterSansDoublon, messageAvecFichiers } from '../../shared/agent-fichiers'
 import { lireChoixVues, vueDe } from '../../shared/vue-panneau'
 import { reglagesActuels, surReglages } from './apparence'
+import { activite, dureeTour } from '../../shared/activite'
 import { lienWeb } from '../../shared/liens'
 import { creerDepart, type Depart } from './agent-depart'
 import { remplirJauges } from './agent-jauges'
@@ -14,11 +15,13 @@ import { creerSousAgents, type SousAgents } from './agent-sous-agents'
 import type { SousAgent } from '../../shared/sous-agents'
 import { creerJoints, type Joints } from './agent-fichiers'
 import { etat, redessiner } from './etat'
-import { icone } from './icones'
+import { icone, momentane } from './icones'
 
 // Un message envoyé que Claude n'a pas encore pris. Ses fichiers : le journal
 // peut les montrer autrement que leurs chemins (`[Image #1]`).
 type Attente = { texte: string; fichiers: boolean; el: HTMLElement }
+
+type Outil = Extract<Element, { type: 'outil' }>
 
 type Vue = {
   el: HTMLElement
@@ -28,6 +31,10 @@ type Vue = {
   envoyer: HTMLButtonElement
   arreter: HTMLButtonElement
   noeuds: Map<string, HTMLElement>
+  elements: Map<string, Element>
+  travail: { el: HTMLElement; action: HTMLElement; duree: HTMLElement }
+  debutTour: number | null
+  boucle: ReturnType<typeof setInterval>
   attentes: Attente[]
   joints: Joints
   compte: HTMLElement
@@ -63,14 +70,30 @@ export const enVueAgent = (adresse: string): boolean => {
 // La vue terminal a été choisie à la main (et non subie : Claude s'est fermé).
 export const terminalChoisi = (adresse: string): boolean => choisies[adresse] === 'terminal'
 
+// Le panneau qu'on vient de basculer à la main : sa vue arrive en fondu.
+let basculee: string | null = null
+
 export function basculerVueAgent(adresse: string): void {
   choisies[adresse] = enVueAgent(adresse) ? 'terminal' : 'agent'
   localStorage.setItem(CLE, JSON.stringify(choisies))
+  basculee = adresse
   redessiner()
 }
 
 // Le réglage « vue par défaut » s'applique à chaud.
-surReglages(() => redessiner())
+surReglages(() => {
+  for (const v of vues.values()) majAnimations(v)
+  redessiner()
+})
+
+// Rien ne tourne quand la fenêtre n'est plus au premier plan.
+for (const [quoi, pause] of [
+  ['focus', false],
+  ['blur', true]
+] as const)
+  window.addEventListener(quoi, () => {
+    for (const v of vues.values()) v.el.classList.toggle('en-pause', pause)
+  })
 
 const el = (balise: string, classe = '', texte = ''): HTMLElement => {
   const e = document.createElement(balise)
@@ -122,7 +145,7 @@ const ICONES_OUTILS: Record<string, string> = {
 }
 
 function lignesDiff(texte: string, signe: string, classe: string): HTMLElement[] {
-  return texte ? texte.split('\n').map((l) => el('span', classe, `${signe} ${l}`)) : []
+  return texte ? texte.replace(/\n$/, '').split('\n').map((l) => el('span', classe, `${signe} ${l}`)) : []
 }
 
 function remplir(n: HTMLElement, e: Element): void {
@@ -141,32 +164,60 @@ function remplir(n: HTMLElement, e: Element): void {
     n.className = 'agent-note'
     n.textContent = e.texte
   } else {
-    const ouvert = n.querySelector('details')?.open ?? e.nom === 'Edit'
+    remplirOutil(n, e)
+  }
+}
+
+function marqueFin(e: Outil): SVGElement {
+  if (e.resultat === null) return icone('loader-circle', 'var(--jaune)', 13)
+  const svg = e.erreur ? icone('x', 'var(--rouge)', 13) : icone('check', 'var(--vert)', 13)
+  for (const p of svg.querySelectorAll('path')) p.setAttribute('pathLength', '1')
+  return svg
+}
+
+// Un outil déjà dessiné n'est pas refait : sinon ses animations repartiraient.
+function remplirOutil(n: HTMLElement, e: Outil): void {
+  const deja = n.querySelector<HTMLElement>('.agent-fin')
+  if (!deja) {
+    const dessin = ICONES_OUTILS[e.nom] ?? 'wrench'
     n.className = 'agent-outil'
+    n.dataset['icone'] = dessin
     const d = document.createElement('details')
-    d.open = ouvert
+    d.open = !!e.diff
     const s = document.createElement('summary')
     s.title = e.nom
-    const fin =
-      e.resultat === null
-        ? icone('loader-circle', 'var(--jaune)', 13)
-        : e.erreur
-          ? icone('x', 'var(--rouge)', 13)
-          : icone('check', 'var(--vert)', 13)
-    s.append(
-      icone(ICONES_OUTILS[e.nom] ?? 'wrench', 'var(--gris-clair)'),
-      el('span', 'agent-resume', e.resume || e.nom),
-      fin
-    )
+    const fin = el('span', 'agent-fin')
+    fin.append(marqueFin(e))
+    s.append(icone(dessin, 'var(--gris-clair)'), el('span', 'agent-resume', e.resume || e.nom), fin)
     d.append(s)
     if (e.diff) {
-      const p = el('pre')
-      p.append(...lignesDiff(e.diff.avant, '−', 'moins'), ...lignesDiff(e.diff.apres, '+', 'plus'))
+      const p = el('pre', 'agent-diff')
+      const lignes = [
+        ...lignesDiff(e.diff.avant, '−', 'moins'),
+        ...lignesDiff(e.diff.apres, '+', 'plus')
+      ]
+      // L'une après l'autre, 400 ms au plus en tout (250 de retards et 150 de fondu).
+      const pas = Math.min(25, 250 / lignes.length)
+      lignes.forEach((l, i) => l.style.setProperty('--retard', `${Math.round(i * pas)}ms`))
+      p.append(...lignes)
       d.append(p)
     } else if (e.detail) d.append(el('pre', '', e.detail))
-    if (e.resultat) d.append(el('pre', e.erreur ? 'erreur' : 'resultat', e.resultat))
     n.replaceChildren(d)
+  } else if (n.classList.contains('en-cours') && e.resultat !== null) {
+    deja.replaceChildren(marqueFin(e))
+    momentane(n, e.erreur ? 'vient-d-echouer' : 'vient-de-finir', 250)
   }
+  n.classList.toggle('en-cours', e.resultat === null)
+  const d = n.querySelector('details')!
+  if (e.resultat && !d.querySelector('.agent-resultat'))
+    d.append(el('pre', `agent-resultat ${e.erreur ? 'erreur' : 'resultat'}`, e.resultat))
+}
+
+// Un nouvel élément arrivé sous les yeux d'Antoine.
+function animerArrivee(n: HTMLElement): void {
+  momentane(n, 'arrive', 180)
+  const diff = n.querySelector<HTMLElement>('.agent-diff')
+  if (diff) momentane(diff, 'revele', 400)
 }
 
 // Le message du journal est-il celui qui attend ? Les blancs ont pu changer.
@@ -194,13 +245,14 @@ function recevoir(
 ): void {
   if (m.remise || JSON.stringify(m.sousAgents) !== v.derniersSous) {
     v.derniersSous = JSON.stringify(m.sousAgents)
-    v.sousAgents.poser(m.sousAgents)
+    v.sousAgents.poser(m.sousAgents, !m.remise)
   }
   remplirJauges(v.jauges, m.jauges)
   v.compte.textContent = m.compte ?? ''
   v.compte.hidden = !m.compte
   if (m.remise) {
     v.noeuds.clear()
+    v.elements.clear()
     v.fil.replaceChildren(...v.attentes.map((a) => a.el))
     if (!m.session) v.fil.prepend(el('div', 'agent-note', 'Session de Claude Code introuvable'))
   }
@@ -218,17 +270,24 @@ function recevoir(
       if (premiere) v.fil.insertBefore(n, premiere)
       else v.fil.append(n)
     }
+    const neuf = !n.className
     remplir(n, e)
+    v.elements.set(e.id, e)
+    if (neuf && !m.remise) animerArrivee(n)
   }
+  majTravail(v, adresse)
   for (const [id, n] of v.noeuds) {
     if (v.noeuds.size <= ELEMENTS_MAX) break
     v.noeuds.delete(id)
+    v.elements.delete(id)
     n.remove()
   }
   const carte = m.bloque ? JSON.stringify(m.choix) : null
   if (carte !== v.choix) {
     v.choix = carte
-    v.pied.replaceChildren(...(m.bloque ? [carteChoix(v, adresse, m.choix)] : []))
+    const nouvelle = m.bloque ? carteChoix(v, adresse, m.choix) : null
+    v.pied.replaceChildren(...(nouvelle ? [nouvelle] : []))
+    if (nouvelle && !m.remise) momentane(nouvelle, 'se-leve', 1200)
   }
   // Retour sur l'onglet : la conversation revient où elle était.
   const haut = defilements.get(adresse)
@@ -335,6 +394,40 @@ function ajusterSaisie(v: Vue): void {
   v.saisie.style.height = `${Math.min(v.saisie.scrollHeight, 180)}px`
 }
 
+// La ligne « Réfléchit · 12 s », avec ses trois points.
+function creerTravail(): Vue['travail'] {
+  const ligne = el('div', 'agent-travail')
+  ligne.hidden = true
+  const points = el('span', 'agent-points')
+  points.append(el('span'), el('span'), el('span'))
+  const action = el('span')
+  const duree = el('span', 'duree')
+  ligne.append(points, action, duree)
+  return { el: ligne, action, duree }
+}
+
+// L'agent travaille : la lueur, l'action en cours et la durée du tour (une
+// autorisation donnée au milieu ne la remet pas à zéro).
+function majTravail(v: Vue, adresse: string): void {
+  const t = etat().vue.terminaux[adresse]
+  const travaille = t?.agent === 'travail'
+  if (travaille) v.debutTour ??= t.depuis ?? Date.now()
+  else if (t?.agent !== 'attente') v.debutTour = null
+  v.arreter.hidden = !travaille
+  v.travail.el.hidden = !travaille
+  v.el.classList.toggle('au-travail', travaille)
+  if (!travaille) return
+  v.travail.action.textContent = activite([...v.elements.values()])
+  v.travail.duree.textContent = dureeTour(Date.now() - v.debutTour!)
+}
+
+const majAnimations = (v: Vue): void => {
+  v.el.classList.toggle(
+    'sans-animations',
+    !(reglagesActuels()?.reglages.vueAgent.animations ?? true)
+  )
+}
+
 function creer(adresse: string): Vue {
   const racine = el('div', 'vue-agent')
   const fil = el('div', 'agent-fil')
@@ -358,6 +451,10 @@ function creer(adresse: string): Vue {
         .then((r) => r.erreur && montrerErreur(v, r.erreur))
     }),
     noeuds: new Map(),
+    elements: new Map(),
+    travail: creerTravail(),
+    debutTour: null,
+    boucle: setInterval(() => majTravail(v, adresse), 1000),
     attentes: [],
     sousAgents: creerSousAgents(racine, adresse, remplir),
     joints: creerJoints(racine, saisie),
@@ -390,13 +487,26 @@ function creer(adresse: string): Vue {
     ev.preventDefault()
     void envoyerMessage(v, adresse)
   })
-  cadre.append(v.joints.trombone, saisie, v.compte, v.arreter, v.envoyer)
-  racine.append(fil, v.sousAgents.ecran, v.sousAgents.el, pied, v.joints.el, cadre, v.jauges)
+  const lueur = el('span', 'agent-lueur')
+  lueur.append(el('span'))
+  cadre.append(lueur, v.joints.trombone, saisie, v.compte, v.arreter, v.envoyer)
+  racine.append(
+    fil,
+    v.sousAgents.ecran,
+    v.sousAgents.el,
+    pied,
+    v.travail.el,
+    v.joints.el,
+    cadre,
+    v.jauges
+  )
   const brouillon = brouillons.get(adresse)
   if (brouillon) poserBrouillon(v, brouillon)
   brouillons.delete(adresse)
   if (saisie.value) requestAnimationFrame(() => ajusterSaisie(v))
   vues.set(adresse, v)
+  majAnimations(v)
+  racine.classList.toggle('en-pause', !document.hasFocus())
   window.berger.envoyer('berger:agent-suivre', { adresse })
   return v
 }
@@ -426,13 +536,18 @@ function poserDepart(v: Vue, adresse: string): void {
 export function poserVueAgent(corps: HTMLElement, adresse: string): void {
   const actif = enVueAgent(adresse)
   corps.classList.toggle('en-vue-agent', actif)
+  const bascule = basculee === adresse
+  if (bascule) basculee = null
   if (!actif) {
     corps.querySelector(':scope > .vue-agent')?.remove()
+    if (bascule && (reglagesActuels()?.reglages.vueAgent.animations ?? true))
+      momentane(corps, 'retour-terminal', 150)
     return
   }
   const v = vues.get(adresse) ?? creer(adresse)
   poserDepart(v, adresse)
-  v.arreter.hidden = etat().vue.terminaux[adresse]?.agent !== 'travail'
+  majTravail(v, adresse)
+  if (bascule) momentane(v.el, 'bascule', 150)
   if (v.el.parentElement === corps) return
   corps.append(v.el)
   v.fil.scrollTop = v.haut
@@ -451,6 +566,7 @@ export function oublierVuesAgentSauf(adresses: Set<string>): void {
     else defilements.set(adresse, v.haut)
     v.depart?.arreter()
     v.sousAgents.arreter()
+    clearInterval(v.boucle)
     v.el.remove()
     vues.delete(adresse)
     window.berger.envoyer('berger:agent-oublier', { adresse })

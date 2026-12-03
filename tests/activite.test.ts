@@ -1,5 +1,39 @@
 import { expect, test } from 'vitest'
-import { dureeTour } from '../src/shared/activite'
+import { activite, dureeTour } from '../src/shared/activite'
+import type { Element } from '../src/shared/conversation'
+
+const outil = (nom: string, resultat: string | null = null): Element => ({
+  id: nom,
+  type: 'outil',
+  nom,
+  resume: '',
+  detail: '',
+  diff: null,
+  resultat,
+  erreur: false
+})
+
+test.each([
+  ['Bash', 'Lance une commande'],
+  ['Edit', 'Modifie un fichier'],
+  ['Write', 'Modifie un fichier'],
+  ['Read', 'Lit un fichier'],
+  ['Grep', 'Cherche'],
+  ['Glob', 'Cherche'],
+  ['WebSearch', 'Consulte le web'],
+  ['WebFetch', 'Consulte le web'],
+  ['Agent', 'Lance un sous-agent'],
+  ['Task', 'Lance un sous-agent'],
+  ['mcp__x', 'Utilise un outil']
+])('activite : %s → %s', (nom, attendu) => {
+  expect(activite([outil(nom)])).toBe(attendu)
+})
+
+test('activite : le dernier outil sans résultat, sinon « Réfléchit »', () => {
+  expect(activite([])).toBe('Réfléchit')
+  expect(activite([outil('Bash', 'ok')])).toBe('Réfléchit')
+  expect(activite([outil('Read'), outil('Bash', 'ok')])).toBe('Lit un fichier')
+})
 
 test('dureeTour', () => {
   expect(dureeTour(72_000)).toBe('1 min 12 s')

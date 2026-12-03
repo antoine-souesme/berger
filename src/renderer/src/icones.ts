@@ -170,3 +170,10 @@ export function faireTourner(e: HTMLElement): void {
   e.classList.add('tourne')
   e.style.animationDelay = `-${Math.round(performance.now() % TOUR_MS)}ms`
 }
+
+// Une classe posée le temps d'une animation : elle ne rejoue pas quand l'élément
+// est déplacé dans la page, et rien ne reste invisible si elle est en pause.
+export function momentane(e: HTMLElement, classe: string, ms: number): void {
+  e.classList.add(classe)
+  setTimeout(() => e.classList.remove(classe), ms + 50)
+}
