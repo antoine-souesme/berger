@@ -15,8 +15,11 @@ import { creerSousAgents, type SousAgents } from './agent-sous-agents'
 import type { SousAgent } from '../../shared/sous-agents'
 import { commandeEnTete } from '../../shared/commandes'
 import { creerCommandes, type MenuCommandes } from './agent-commandes'
+import { rappel } from '../../shared/mentions'
+import type { Mode } from '../../shared/ecran-agent'
+import { creerRecherche, type RechercheAgent } from './agent-recherche'
 import { creerJoints, type Joints } from './agent-fichiers'
-import { etat, redessiner } from './etat'
+import { etat, ouvrirChemins, redessiner } from './etat'
 import { icone, momentane } from './icones'
 import { copierSelection } from './terminal'
 
@@ -41,12 +44,15 @@ type Vue = {
   attentes: Attente[]
   joints: Joints
   commandes: MenuCommandes
+  recherche: RechercheAgent
+  rappel: number // place dans les messages rappelés par ↑
   sousAgents: SousAgents
   jauges: HTMLElement
   depart: Depart | null // l'écran de départ, tant qu'un shell attend
   bas: boolean
   haut: number // défilement, rendu quand le panneau est reposé
   derniersSous: string
+  questionVue: string | null
   choix: string | null // la carte affichée, refaite seulement si elle change
 }
 
@@ -158,6 +164,19 @@ function lignesDiff(texte: string, signe: string, classe: string): HTMLElement[]
     : []
 }
 
+// Le bouton de copie d'un bloc de code ; hors du bloc, qui défile.
+function poserCopie(pre: HTMLElement): void {
+  const boite = el('div', 'agent-code')
+  pre.replaceWith(boite)
+  const b = bouton('copy', 'Copier le code', 'agent-icone', () => {
+    void navigator.clipboard.writeText((pre.textContent ?? '').replace(/\n$/, '')).then(() => {
+      b.replaceChildren(icone('check', 'var(--vert)', 14))
+      setTimeout(() => b.replaceChildren(icone('copy', 'currentColor', 14)), 1500)
+    })
+  })
+  boite.append(pre, b)
+}
+
 // Un message d'Antoine ; la commande qui l'ouvre est en surbrillance.
 function remplirMoi(n: HTMLElement, texte: string, commande: string | null): void {
   n.className = 'agent-moi'
@@ -172,6 +191,8 @@ function remplirMoi(n: HTMLElement, texte: string, commande: string | null): voi
 function remplir(n: HTMLElement, e: Element): void {
   if (e.type === 'moi') {
     remplirMoi(n, e.texte, e.commande)
+    // Le menu du modèle ou de l'effort passe par ces commandes : du bruit ici.
+    n.hidden = e.texte === '/model' || e.texte === '/effort'
     for (let i = 0; i < e.images && !e.texte.includes('[Image'); i++)
       n.append(icone('image', 'var(--gris-clair)'))
   } else if (e.type === 'texte') {
@@ -180,6 +201,7 @@ function remplir(n: HTMLElement, e: Element): void {
       FORBID_TAGS: ['img', 'style', 'form', 'input', 'button'],
       FORBID_ATTR: ['style', 'class', 'id']
     })
+    for (const pre of n.querySelectorAll('pre')) poserCopie(pre)
   } else if (e.type === 'note') {
     n.className = 'agent-note'
     n.textContent = e.texte
@@ -208,7 +230,19 @@ function remplirOutil(n: HTMLElement, e: Outil): void {
     s.title = e.nom
     const fin = el('span', 'agent-fin')
     fin.append(marqueFin(e))
-    s.append(icone(dessin, 'var(--gris-clair)'), el('span', 'agent-resume', e.resume || e.nom), fin)
+    const resume = el('span', 'agent-resume', e.resume || e.nom)
+    if (e.fichier) {
+      const chemin = e.fichier
+      const nom = el('span', 'agent-fichier', resume.textContent ?? '')
+      nom.title = 'Ouvrir dans l’éditeur'
+      nom.addEventListener('click', (ev) => {
+        // Sans déplier l'outil ; une sélection à la souris n'ouvre rien.
+        ev.preventDefault()
+        if (getSelection()?.isCollapsed !== false) ouvrirChemins([chemin])
+      })
+      resume.replaceChildren(nom)
+    }
+    s.append(icone(dessin, 'var(--gris-clair)'), resume, fin)
     d.append(s)
     if (e.diff) {
       const p = el('pre', 'agent-diff')
@@ -282,6 +316,7 @@ function recevoir(
     bloque: boolean
     choix: Choix | null
     jauges: Jauges | null
+    mode: Mode | null
     sousAgents: SousAgent[]
   }
 ): void {
@@ -289,7 +324,15 @@ function recevoir(
     v.derniersSous = JSON.stringify(m.sousAgents)
     v.sousAgents.poser(m.sousAgents, !m.remise)
   }
-  remplirJauges(v.jauges, m.jauges)
+  remplirJauges(v.jauges, m.jauges, m.mode, (quoi, valeur) => {
+    v.jauges.classList.add('en-attente')
+    void window.berger
+      .demander<{ erreur?: string }>('berger:agent-regler', { adresse, quoi, valeur })
+      .then((r) => {
+        v.jauges.classList.remove('en-attente')
+        if (r.erreur) montrerErreur(v, r.erreur)
+      })
+  })
   if (m.remise) {
     v.noeuds.clear()
     v.elements.clear()
@@ -332,8 +375,11 @@ function recevoir(
   if (carte !== v.choix) {
     v.choix = carte
     const nouvelle = m.bloque ? carteChoix(v, adresse, m.choix) : null
+    // La même question, une case cochée : la carte ne se relève pas.
+    const meme = !!m.choix && v.questionVue === m.choix.texte
+    v.questionVue = m.choix?.texte ?? null
     v.pied.replaceChildren(...(nouvelle ? [nouvelle] : []))
-    if (nouvelle && !m.remise) momentane(nouvelle, 'se-leve', 1200)
+    if (nouvelle && !m.remise && !meme) momentane(nouvelle, 'se-leve', 1200)
   }
   // Retour sur l'onglet : la conversation revient où elle était.
   const haut = defilements.get(adresse)
@@ -344,6 +390,7 @@ function recevoir(
     v.fil.scrollTop = haut
   }
   descendre(v)
+  if (m.remise || m.elements.length) v.recherche.relire()
 }
 
 function carteChoix(v: Vue, adresse: string, choix: Choix | null): HTMLElement {
@@ -359,10 +406,21 @@ function carteChoix(v: Vue, adresse: string, choix: Choix | null): HTMLElement {
     return c
   }
   c.append(el('pre', '', choix.texte))
-  for (const o of choix.options) {
+  const suite = choix.cases ? [{ touche: 'right', libelle: 'Suivant', coche: undefined }] : []
+  for (const o of [...choix.options, ...suite]) {
     const b = el('button', 'agent-option') as HTMLButtonElement
     b.type = 'button'
-    b.append(el('kbd', '', o.touche), el('span', '', o.libelle))
+    if (o.coche !== undefined) {
+      b.setAttribute('role', 'checkbox')
+      b.setAttribute('aria-checked', String(o.coche))
+      const boite = el('span', 'agent-case')
+      if (o.coche) boite.append(icone('check', 'currentColor', 12))
+      b.append(boite)
+    }
+    if (o.touche === 'right') b.classList.add('suite')
+    // Sans numéros à l'écran, le chiffre ne se tape pas.
+    else if (choix.curseur === undefined) b.append(el('kbd', '', o.touche))
+    b.append(el('span', '', o.libelle))
     b.addEventListener('click', async () => {
       for (const x of c.querySelectorAll('button')) x.disabled = true
       const r = await window.berger.demander<{ erreur?: string }>('berger:agent-choisir', {
@@ -505,12 +563,15 @@ function creer(adresse: string): Vue {
     attentes: attentesDe.get(adresse) ?? [],
     sousAgents: creerSousAgents(racine, adresse, remplir),
     joints: creerJoints(racine, saisie),
+    recherche: creerRecherche(fil, () => donnerClavierAgent(adresse)),
+    rappel: 0,
     commandes: creerCommandes(adresse, saisie),
     jauges: el('div', 'agent-jauges'),
     depart: null,
     bas: true,
     haut: 0,
     derniersSous: '',
+    questionVue: null,
     choix: null
   }
   fil.addEventListener('scroll', () => {
@@ -532,6 +593,23 @@ function creer(adresse: string): Vue {
   saisie.addEventListener('input', () => v.commandes.maj())
   saisie.addEventListener('keydown', (ev) => {
     if (v.commandes.touche(ev)) return
+    if (
+      (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') &&
+      !ev.shiftKey &&
+      !ev.metaKey &&
+      !ev.altKey
+    ) {
+      const messages = [...v.elements.values()].flatMap((e) =>
+        e.type === 'moi' && e.texte ? [e.texte] : []
+      )
+      const r = rappel(messages, v.rappel, saisie.value, ev.key === 'ArrowUp' ? -1 : 1)
+      if (!r) return
+      ev.preventDefault()
+      v.rappel = r.i
+      saisie.value = r.texte
+      v.commandes.fermer()
+      return
+    }
     if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return
     ev.preventDefault()
     void envoyerMessage(v, adresse)
@@ -540,6 +618,7 @@ function creer(adresse: string): Vue {
   lueur.append(el('span'))
   cadre.append(lueur, v.commandes.el, v.joints.trombone, v.commandes.champ, v.arreter, v.envoyer)
   racine.append(
+    v.recherche.el,
     fil,
     v.sousAgents.ecran,
     pied,
@@ -615,6 +694,7 @@ export function oublierVuesAgentSauf(adresses: Set<string>): void {
     if (v.bas) defilements.delete(adresse)
     else defilements.set(adresse, v.haut)
     v.depart?.arreter()
+    v.recherche.fermer()
     v.sousAgents.arreter()
     clearInterval(v.boucle)
     v.el.remove()
@@ -630,4 +710,10 @@ export function donnerClavierAgent(adresse: string): void {
   // le clavier, pour qu'il ne reste pas dans un autre terminal.
   v.saisie.focus()
   if (document.activeElement !== v.saisie) v.el.focus()
+}
+
+// ⌘F dans la vue : chercher dans la conversation affichée.
+export function chercherAgent(adresse: string): void {
+  const v = vues.get(adresse)
+  if (v && !v.depart && !v.el.classList.contains('en-sous-agent')) v.recherche.ouvrir()
 }

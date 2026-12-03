@@ -11,6 +11,7 @@ export type Element =
       nom: string
       resume: string
       detail: string
+      fichier: string | null // à ouvrir dans l'éditeur
       diff: { avant: string; apres: string } | null
       resultat: string | null
       erreur: boolean
@@ -148,6 +149,7 @@ export function lireEntrees(
             type: 'outil',
             nom,
             resume: resumeOutil(entree),
+            fichier: /^\//.test(chaine(entree['file_path'])) ? chaine(entree['file_path']) : null,
             detail: couper(
               chaine(entree['command']) || (diff ? '' : JSON.stringify(entree, null, 2))
             ),
@@ -162,11 +164,18 @@ export function lireEntrees(
   return [...changes.values()]
 }
 
-export type Choix = { texte: string; options: { touche: string; libelle: string }[] }
+// `cases` : plusieurs réponses, cochées une à une. `curseur` : des options sans
+// numéros, et celle où il est.
+export type Choix = {
+  texte: string
+  options: { touche: string; libelle: string; coche?: boolean }[]
+  cases?: true
+  curseur?: number
+}
 
 // Le choix affiché dans le terminal (autorisation, question) : le dernier
-// groupe d'options numérotées de 1 à n dont l'une porte le curseur. Null quand
-// on ne le reconnaît pas, ou qu'il en faut cocher plusieurs : le terminal sert.
+// groupe d'options numérotées de 1 à n dont l'une porte le curseur, sinon la
+// liste sans numéros du bas. Null quand on ne le reconnaît pas.
 export function lireChoix(ecran: string): Choix | null {
   const lignes = ecran.split('\n').map((l) => l.replace(/[│┃]/g, ' ').trimEnd())
   const option = /^\s*(❯)?\s*(\d)\.\s+(.+)$/
@@ -195,7 +204,9 @@ export function lireChoix(ecran: string): Choix | null {
     if (m[1]) courant.curseur = true
     if (courant.curseur && courant.options.length > 1) t = courant
   }
-  if (!t || t.options.some((o) => /^(\[[ x✓✔]?\]|[☐☑☒])/i.test(o.libelle))) return null
+  if (!t) return lireListe(lignes)
+  const CASE = /^\[([ x✓✔]?)\]\s*/i
+  const cases = t.options.some((o) => CASE.test(o.libelle))
   let haut = t.debut
   while (haut > 0 && t.debut - haut < 40 && !/[─━]{10,}/.test(lignes[haut - 1])) haut--
   const texte = lignes
@@ -204,8 +215,48 @@ export function lireChoix(ecran: string): Choix | null {
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .replace(/^\n+|\s+$/g, '')
-  return { texte, options: t.options }
+  if (!cases) return { texte, options: t.options }
+  // Les réponses libres passent par le terminal.
+  const options = t.options.flatMap(({ touche, libelle }) => {
+    const m = CASE.exec(libelle)
+    if (!m || /^type something/i.test(libelle.slice(m[0].length))) return []
+    return [{ touche, libelle: libelle.slice(m[0].length), coche: m[1].trim() !== '' }]
+  })
+  return options.length ? { texte, options, cases: true } : null
 }
+
+// Une liste sans numéros (confiance d'un dossier) : des lignes qui se suivent,
+// au même retrait, dont une porte le curseur, et « Enter to confirm » dessous.
+function lireListe(lignes: string[]): Choix | null {
+  // Le bas passe à la ligne dans un panneau étroit.
+  const pied = lignes.findLastIndex((l) => /^\s*Enter to confirm/.test(l))
+  if (pied < 0 || lignes.slice(pied + 1).filter((l) => l.trim()).length > 1) return null
+  const marque = lignes.slice(0, pied).findLastIndex((l) => /^\s*❯ \S/.test(l))
+  if (marque < 0) return null
+  const retrait = lignes[marque].indexOf('❯') + 2
+  const option = (l: string): boolean => new RegExp(`^[ ]{${retrait}}\\S`).test(l.replace('❯', ' '))
+  let haut = marque
+  while (haut > 0 && option(lignes[haut - 1])) haut--
+  let bas = marque
+  while (bas + 1 < pied && option(lignes[bas + 1])) bas++
+  if (bas - haut < 1 || bas - haut > 6) return null
+  let debut = haut
+  while (debut > 0 && haut - debut < 40 && !/[─━]{10,}/.test(lignes[debut - 1])) debut--
+  return {
+    texte: lignes
+      .slice(debut, haut)
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .replace(/^\n+|\s+$/g, ''),
+    options: lignes
+      .slice(haut, bas + 1)
+      .map((l, i) => ({ touche: String(i + 1), libelle: l.slice(retrait).trim() })),
+    curseur: marque - haut
+  }
+}
+
+export const sansCurseur = (c: Choix | null): Choix | null =>
+  c && c.curseur !== undefined ? { ...c, curseur: 0 } : c
 
 export const memeChoix = (a: Choix | null, b: Choix | null): boolean =>
   JSON.stringify(a) === JSON.stringify(b)

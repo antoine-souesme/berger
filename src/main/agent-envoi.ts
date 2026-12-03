@@ -1,6 +1,6 @@
 // Ce que la vue agent écrit dans un terminal : jamais à l'aveugle.
 import { lancementEnCours, shellLibre } from '../shared/comptes'
-import { lireChoix, memeChoix, type Choix } from '../shared/conversation'
+import { lireChoix, memeChoix, sansCurseur, type Choix } from '../shared/conversation'
 
 export type Requete = <T>(methode: string, params: object) => Promise<T>
 export type Session = { dossier: string; id: string }
@@ -51,17 +51,19 @@ async function ecrire(
 }
 
 // L'état de Claude Code dans ce terminal ; échoue s'il n'y tourne plus.
-async function etatDeClaude(
+export async function etatDeClaude(
   requete: Requete,
   sessionDe: SessionDe,
   adresse: string
 ): Promise<string> {
   const t = await requete<{
-    foreground?: { pid: number } | null
+    foreground?: { pid: number; argv?: string[] } | null
     status?: { state?: string } | null
   }>('terminal.get', { terminal: adresse })
   const etat = t.status?.state
-  if (!t.foreground || !etat || !(await sessionDe(t.foreground.pid)))
+  // La confiance du dossier est demandée avant que la session n'existe.
+  const demarre = etat === 'blocked' && t.foreground?.argv?.[0]?.split('/').pop() === 'claude'
+  if (!t.foreground || !etat || (!demarre && !(await sessionDe(t.foreground.pid))))
     throw new Error('Claude Code ne tourne plus dans ce terminal.')
   return etat
 }
@@ -110,7 +112,7 @@ export async function repondreChoix(
   touche: string,
   ouvrir: OuvrirEnvoi
 ): Promise<void> {
-  const verifier = async (): Promise<void> => {
+  const lire = async (): Promise<Choix> => {
     // Claude a pu se fermer en laissant l'ancien choix à l'écran.
     if ((await etatDeClaude(requete, sessionDe, adresse)) !== 'blocked')
       throw new Error('Ce choix a changé : vérifie-le.')
@@ -120,10 +122,34 @@ export async function repondreChoix(
       lines: 0
     })
     const actuel = lireChoix(text)
-    if (!actuel || !memeChoix(actuel, choix)) throw new Error('Ce choix a changé : vérifie-le.')
-    if (!actuel.options.some((o) => o.touche === touche)) throw new Error('Choix inconnu.')
+    if (!actuel || !memeChoix(sansCurseur(actuel), sansCurseur(choix)))
+      throw new Error('Ce choix a changé : vérifie-le.')
+    return actuel
   }
-  await verifier()
+  const actuel = await lire()
+  const i = actuel.options.findIndex((o) => o.touche === touche)
+  // Des cases : « → » passe à la suite.
+  if (i < 0 && !(actuel.cases && touche === 'right')) throw new Error('Choix inconnu.')
+  const verifier = lire
+  if (actuel.curseur !== undefined) {
+    // Sans numéros : le curseur va sur l'option, puis Entrée une fois qu'il y est.
+    // Une flèche peut se perdre quand l'écran vient de s'afficher : on relit, puis on reprend.
+    for (let essai = 0, ici = actuel.curseur; ici !== i; essai++) {
+      if (essai >= 3) throw new Error('Ce choix n’a pas répondu : fais-le dans le terminal.')
+      await ecrire(ouvrir, verifier, 'terminal.keys', {
+        terminal: adresse,
+        keys: Array<string>(Math.abs(i - ici)).fill(i > ici ? 'down' : 'up')
+      })
+      for (const fin = Date.now() + 1000; Date.now() < fin;) {
+        ici = (await lire()).curseur ?? -1
+        if (ici === i) break
+        await new Promise((ok) => setTimeout(ok, 100))
+      }
+      if (ici < 0) throw new Error('Ce choix a changé : vérifie-le.')
+    }
+    await ecrire(ouvrir, verifier, 'terminal.keys', { terminal: adresse, keys: ['enter'] })
+    return
+  }
   await ecrire(ouvrir, verifier, 'terminal.keys', { terminal: adresse, keys: [touche] })
 }
 

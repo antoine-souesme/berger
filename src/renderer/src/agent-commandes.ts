@@ -1,5 +1,8 @@
-// Le menu des commandes de la vue agent : il s'ouvre quand le message commence
-// par « / » (↑ ↓ pour choisir, ⇥ ou ↵ pour compléter, échap pour fermer).
+// Le menu de la vue agent : les commandes quand le message commence par « / »,
+// les fichiers du dossier après « @ » (↑ ↓ pour choisir, ⇥ ou ↵ pour compléter, échap pour fermer).
+import { mentionAvant, texteMention } from '../../shared/mentions'
+import { chercher as chercherFichiers, type FichierRacine } from '../../shared/recherche'
+import { etat } from './etat'
 import { chercher, commandeEnTete, debutDeCommande, type Commande } from '../../shared/commandes'
 
 export type MenuCommandes = {
@@ -7,6 +10,7 @@ export type MenuCommandes = {
   champ: HTMLElement // la saisie, et son calque coloré
   noms: () => ReadonlySet<string>
   maj: () => void
+  fermer: () => void // jusqu'à la prochaine frappe
   // Vrai si la touche était pour le menu.
   touche: (ev: KeyboardEvent) => boolean
 }
@@ -18,7 +22,11 @@ export function creerCommandes(adresse: string, saisie: HTMLTextAreaElement): Me
   el.hidden = true
   let liste: Commande[] = []
   let noms: ReadonlySet<string> = new Set()
-  let trouvees: Commande[] = []
+  // Une ligne du menu : ce qu'on lit, et le texte une fois choisie.
+  type Ligne = { nom: string; description: string; prendre: () => void }
+  let trouvees: Ligne[] = []
+  let fichiers: FichierRacine[] = []
+  let mentionEnCours = false
   let choisie = 0
   // Un champ ne colore pas une partie de son texte : quand une commande connue
   // l'ouvre, un calque le redessine par-dessus, aux mêmes mesures.
@@ -53,14 +61,38 @@ export function creerCommandes(adresse: string, saisie: HTMLTextAreaElement): Me
     })
     el.children[choisie]?.scrollIntoView({ block: 'nearest' })
   }
-  const prendre = (c: Commande): void => {
-    saisie.value = `/${c.nom} `
+  const poser = (texte: string, place: number): void => {
+    saisie.value = texte
     saisie.focus()
+    saisie.setSelectionRange(place, place)
     maj()
+  }
+  const commandes = (debut: string): Ligne[] =>
+    chercher(liste, debut).map((c) => ({
+      nom: `/${c.nom}`,
+      description: c.description,
+      prendre: () => poser(`/${c.nom} `, c.nom.length + 2)
+    }))
+  const mention = (): ReturnType<typeof mentionAvant> =>
+    mentionAvant(saisie.value.slice(0, saisie.selectionStart))
+  const mentions = (m: NonNullable<ReturnType<typeof mentionAvant>>): Ligne[] => {
+    const l = m.cherche
+      ? chercherFichiers(m.cherche, fichiers, [], 40).map((t) => t.fichier)
+      : fichiers.slice(0, 40)
+    return l.map((f) => ({
+      nom: f.relatif.slice(f.relatif.lastIndexOf('/') + 1),
+      description: f.relatif,
+      prendre: () => {
+        const texte = `${texteMention(f.relatif)} `
+        const fin = saisie.value.slice(saisie.selectionStart)
+        poser(saisie.value.slice(0, m.place) + texte + fin, m.place + texte.length)
+      }
+    }))
   }
   const dessiner = (): void => {
     const debut = debutDeCommande(saisie.value)
-    trouvees = debut === null || fermee ? [] : chercher(liste, debut)
+    const m = debut === null ? mention() : null
+    trouvees = fermee ? [] : debut !== null ? commandes(debut) : m ? mentions(m) : []
     choisie = 0
     el.hidden = !trouvees.length
     el.replaceChildren(
@@ -71,14 +103,14 @@ export function creerCommandes(adresse: string, saisie: HTMLTextAreaElement): Me
         b.title = c.description
         const nom = document.createElement('span')
         nom.className = 'agent-commande'
-        nom.textContent = `/${c.nom}`
+        nom.textContent = c.nom
         const d = document.createElement('span')
         d.className = 'description'
         d.textContent = c.description
         b.append(nom, d)
         // Le clavier reste au champ.
         b.addEventListener('mousedown', (ev) => ev.preventDefault())
-        b.addEventListener('click', () => prendre(c))
+        b.addEventListener('click', c.prendre)
         return b
       })
     )
@@ -91,12 +123,29 @@ export function creerCommandes(adresse: string, saisie: HTMLTextAreaElement): Me
     colorer()
     dessiner()
   }
+  const relireFichiers = async (): Promise<void> => {
+    const dossier = etat().vue.terminaux[adresse]?.cwd
+    if (!dossier) return
+    const [l] = await window.berger.demander<FichierRacine[][]>('berger:tous-fichiers', {
+      racines: [dossier]
+    })
+    fichiers = l ?? []
+    dessiner()
+  }
   const maj = (): void => {
     const commence = saisie.value.startsWith('/')
     if (commence && !enCours) void relire()
     enCours = commence
+    const m = mention() !== null
+    if (m && !mentionEnCours) void relireFichiers()
+    mentionEnCours = m
     fermee = document.activeElement !== saisie
     colorer()
+    dessiner()
+  }
+  const fermer = (): void => {
+    maj()
+    fermee = true
     dessiner()
   }
   saisie.addEventListener('blur', () => {
@@ -117,12 +166,12 @@ export function creerCommandes(adresse: string, saisie: HTMLTextAreaElement): Me
       dessiner()
     } else if ((ev.key === 'Tab' || ev.key === 'Enter') && !ev.shiftKey) {
       // Déjà écrite en entier : ↵ l'envoie.
-      if (ev.key === 'Enter' && saisie.value === `/${c.nom}`) return false
-      prendre(c)
+      if (ev.key === 'Enter' && saisie.value === c.nom) return false
+      c.prendre()
     } else return false
     ev.preventDefault()
     ev.stopPropagation()
     return true
   }
-  return { el, champ, noms: () => noms, maj, touche }
+  return { el, champ, noms: () => noms, maj, fermer, touche }
 }

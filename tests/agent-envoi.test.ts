@@ -152,3 +152,31 @@ test('repondreChoix : Claude fermé ou plus bloqué, l’ancien écran ne suffit
   ).rejects.toThrow('Ce choix a changé')
   expect([...ferme.noms(), ...libre.noms()]).not.toContain('terminal.keys')
 })
+
+test('repondreChoix : sans numéros, Entrée seulement une fois le curseur arrivé', async () => {
+  const ecran = (i: number): string =>
+    ` Confiance ?\n\n ${i ? ' ' : '❯'} Non\n ${i ? '❯' : ' '} Oui\n\n Enter to confirm`
+  let ici = 0
+  const recues: string[] = []
+  const requete = (async (m: string, p: { keys: string[] }) => {
+    if (m === 'terminal.get')
+      return { foreground: { pid: 7, argv: ['claude'] }, status: { state: 'blocked' } }
+    if (m === 'terminal.read') return { text: ecran(ici) }
+    recues.push(...p.keys)
+    if (p.keys[0] === 'down') ici = 1
+    return {}
+  }) as unknown as <T>(m: string, p: object) => Promise<T>
+  const ouvrir = async () => ({ requete, fermer: () => {} })
+  await repondreChoix(requete, async () => null, 't1', lireChoix(ecran(0))!, '2', ouvrir)
+  expect(recues).toEqual(['down', 'enter'])
+})
+
+test('repondreChoix : des cases, « → » passe à la suite', async () => {
+  const text = '❯ 1. [ ] a\n  2. [ ] b'
+  const c = core({ 'terminal.read': { text }, 'terminal.get': BLOQUE, 'terminal.keys': {} })
+  await repondreChoix(c.requete, SESSION, 't1', lireChoix(text)!, 'right', c.ouvrir)
+  expect(c.appels.at(-1)).toEqual(['terminal.keys', { terminal: 't1', keys: ['right'] }])
+  await expect(
+    repondreChoix(c.requete, SESSION, 't1', lireChoix(text)!, '9', c.ouvrir)
+  ).rejects.toThrow('Choix inconnu')
+})

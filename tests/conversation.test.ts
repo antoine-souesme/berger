@@ -97,9 +97,42 @@ test('lireChoix : le texte et les options, sans le reste de l’écran', () => {
   })
 })
 
-test('lireChoix : rien sans curseur, ni pour des cases à cocher', () => {
+test('lireChoix : rien sans curseur ; des cases à cocher', () => {
   expect(lireChoix('1. a\n2. b')).toBeNull()
-  expect(lireChoix('❯ 1. [ ] a\n  2. [ ] b')).toBeNull()
+  expect(
+    lireChoix(
+      '❯ 1. [✔] Pomme\n  2. [ ] Poire\n  3. [ ] Type something\n     Submit\n────────────\n  4. Chat about this'
+    )
+  ).toMatchObject({
+    cases: true,
+    options: [
+      { touche: '1', libelle: 'Pomme', coche: true },
+      { touche: '2', libelle: 'Poire', coche: false }
+    ]
+  })
+})
+
+test('lireChoix : confiance d’un dossier, sans numéros', () => {
+  const ecran = [
+    '─'.repeat(40),
+    ' Accessing workspace:',
+    '',
+    ' Security guide',
+    '',
+    ' ❯ No, exit',
+    '   Yes, I trust this folder',
+    '',
+    ' Enter to confirm · Esc to cancel'
+  ].join('\n')
+  expect(lireChoix(ecran)).toEqual({
+    texte: ' Accessing workspace:\n\n Security guide',
+    options: [
+      { touche: '1', libelle: 'No, exit' },
+      { touche: '2', libelle: 'Yes, I trust this folder' }
+    ],
+    curseur: 0
+  })
+  expect(lireChoix(ecran.replace('Enter to confirm', 'Autre'))).toBeNull()
 })
 
 // Écran réel de Claude Code 2.1.335 (autorisation de Bash).

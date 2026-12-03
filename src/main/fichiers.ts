@@ -75,7 +75,8 @@ function brancherDisque(fenetre: () => BrowserWindow | null): void {
         let liste = cache.get(racine)
         if (!liste) {
           liste = tousLesFichiers(racine)
-          cache.set(racine, liste)
+          // Non surveillée, la liste vieillirait.
+          if (surveillees.has(racine)) cache.set(racine, liste)
         }
         return (await liste).map((relatif) => ({ racine, relatif }))
       })

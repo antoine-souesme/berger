@@ -1,5 +1,7 @@
 // Sous le champ de message : le modèle et son effort, puis les jauges contexte, 5 h, semaine. Sans
 // valeur, la jauge est absente ; une vieille valeur est grisée avec son âge.
+import { EFFORTS, MODELES, MODES, MODES_PROPOSES, type Mode } from '../../shared/ecran-agent'
+import { ouvrirMenu } from './menus'
 import { AGE_MAX, texteAge, type Jauge, type Jauges } from '../../shared/jauges'
 
 const ROUGE = 50
@@ -30,25 +32,86 @@ function jauge(nom: string, j: Jauge | null, rougeAuDela: number | null): HTMLEl
   return [g]
 }
 
-function reglage(nom: string, valeur: string | null): HTMLElement[] {
-  if (!valeur) return []
-  const s = document.createElement('span')
-  s.className = 'agent-modele'
-  s.title = `${nom} : ${valeur}`
-  s.textContent = valeur
-  return [s]
-}
+export type Regler = (quoi: 'modele' | 'effort' | 'mode', valeur: string) => void
+type Proposee = { valeur: string; libelle: string }
 
-export function remplirJauges(el: HTMLElement, j: Jauges | null): void {
-  const contenu = j
-    ? [
-        ...reglage('Modèle', j.modele),
-        ...reglage('Effort', j.effort),
-        ...jauge('Contexte', j.contexte, ROUGE),
-        ...jauge('5 h', j.cinqHeures, null),
-        ...jauge('Semaine', j.semaine, null)
-      ]
-    : []
+// Un réglage de la session : un clic ouvre ses choix, au-dessus.
+function reglage(
+  nom: string,
+  quoi: Parameters<Regler>[0],
+  valeur: string | null,
+  proposees: Proposee[],
+  estIci: (p: Proposee) => boolean,
+  regler: Regler
+): HTMLElement[] {
+  if (!valeur) return []
+  const b = document.createElement('button')
+  b.type = 'button'
+  b.className = 'agent-modele'
+  b.dataset['quoi'] = quoi
+  b.title = `${nom} : ${valeur}`
+  b.textContent = valeur
+  b.addEventListener('click', () => {
+    const r = b.getBoundingClientRect()
+    ouvrirMenu(
+      r.left,
+      // Au-dessus du bouton : une ligne de menu fait moins de 32 px.
+      r.top - proposees.length * 32 - 14,
+      proposees.map((p) => ({
+        libelle: p.libelle,
+        icone: ICONES[quoi],
+        coche: estIci(p),
+        faire: () => {
+          if (!estIci(p)) regler(quoi, p.valeur)
+        }
+      })),
+      nom
+    )
+  })
+  return [b]
+}
+const ICONES = { modele: 'bot', effort: 'monitor', mode: 'pencil' }
+const simple = (v: string): Proposee => ({ valeur: v, libelle: v })
+
+export function remplirJauges(
+  el: HTMLElement,
+  j: Jauges | null,
+  mode: Mode | null,
+  regler: Regler
+): void {
+  const contenu = [
+    ...reglage(
+      'Modèle',
+      'modele',
+      j?.modele ?? null,
+      MODELES.map(simple),
+      (p) => !!j?.modele?.startsWith(p.valeur),
+      regler
+    ),
+    ...reglage(
+      'Effort',
+      'effort',
+      j?.effort ?? null,
+      EFFORTS.map(simple),
+      (p) => p.valeur === j?.effort,
+      regler
+    ),
+    ...reglage(
+      'Mode',
+      'mode',
+      MODES.find((m) => m.id === mode)?.libelle ?? null,
+      MODES_PROPOSES.map((m) => ({ valeur: m.id, libelle: m.libelle })),
+      (p) => p.valeur === mode,
+      regler
+    ),
+    ...(j
+      ? [
+          ...jauge('Contexte', j.contexte, ROUGE),
+          ...jauge('5 h', j.cinqHeures, null),
+          ...jauge('Semaine', j.semaine, null)
+        ]
+      : [])
+  ]
   el.hidden = !contenu.length
   el.replaceChildren(...contenu)
 }

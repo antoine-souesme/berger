@@ -15,6 +15,8 @@ import {
   type OuvrirEnvoi,
   type Session
 } from './agent-envoi'
+import { reglerAgent } from './agent-reglage'
+import { lireMode, type Mode } from '../shared/ecran-agent'
 import { listerCommandes } from './commandes'
 import { INTEGREES } from '../shared/commandes'
 import { commandeLancement, comptesDe, type Compte } from '../shared/comptes'
@@ -32,11 +34,13 @@ type Suivi = {
   elements: Map<string, Element>
   choix: Choix | null
   bloque: boolean
+  mode: Mode | null
   premier: boolean
 }
 type Envoi = {
   sousAgents: SousAgent[]
   jauges: Jauges | null
+  mode: Mode | null
   adresse: string
   session: boolean
   remise?: boolean
@@ -175,10 +179,8 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
     return coeur.requetes.requete<T>(methode, params)
   }
   // L'écran seul : lire l'historique ferait défiler le programme.
-  const lireEcran = async (adresse: string): Promise<Choix | null> =>
-    lireChoix(
-      (await requete<{ text: string }>('terminal.read', { terminal: adresse, lines: 0 })).text
-    )
+  const lireEcran = async (adresse: string): Promise<string> =>
+    (await requete<{ text: string }>('terminal.read', { terminal: adresse, lines: 0 })).text
 
   const relever = async (adresse: string, s: Suivi): Promise<void> => {
     const t = await requete<{
@@ -198,7 +200,10 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
     let elements = s.fichier ? lireEntrees(s.elements, await nouvellesLignes(s)) : []
     if (remise) elements = [...s.elements.values()].slice(-ELEMENTS_MAX)
     const bloque = t.status?.state === 'blocked'
-    const choix = bloque ? await lireEcran(adresse) : null
+    const ecran = session || bloque ? await lireEcran(adresse) : ''
+    const choix = bloque ? lireChoix(ecran) : null
+    // Caché par une question ou une liste : le dernier vu reste.
+    const mode = session ? (lireMode(ecran) ?? (remise ? null : s.mode)) : null
     const { cle: etat, jauges } = session ? await etatDe(session.id) : { cle: '', jauges: null }
     const sousAgents = s.fichier ? await sousAgentsDe(s.fichier) : []
     const cleSous = JSON.stringify(sousAgents)
@@ -209,13 +214,15 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       etat === s.etat &&
       !elements.length &&
       bloque === s.bloque &&
+      mode === s.mode &&
       memeChoix(choix, s.choix)
     )
       return
-    Object.assign(s, { choix, bloque, etat, sousAgents: cleSous, premier: false })
+    Object.assign(s, { choix, bloque, mode, etat, sousAgents: cleSous, premier: false })
     envoyer({
       adresse,
       jauges,
+      mode,
       sousAgents,
       session: !!session,
       remise,
@@ -250,6 +257,7 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       elements: new Map(),
       choix: null,
       bloque: false,
+      mode: null,
       etat: '',
       sousAgents: '[]',
       premier: true
@@ -268,6 +276,7 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       await f()
       return { ok: true }
     } catch (e) {
+      if (process.env['BERGER_TRACE']) console.error('[berger] agent view:', (e as Error).message)
       return { erreur: (e as Error).message }
     }
   }
@@ -321,6 +330,9 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       if (!c) throw new Error('Compte inconnu.')
       await lancerClaude(requete, adresse, commandeLancement(c, homedir()), ouvrirEnvoi)
     })
+  )
+  ipcMain.handle('berger:agent-regler', (_e, { adresse, quoi, valeur }) =>
+    repondre(() => reglerAgent(requete, sessionDe, adresse, { quoi, valeur }, ouvrirEnvoi))
   )
   ipcMain.handle('berger:agent-arreter', (_e, { adresse }) =>
     repondre(() => arreterTour(requete, sessionDe, adresse))

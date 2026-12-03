@@ -122,6 +122,23 @@ ci-dessous est proposé (choix).
 - Coupées si macOS demande de réduire les animations, ou par un réglage
   « Animations » de la rubrique « Vue agent » (allumé au départ).
 
+### 9. Ajouts du 3 décembre (demandés : « ok fait tout »)
+
+- Commandes : « / » ouvre la liste (`/clear`, skills, plugins) ; la commande est
+  colorée dans le champ et dans la conversation.
+- Sous le champ, le modèle, l'effort et le mode se changent d'un clic. Modèle et
+  effort valent pour la session seulement : jamais le choix par défaut d'Antoine
+  (touche « s » de Claude Code). Claude doit être au repos ; le mode, lui, se
+  change aussi pendant qu'il travaille. Chaque touche n'est envoyée qu'après
+  lecture de l'écran ; si l'écran n'est pas reconnu, Échap et un message.
+- Questions à cases à cocher et confiance d'un dossier : on y répond dans la carte.
+- Le nom d'un fichier lu ou modifié l'ouvre dans l'éditeur.
+- Chaque bloc de code a un bouton pour le copier.
+- « @ » propose les fichiers du dossier du terminal.
+- ↑ dans un champ vide rappelle les messages précédents de la conversation.
+- ⌘F cherche dans la conversation (du plus récent vers le haut : ↵ plus haut, ⇧↵ plus bas, Échap ferme).
+- Pas de liste de tâches : les sessions d'Antoine n'ont pas cet outil (vérifié).
+
 ## Approches
 
 **Le terminal reste la seule session (proposée).** Berger lit le journal que

@@ -199,6 +199,7 @@ export async function jouerAgent(o: {
       if (etapes.includes('jauges')) await jauges(outils)
       if (etapes.includes('commandes')) await commandes(outils)
       if (etapes.includes('sous-agents')) await sousAgents(outils)
+      if (etapes.includes('ajouts')) await ajouts(outils)
       if (etapes.includes('depots')) await depots(outils)
       if (etapes.includes('fichiers')) await fichiers(outils)
       // En dernier : Claude s'y ferme.
@@ -355,11 +356,11 @@ async function ouvrir(x: Outils): Promise<void> {
   await x.attendre('Claude Code', `P.querySelector('.programme')?.textContent === 'Claude Code'`)
   await x.bascule(1)
   await x.attendre('vue agent', `P.querySelector('.vue-agent')`)
-  // Dossier neuf : la question de confiance n'est pas numérotée, la carte renvoie au terminal.
-  await x.attendre('carte de confiance', `P.querySelector('.agent-choix')`, 20_000)
+  // Dossier neuf : la confiance est donnée dans la carte.
+  await x.attendre('carte de confiance', `P.querySelector('.agent-option')`, 20_000)
   x.note(`carte : ${JSON.stringify(await x.textes('.agent-choix'))}`)
   await x.capture('01-confiance')
-  x.touches('down', 'enter')
+  await x.cliquer('.agent-option', 1)
   await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 15_000)
   await x.pause(3000)
 }
@@ -397,6 +398,122 @@ async function base(x: Outils): Promise<void> {
   const ecran = x.ecran()
   x.note(`fin de l'écran : ${JSON.stringify(ecran.trim().split('\n').slice(-3))}`)
   await x.capture('07-claude-ferme')
+}
+
+// Mode, effort et modèle d'un clic, cases à cocher, « @ », ↑, ⌘F, copie d'un
+// bloc (faux presse-papiers), fichier ouvert dans l'éditeur.
+async function ajouts(x: Outils): Promise<void> {
+  const regler = async (quoi: string, libelle: string): Promise<void> => {
+    await x.cliquer(`.agent-modele[data-quoi=${quoi}]`)
+    await x.pause(200)
+    if (quoi === 'modele') await x.capture('60-menu')
+    const ok = await x.panneau<boolean>(`(() => {
+      const e = [...document.querySelectorAll('.menu .entree')].find((e) => e.querySelector('.libelle').textContent === ${JSON.stringify(libelle)})
+      e?.click()
+      return !!e })()`)
+    if (!ok) throw new Error(`menu : ${libelle} absent`)
+    await x
+      .attendre(
+        `${quoi} ${libelle}`,
+        `P.querySelector('.agent-modele[data-quoi=${quoi}]')?.textContent.startsWith(${JSON.stringify(libelle)})`,
+        20_000
+      )
+      .catch(async (e) => {
+        x.note(
+          `notes : ${JSON.stringify(await x.textes('.agent-note'))} écran : ${x.ecran().trimEnd().slice(-2500)}`
+        )
+        throw e
+      })
+  }
+  await x.attendre('modèle', `P.querySelector('.agent-modele[data-quoi=modele]')`, 15_000)
+  await regler('mode', 'Plan')
+  await regler('mode', 'Manuel')
+  await regler('effort', 'high')
+  await regler('modele', 'Sonnet')
+  await regler('modele', 'Haiku')
+  const touche = (key: string): Promise<void> =>
+    x.panneau(
+      `P.querySelector('.vue-agent textarea').dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true, cancelable: true }))`
+    )
+  const champ = (t: string): Promise<void> =>
+    x.panneau(`(() => {
+      const c = P.querySelector('.vue-agent textarea')
+      c.focus()
+      c.value = ${JSON.stringify(t)}
+      c.setSelectionRange(c.value.length, c.value.length)
+      c.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+  writeFileSync(join(x.dossier, 'notes du jour.txt'), 'bonjour')
+  await x.pause(1500)
+  await champ('Lis @not')
+  await x.attendre('menu @', `P.querySelector('.agent-commandes button')`, 10_000)
+  x.note(`@ : ${JSON.stringify(await x.textes('.agent-commandes button'))}`)
+  await x.capture('61-mention')
+  await touche('Tab')
+  const valeur = await x.panneau<string>(`P.querySelector('.vue-agent textarea').value`)
+  x.note(`mention : ${valeur}`)
+  await x.ecrire(
+    `${valeur}avec l'outil Read, puis montre un bloc de code js avec const a = 1 (rien d'autre).`
+  )
+  await x.attendre('bloc de code', `P.querySelector('.agent-code pre')`, 60_000)
+  await x.repos()
+  await x.panneau(`(() => {
+    window.copiesEssai = []
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true, value: { writeText: async (t) => { window.copiesEssai.push(t) } } }) })()`)
+  await x.cliquer('.agent-code button')
+  x.note(`copie : ${await x.panneau(`JSON.stringify(window.copiesEssai)`)}`)
+  await touche('ArrowUp')
+  x.note(`↑ : ${await x.panneau(`P.querySelector('.vue-agent textarea').value`)}`)
+  await touche('ArrowDown')
+  x.note(`↓ : « ${await x.panneau(`P.querySelector('.vue-agent textarea').value`)} »`)
+  await x.panneau(
+    `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', metaKey: true, bubbles: true, cancelable: true }))`
+  )
+  await x.panneau(`(() => {
+    const c = P.querySelector('.agent-recherche input')
+    c.value = 'const'
+    c.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+  x.note(
+    `⌘F : visible ${await x.panneau(`!P.querySelector('.agent-recherche').hidden`)} ${JSON.stringify(await x.textes('.agent-recherche span'))}`
+  )
+  await x.pause(300)
+  await x.capture('62-recherche')
+  await x.panneau(
+    `P.querySelector('.agent-recherche input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`
+  )
+  await x.ecrire(
+    "Utilise l'outil AskUserQuestion avec une seule question à choix multiple (multiSelect true) « Quels fruits ? », options Pomme, Poire, Kiwi. Puis répète seulement mes choix."
+  )
+  await x.attendre('cases', `P.querySelectorAll('.agent-case').length === 3`, 60_000)
+  await x.pause(600)
+  await x.cliquer('.agent-option', 0)
+  await x.attendre('Pomme', `P.querySelector('.agent-option[aria-checked=true]')`, 8000)
+  await x.pause(600)
+  await x.cliquer('.agent-option', 2)
+  await x.attendre(
+    'Kiwi',
+    `P.querySelectorAll('.agent-option[aria-checked=true]').length === 2`,
+    8000
+  )
+  await x.capture('63-cases')
+  await x.pause(600)
+  await x.cliquer('.agent-option.suite')
+  await x.attendre(
+    'relecture',
+    `!P.querySelector('.agent-case') && P.querySelector('.agent-option')`,
+    10_000
+  )
+  x.note(`relecture : ${JSON.stringify(await x.textes('.agent-choix'))}`)
+  await x.pause(600)
+  await x.cliquer('.agent-option', 0)
+  await x.attendre('choix rendus', `!P.querySelector('.agent-choix')`, 15_000)
+  await x.pause(1500)
+  await x.repos()
+  x.note(`répétés : ${JSON.stringify((await x.textes('.agent-texte')).slice(-1))}`)
+  // En dernier : l'éditeur prend la place du panneau.
+  await x.cliquer('.agent-fichier')
+  await x.pause(1500)
+  await x.capture('64-fichier')
 }
 
 // Un vrai dépôt de fichiers (comme du Finder) sur la vue : PNG, WebP et texte.

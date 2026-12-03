@@ -1,6 +1,7 @@
 // Les raccourcis de Berger : un écouteur en phase de capture, avant le
 // terminal et l'éditeur. La table et le partage des touches sont dans
 // `src/shared/raccourcis.ts`.
+import { chercherAgent, enVueAgent } from './vue-agent'
 import { agentVoisin } from '../../shared/agents'
 import { ongletN, ongletVoisin, type PlaceAgent } from '../../shared/onglets'
 import { actionDe, type ActionClavier, type Cible } from '../../shared/raccourcis'
@@ -132,6 +133,10 @@ function executer(a: ActionClavier): void {
       return
     case 'fichier.chercher':
       if (fichierAffiche()) chercher()
+      else {
+        const t = terminalActuel()
+        if (t && enVueAgent(t)) chercherAgent(t)
+      }
       return
     case 'explorateur.basculer':
       basculerExplorateur()
