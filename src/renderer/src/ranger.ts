@@ -457,9 +457,9 @@ export function initRanger(): void {
     if (!arbre().contains(ev.relatedTarget as Node)) surligner(null)
   })
   // Dépôt du Finder ailleurs dans la fenêtre : chaque fichier s'ouvre, le dernier est affiché.
-  // L'arbre et les terminaux reçoivent eux-mêmes leurs dépôts.
+  // L'arbre, les terminaux et les vues agent reçoivent eux-mêmes leurs dépôts.
   const gereAilleurs = (ev: DragEvent): boolean =>
-    !!(ev.target as Element | null)?.closest?.('#arbre .ligne-arbre, .xterm-hote')
+    !!(ev.target as Element | null)?.closest?.('#arbre .ligne-arbre, .xterm-hote, .vue-agent')
   window.addEventListener(
     'dragover',
     (ev) => {

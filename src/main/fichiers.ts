@@ -46,6 +46,9 @@ const trace = (texte: string): void => {
 
 // Le disque pour la fenêtre : listes, état git, surveillance, actions de
 // l'explorateur, presse-papiers, Finder, VS Code.
+// Côté des vignettes, en pixels (montrées à 96 px sur un écran double).
+const VIGNETTE = 360
+
 function brancherDisque(fenetre: () => BrowserWindow | null): void {
   // La liste des fichiers de chaque racine pour ⌘P, vidée quand la racine change.
   const cache = new Map<string, Promise<string[]>>()
@@ -139,18 +142,13 @@ function brancherDisque(fenetre: () => BrowserWindow | null): void {
   })
   ipcMain.handle('berger:fichiers-seuls', (_e, { chemins }) => fichiersSeuls(chemins))
   // Une petite image d'un fichier joint à un message (96 px au plus).
-  ipcMain.handle('berger:vignette', (_e, { chemin }: { chemin: string }) => {
+  ipcMain.handle('berger:vignette', async (_e, { chemin }: { chemin: string }) => {
     if (!estImage(chemin)) return null
-    const image = nativeImage.createFromPath(chemin)
-    if (image.isEmpty()) return null
-    const { width, height } = image.getSize()
-    const echelle = Math.min(1, 96 / Math.max(width, height))
-    return image
-      .resize({
-        width: Math.max(1, Math.round(width * echelle)),
-        height: Math.max(1, Math.round(height * echelle))
-      })
-      .toDataURL()
+    // Celle du Finder : elle sait lire HEIC, WebP et TIFF.
+    const image = await nativeImage
+      .createThumbnailFromPath(chemin, { width: VIGNETTE, height: VIGNETTE })
+      .catch(() => null)
+    return image && !image.isEmpty() ? image.toDataURL() : null
   })
   ipcMain.handle('berger:image', (_e, { chemin }) => lireImage(chemin))
 }

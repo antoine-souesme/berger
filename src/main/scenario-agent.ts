@@ -40,6 +40,7 @@ type Outils = {
   note: (t: string) => void
   pause: (ms: number) => Promise<void>
   ouvrirReglages: () => void
+  deposer: (type: string, x: number, y: number, files: string[]) => Promise<unknown>
   souris: (
     type: 'mouseDown' | 'mouseMove' | 'mouseUp',
     x: number,
@@ -171,6 +172,15 @@ export async function jouerAgent(o: {
       panneau,
       souris: (type, x, y, clickCount = 1) =>
         wc.sendInputEvent({ type, x, y, button: 'left', clickCount }),
+      deposer: (type, x, y, files) => {
+        if (!wc.debugger.isAttached()) wc.debugger.attach('1.3')
+        return wc.debugger.sendCommand('Input.dispatchDragEvent', {
+          type,
+          x,
+          y,
+          data: { items: [], files, dragOperationsMask: 1 }
+        })
+      },
       ouvrirReglages: () => wc.send('berger:ouvrir-reglages', { section: 'vue-agent' }),
       note,
       pause
@@ -189,6 +199,7 @@ export async function jouerAgent(o: {
       if (etapes.includes('jauges')) await jauges(outils)
       if (etapes.includes('commandes')) await commandes(outils)
       if (etapes.includes('sous-agents')) await sousAgents(outils)
+      if (etapes.includes('depots')) await depots(outils)
       if (etapes.includes('fichiers')) await fichiers(outils)
       // En dernier : Claude s'y ferme.
       if (etapes.includes('base')) await base(outils)
@@ -386,6 +397,46 @@ async function base(x: Outils): Promise<void> {
   const ecran = x.ecran()
   x.note(`fin de l'écran : ${JSON.stringify(ecran.trim().split('\n').slice(-3))}`)
   await x.capture('07-claude-ferme')
+}
+
+// Un vrai dépôt de fichiers (comme du Finder) sur la vue : PNG, WebP et texte.
+// Rien n'est envoyé.
+async function depots(x: Outils): Promise<void> {
+  const chemins: string[] = []
+  for (const type of ['png', 'webp']) {
+    const octets = await x.panneau<string>(`(() => {
+      const c = document.createElement('canvas')
+      c.width = 320
+      c.height = 200
+      const g = c.getContext('2d')
+      g.fillStyle = '${type === 'png' ? '#d33' : '#37c'}'
+      g.fillRect(0, 0, 320, 200)
+      g.fillStyle = '#fff'
+      g.fillRect(40, 40, 120, 80)
+      return c.toDataURL('image/${type}').split(',')[1]
+    })()`)
+    const chemin = join(x.dossier, `été ${type}.${type}`)
+    writeFileSync(chemin, Buffer.from(octets, 'base64'))
+    chemins.push(chemin)
+  }
+  const texte = join(x.dossier, 'notes.txt')
+  writeFileSync(texte, 'x')
+  chemins.push(texte)
+  const r = await x.panneau<{ x: number; y: number }>(`(() => {
+    const b = P.querySelector('.vue-agent').getBoundingClientRect()
+    return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 3) }
+  })()`)
+  await x.deposer('dragEnter', r.x, r.y, chemins)
+  await x.deposer('dragOver', r.x, r.y, chemins)
+  await x.pause(400)
+  await x.capture('50-survol')
+  await x.deposer('drop', r.x, r.y, chemins)
+  await x.attendre('vignettes', `P.querySelectorAll('.agent-joint img').length === 2`, 10_000)
+  await x.pause(400)
+  x.note(`joints : ${JSON.stringify(await x.textes('.agent-joint'))}`)
+  await x.capture('51-vignettes')
+  await x.cliquer('.agent-joint button')
+  x.note(`un retiré : ${JSON.stringify(await x.textes('.agent-joint'))}`)
 }
 
 // Une image « été b.png » et un fichier déposés sur la vue, un retiré, puis

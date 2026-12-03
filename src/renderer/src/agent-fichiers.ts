@@ -41,6 +41,7 @@ export function creerJoints(vue: HTMLElement, saisie: HTMLTextAreaElement): Join
         const i = document.createElement('img')
         i.src = url
         i.alt = ''
+        p.classList.add('image')
         dessin.replaceWith(i)
       })
     return p

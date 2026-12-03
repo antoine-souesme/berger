@@ -305,11 +305,24 @@
   background: var(--clavier);
   color: var(--fond);
 }
-.vue-agent.depot {
-  box-shadow: inset 0 0 0 2px var(--clavier);
+.vue-agent.depot::after {
+  content: 'Déposer pour joindre au message';
+  position: absolute;
+  inset: 8px;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--clavier);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--panneau) 82%, transparent);
+  color: var(--vif);
+  pointer-events: none;
 }
 .agent-joints {
   display: flex;
+  align-items: flex-end;
+  max-height: 220px;
+  overflow: auto;
   flex-wrap: wrap;
   gap: 6px;
   margin: 0 12px 8px;
@@ -332,11 +345,31 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.agent-joint.image {
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+}
+.agent-joint.image span {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 10px 6px 3px;
+  background: linear-gradient(transparent, color-mix(in srgb, var(--fond) 88%, transparent));
+  font-size: 11px;
+}
+.agent-joint.image button {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  background: color-mix(in srgb, var(--fond) 80%, transparent);
+  color: var(--vif);
+}
 .agent-joint img {
-  width: 28px;
-  height: 28px;
+  display: block;
+  height: 96px;
+  min-width: 96px;
+  max-width: 180px;
   object-fit: cover;
-  border-radius: 4px;
 }
 .agent-joint button {
   display: grid;
