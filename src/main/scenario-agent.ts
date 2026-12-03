@@ -165,6 +165,7 @@ export async function jouerAgent(o: {
       if (etapes.includes('comptes')) await comptes(outils)
       else await ouvrir(outils)
       if (etapes.includes('jauges')) await jauges(outils)
+      if (etapes.includes('sous-agents')) await sousAgents(outils)
       if (etapes.includes('fichiers')) await fichiers(outils)
       // En dernier : Claude s'y ferme.
       if (etapes.includes('base')) await base(outils)
@@ -331,4 +332,42 @@ async function jauges(x: Outils): Promise<void> {
   writeFileSync(fichier, '{"abîmé')
   await x.pause(2500)
   await lire('abîmées')
+}
+
+// Un sous-agent court : sa ligne, sa conversation en lecture seule, le retour.
+async function sousAgents(x: Outils): Promise<void> {
+  await x.ecrire(
+    'Lance un seul sous-agent (outil Agent, type general-purpose) avec la consigne « Réponds seulement OK, sans outil », puis réponds FINI.'
+  )
+  for (let i = 0; i < 2; i++) {
+    await x.attendre(
+      'sous-agent ou autorisation',
+      `P.querySelector('.agent-option') || P.querySelector('.agent-sous-agent')`,
+      90_000
+    )
+    if (!(await x.panneau<boolean>(`!!P.querySelector('.agent-option')`))) break
+    await x.cliquer('.agent-option')
+    await x.pause(5000)
+  }
+  await x.attendre('sous-agent', `P.querySelector('.agent-sous-agent')`)
+  await x.cliquer('.agent-sous-agents summary')
+  await x.pause(500)
+  x.note(`liste : ${JSON.stringify(await x.textes('.agent-sous-agent'))}`)
+  await x.capture('40-liste')
+  await x.attendre(
+    'sous-agent fini',
+    `P.querySelector('.agent-sous-agent')?.title === 'Fini'`,
+    90_000
+  )
+  await x.cliquer('.agent-sous-agent')
+  await x.attendre(
+    'conversation du sous-agent',
+    `P.querySelector('.agent-sous-ecran .agent-texte')`
+  )
+  x.note(`conversation : ${JSON.stringify(await x.textes('.agent-sous-ecran .agent-fil > *'))}`)
+  await x.capture('41-conversation')
+  await x.cliquer('.agent-sous-tete button')
+  await x.attendre('retour', `!P.querySelector('.en-sous-agent')`)
+  await x.repos()
+  await x.capture('42-retour')
 }

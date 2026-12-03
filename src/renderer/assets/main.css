@@ -2393,3 +2393,67 @@ body {
 .agent-jauge.vieille .agent-barre span {
   background: var(--gris);
 }
+.agent-sous-agents {
+  margin: 0 12px 8px;
+  border: 1px solid var(--bord);
+  border-radius: 8px;
+  font-size: 12px;
+}
+.agent-sous-agents[hidden] {
+  display: none;
+}
+.agent-sous-agents summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  color: var(--gris-clair);
+  cursor: pointer;
+  list-style: none;
+}
+.agent-sous-agents > div {
+  max-height: 180px;
+  overflow: auto;
+}
+.agent-sous-agent {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border: 0;
+  border-top: 1px solid var(--bord);
+  background: none;
+  color: var(--texte);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.agent-sous-agent:hover,
+.agent-sous-agents summary:hover {
+  background: var(--survol);
+}
+.agent-sous-agent .type,
+.agent-sous-agent .duree {
+  color: var(--gris);
+  flex-shrink: 0;
+}
+.agent-sous-ecran {
+  display: none;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+.en-sous-agent > .agent-sous-ecran {
+  display: flex;
+}
+.en-sous-agent > :is(.agent-fil, .agent-saisie, .agent-joints, .agent-jauges, .agent-sous-agents) {
+  display: none;
+}
+.agent-sous-tete {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--bord);
+}

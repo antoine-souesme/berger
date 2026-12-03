@@ -16,10 +16,12 @@ import {
   type Session
 } from './agent-envoi'
 import { commandeLancement, comptesDe, type Compte } from '../shared/comptes'
+import { lireSousAgent, type SousAgent } from '../shared/sous-agents'
 import { lireJauges, type Jauges } from '../shared/jauges'
 import { lireChoix, lireEntrees, memeChoix, type Choix, type Element } from '../shared/conversation'
 
 type Suivi = {
+  sousAgents: string // la dernière liste envoyée
   etat: string // date du fichier d'état et minute de lecture
   session: string | null
   fichier: string | null
@@ -31,6 +33,7 @@ type Suivi = {
   premier: boolean
 }
 type Envoi = {
+  sousAgents: SousAgent[]
   jauges: Jauges | null
   compte: string | null
   adresse: string
@@ -126,6 +129,30 @@ async function etatDe(id: string): Promise<{ cle: string; jauges: Jauges | null 
   }
 }
 
+// Les sous-agents sont rangés à côté du journal, dans le dossier de la session.
+const dossierSousAgents = (journal: string): string =>
+  join(journal.replace(/\.jsonl$/, ''), 'subagents')
+
+async function sousAgentsDe(journal: string): Promise<SousAgent[]> {
+  const dossier = dossierSousAgents(journal)
+  const noms = await readdir(dossier).catch(() => [] as string[])
+  const liste = await Promise.all(
+    noms.map(async (nom) => {
+      const id = /^agent-([\w-]+)\.meta\.json$/.exec(nom)?.[1]
+      if (!id) return null
+      const meta = join(dossier, nom)
+      try {
+        const { birthtimeMs, mtimeMs } = await stat(meta)
+        const fil = await stat(join(dossier, `agent-${id}.jsonl`)).catch(() => null)
+        return lireSousAgent(id, await readFile(meta, 'utf8'), birthtimeMs, fil?.mtimeMs ?? mtimeMs)
+      } catch {
+        return null
+      }
+    })
+  )
+  return liste.filter((s) => s !== null).sort((a, b) => a.debut - b.debut)
+}
+
 export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
   const suivis = new Map<string, Suivi>()
   const requete = <T>(methode: string, params: object): Promise<T> => {
@@ -158,20 +185,24 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
     const bloque = t.status?.state === 'blocked'
     const choix = bloque ? await lireEcran(adresse) : null
     const { cle: etat, jauges } = session ? await etatDe(session.id) : { cle: '', jauges: null }
+    const sousAgents = s.fichier ? await sousAgentsDe(s.fichier) : []
+    const cleSous = JSON.stringify(sousAgents)
     if (suivis.get(adresse) !== s) return
     if (
       !remise &&
+      cleSous === s.sousAgents &&
       etat === s.etat &&
       !elements.length &&
       bloque === s.bloque &&
       memeChoix(choix, s.choix)
     )
       return
-    Object.assign(s, { choix, bloque, etat, premier: false })
+    Object.assign(s, { choix, bloque, etat, sousAgents: cleSous, premier: false })
     envoyer({
       adresse,
       compte: session ? (comptesDe([basename(session.dossier)], homedir())[0]?.nom ?? null) : null,
       jauges,
+      sousAgents,
       session: !!session,
       remise,
       elements,
@@ -203,6 +234,7 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       choix: null,
       bloque: false,
       etat: '',
+      sousAgents: '[]',
       premier: true
     }
     suivis.set(adresse, s)
@@ -225,6 +257,28 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
   ipcMain.handle('berger:agent-envoyer', (_e, { adresse, texte }) =>
     repondre(() => envoyerMessage(requete, sessionDe, adresse, texte, ouvrirEnvoi))
   )
+  // La conversation d'un sous-agent, relue tant qu'elle est ouverte : le journal
+  // n'est relu que s'il a grandi.
+  const lus = new Map<string, { taille: number; elements: Element[] }>()
+  ipcMain.handle('berger:agent-sous-agent', async (_e, { adresse, id }) => {
+    const journal = suivis.get(adresse)?.fichier
+    if (!journal || typeof id !== 'string' || !/^[\w-]+$/.test(id)) return []
+    const chemin = join(dossierSousAgents(journal), `agent-${id}.jsonl`)
+    try {
+      const { size } = await stat(chemin)
+      const deja = lus.get(chemin)
+      if (deja?.taille === size) return deja.elements
+      const tous = new Map<string, Element>()
+      lireEntrees(tous, (await readFile(chemin, 'utf8')).split('\n'), { sousAgent: true })
+      const elements = [...tous.values()].slice(-ELEMENTS_MAX)
+      // Un seul gardé : celui qui est ouvert.
+      lus.clear()
+      lus.set(chemin, { taille: size, elements })
+      return elements
+    } catch {
+      return []
+    }
+  })
   // L'écran de départ : les comptes, et si le shell peut recevoir la commande.
   ipcMain.handle('berger:agent-comptes', async (_e, { adresse }) => ({
     comptes: await comptesProposes(),

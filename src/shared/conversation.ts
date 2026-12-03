@@ -61,8 +61,12 @@ function resumeOutil(e: Obj): string {
 }
 
 // Lit des lignes du journal et change `elements` en place ; rend ceux qui ont
-// changé (un résultat revient à son outil).
-export function lireEntrees(elements: Map<string, Element>, lignes: string[]): Element[] {
+// changé (un résultat revient à son outil). `sousAgent` : le journal d'un sous-agent.
+export function lireEntrees(
+  elements: Map<string, Element>,
+  lignes: string[],
+  option: { sousAgent: boolean } = { sousAgent: false }
+): Element[] {
   const changes = new Map<string, Element>()
   const poser = (e: Element): void => {
     elements.set(e.id, e)
@@ -79,7 +83,7 @@ export function lireEntrees(elements: Map<string, Element>, lignes: string[]): E
     } catch {
       continue
     }
-    if (!estObj(e) || e['isSidechain'] === true) continue
+    if (!estObj(e) || (e['isSidechain'] === true && !option.sousAgent)) continue
     const id = chaine(e['uuid'])
     if (!id) continue
     if (e['type'] === 'attachment') {

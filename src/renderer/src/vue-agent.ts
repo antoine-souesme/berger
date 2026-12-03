@@ -8,6 +8,8 @@ import { lienWeb } from '../../shared/liens'
 import { creerDepart, type Depart } from './agent-depart'
 import { remplirJauges } from './agent-jauges'
 import type { Jauges } from '../../shared/jauges'
+import { creerSousAgents, type SousAgents } from './agent-sous-agents'
+import type { SousAgent } from '../../shared/sous-agents'
 import { creerJoints, type Joints } from './agent-fichiers'
 import { etat, redessiner } from './etat'
 import { icone } from './icones'
@@ -27,10 +29,12 @@ type Vue = {
   attentes: Attente[]
   joints: Joints
   compte: HTMLElement
+  sousAgents: SousAgents
   jauges: HTMLElement
   depart: Depart | null // l'écran de départ, tant qu'un shell attend
   bas: boolean
   haut: number // défilement, rendu quand le panneau est reposé
+  derniersSous: string
   choix: string | null // la carte affichée, refaite seulement si elle change
 }
 
@@ -185,8 +189,13 @@ function recevoir(
     choix: Choix | null
     compte: string | null
     jauges: Jauges | null
+    sousAgents: SousAgent[]
   }
 ): void {
+  if (m.remise || JSON.stringify(m.sousAgents) !== v.derniersSous) {
+    v.derniersSous = JSON.stringify(m.sousAgents)
+    v.sousAgents.poser(m.sousAgents)
+  }
   remplirJauges(v.jauges, m.jauges)
   v.compte.textContent = m.compte ?? ''
   v.compte.hidden = !m.compte
@@ -350,12 +359,14 @@ function creer(adresse: string): Vue {
     }),
     noeuds: new Map(),
     attentes: [],
+    sousAgents: creerSousAgents(racine, adresse, remplir),
     joints: creerJoints(racine, saisie),
     compte: el('span', 'agent-compte'),
     jauges: el('div', 'agent-jauges'),
     depart: null,
     bas: true,
     haut: 0,
+    derniersSous: '',
     choix: null
   }
   fil.addEventListener('scroll', () => {
@@ -366,7 +377,7 @@ function creer(adresse: string): Vue {
   })
   new ResizeObserver(() => descendre(v)).observe(fil)
   // Un lien ne remplace jamais la fenêtre.
-  fil.addEventListener('click', (ev) => {
+  racine.addEventListener('click', (ev) => {
     const a = (ev.target as globalThis.Element).closest('a')
     if (!a) return
     ev.preventDefault()
@@ -380,7 +391,7 @@ function creer(adresse: string): Vue {
     void envoyerMessage(v, adresse)
   })
   cadre.append(v.joints.trombone, saisie, v.compte, v.arreter, v.envoyer)
-  racine.append(fil, pied, v.joints.el, cadre, v.jauges)
+  racine.append(fil, v.sousAgents.ecran, v.sousAgents.el, pied, v.joints.el, cadre, v.jauges)
   const brouillon = brouillons.get(adresse)
   if (brouillon) poserBrouillon(v, brouillon)
   brouillons.delete(adresse)
@@ -439,6 +450,7 @@ export function oublierVuesAgentSauf(adresses: Set<string>): void {
     if (v.bas) defilements.delete(adresse)
     else defilements.set(adresse, v.haut)
     v.depart?.arreter()
+    v.sousAgents.arreter()
     v.el.remove()
     vues.delete(adresse)
     window.berger.envoyer('berger:agent-oublier', { adresse })
