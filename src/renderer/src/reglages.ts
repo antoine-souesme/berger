@@ -24,12 +24,20 @@ import { optionsPolices, optionsSons } from '../../shared/choix-reglages'
 import { SORTES_NOTIFICATIONS } from '../../shared/notifications'
 
 export type Section =
-  'apparence' | 'editeur' | 'terminal' | 'alertes' | 'notifications' | 'raccourcis' | 'mises-a-jour'
+  | 'apparence'
+  | 'editeur'
+  | 'terminal'
+  | 'vue-agent'
+  | 'alertes'
+  | 'notifications'
+  | 'raccourcis'
+  | 'mises-a-jour'
 
 const SECTIONS: [Section, string, string][] = [
   ['apparence', 'Apparence', 'palette'],
   ['editeur', 'Éditeur', 'code'],
   ['terminal', 'Terminal', 'square-terminal'],
+  ['vue-agent', 'Vue agent', 'message-square'],
   ['alertes', 'Alertes', 'bell'],
   ['notifications', 'Notifications', 'bell-ring'],
   ['raccourcis', 'Raccourcis', 'keyboard'],
@@ -382,10 +390,7 @@ function pageTerminal(e: EtatReglages): HTMLElement[] {
       'Interligne',
       'Hauteur d’une ligne, en multiple de la taille',
       liste(
-        Array.from({ length: 21 }, (_, i) => {
-          const v = String(Math.round((1 + i * 0.05) * 100) / 100)
-          return [v.replace('.', ','), v] as [string, string]
-        }),
+        interlignes(),
         String(r.interligne),
         (v) => void changerReglage(['terminal', 'interligne'], Number(v)),
         'etroite'
@@ -408,6 +413,70 @@ function pageTerminal(e: EtatReglages): HTMLElement[] {
     )
   ]
 }
+
+function pageVueAgent(e: EtatReglages): HTMLElement[] {
+  demanderChoix()
+  const r = e.reglages.vueAgent
+  const changerCle = (cle: string, v: unknown): void => void changerReglage(['vueAgent', cle], v)
+  const police = (cle: 'police' | 'policeCode', commune: string): HTMLElement =>
+    liste(
+      [[commune, ''], ...optionsPolices(familles ?? [], r[cle] ?? '').filter(([, v]) => v)],
+      r[cle] ?? '',
+      (v) => changerCle(cle, v || null)
+    )
+  const nombres = (
+    cle: 'taille' | 'graisse' | 'interligne' | 'espacement' | 'tailleCode',
+    o: [string, string][]
+  ): HTMLElement => liste(o, String(r[cle]), (v) => changerCle(cle, Number(v)), 'etroite')
+  return [
+    ligne(
+      'Vue par défaut',
+      'Des panneaux où Claude Code tourne ; un panneau basculé à la main garde sa vue',
+      liste(
+        [
+          ['Terminal', 'terminal'],
+          ['Agent', 'agent']
+        ],
+        r.vueParDefaut,
+        (v) => changerCle('vueParDefaut', v)
+      )
+    ),
+    ligne(
+      'Animations',
+      'Coupées aussi si macOS demande de les réduire',
+      bascule(r.animations, (v) => changerCle('animations', v))
+    ),
+    ligne(
+      'Police',
+      'Le texte de la conversation',
+      police('police', "Celle de l'interface"),
+      nombres('taille', tailles(8, 32))
+    ),
+    ligne('Graisse', 'L’épaisseur du texte (400 : normal)', nombres('graisse', graisses())),
+    ligne(
+      'Interligne',
+      'Hauteur d’une ligne, en multiple de la taille',
+      nombres('interligne', interlignes())
+    ),
+    ligne(
+      'Espacement des lettres',
+      'En pixels, ajouté entre deux caractères',
+      nombres('espacement', tailles(-2, 10))
+    ),
+    ligne(
+      'Police du code',
+      'Commandes, résultats et blocs de code',
+      police('policeCode', 'Celle du terminal'),
+      nombres('tailleCode', tailles(8, 32))
+    )
+  ]
+}
+
+const interlignes = (): [string, string][] =>
+  Array.from({ length: 21 }, (_, i) => {
+    const v = String(Math.round((1 + i * 0.05) * 100) / 100)
+    return [v.replace('.', ','), v]
+  })
 
 const graisses = (): [string, string][] =>
   Array.from({ length: 9 }, (_, i) => String((i + 1) * 100)).map((v) => [v, v])
@@ -722,13 +791,15 @@ export function ouvrirReglages(section: Section = 'apparence'): void {
           ? pageEditeur(e)
           : etat.section === 'terminal'
             ? pageTerminal(e)
-            : etat.section === 'alertes'
-              ? pageAlertes(e)
-              : etat.section === 'notifications'
-                ? pageNotifications(e)
-                : etat.section === 'mises-a-jour'
-                  ? pageMisesAJour()
-                  : pageRaccourcis(e)
+            : etat.section === 'vue-agent'
+              ? pageVueAgent(e)
+              : etat.section === 'alertes'
+                ? pageAlertes(e)
+                : etat.section === 'notifications'
+                  ? pageNotifications(e)
+                  : etat.section === 'mises-a-jour'
+                    ? pageMisesAJour()
+                    : pageRaccourcis(e)
     const defilement = page.querySelector('.contenu-reglages')?.scrollTop ?? 0
     const zone = creer(
       'div',

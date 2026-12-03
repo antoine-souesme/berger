@@ -2102,8 +2102,11 @@ body {
   flex-direction: column;
   background: var(--panneau);
   color: var(--texte);
-  font-size: 13.5px;
-  line-height: 1.55;
+  font-family: var(--agent-police);
+  font-size: var(--agent-taille);
+  font-weight: var(--agent-graisse);
+  line-height: var(--agent-interligne);
+  letter-spacing: var(--agent-espacement);
   user-select: text;
 }
 .agent-fil {
@@ -2138,6 +2141,10 @@ body {
 .agent-texte > :last-child {
   margin-bottom: 0;
 }
+.agent-texte :is(code, pre) {
+  font-family: var(--agent-police-code);
+  font-size: var(--agent-taille-code);
+}
 .agent-note {
   align-self: center;
   color: var(--gris);
@@ -2156,7 +2163,7 @@ body {
   align-items: center;
   gap: 8px;
   padding: 5px 10px;
-  font-size: 12.5px;
+  font-size: 0.95em;
   cursor: pointer;
   list-style: none;
 }
@@ -2175,7 +2182,9 @@ body {
   margin: 0;
   max-height: 300px;
   overflow: auto;
-  font: 12px/1.55 'IBM Plex Mono', Menlo, monospace;
+  font-family: var(--agent-police-code);
+  font-size: var(--agent-taille-code);
+  line-height: 1.55;
   white-space: pre-wrap;
 }
 .agent-outil pre {

@@ -31,6 +31,7 @@ type Outils = {
   panneau: <T>(code: string) => Promise<T>
   note: (t: string) => void
   pause: (ms: number) => Promise<void>
+  ouvrirReglages: () => void
 }
 
 export async function jouerAgent(o: {
@@ -154,6 +155,7 @@ export async function jouerAgent(o: {
           `!P.querySelector('.agent-moi.en-attente') && P.querySelector('.vue-agent [title="Arrêter"]')?.hidden`
         ),
       panneau,
+      ouvrirReglages: () => wc.send('berger:ouvrir-reglages', { section: 'vue-agent' }),
       note,
       pause
     }
@@ -163,6 +165,7 @@ export async function jouerAgent(o: {
     else {
       await pause(1500)
       if (etapes.includes('comptes')) await comptes(outils)
+      else if (etapes.includes('reglages')) await reglages(outils, process.env['BERGER_DONNEES'])
       else await ouvrir(outils)
       if (etapes.includes('jauges')) await jauges(outils)
       if (etapes.includes('sous-agents')) await sousAgents(outils)
@@ -370,4 +373,42 @@ async function sousAgents(x: Outils): Promise<void> {
   await x.attendre('retour', `!P.querySelector('.en-sous-agent')`)
   await x.repos()
   await x.capture('42-retour')
+}
+
+// Les réglages, écrits dans le dossier de données à part : vue par défaut à
+// chaud (sans toucher un panneau basculé à la main), polices, page des réglages.
+async function reglages(x: Outils, donnees: string): Promise<void> {
+  const poser = async (vueAgent: object): Promise<void> => {
+    writeFileSync(join(donnees, 'reglages.json'), JSON.stringify({ vueAgent }))
+    await x.pause(1200)
+  }
+  const vue = (): Promise<boolean> => x.panneau(`!!P.querySelector('.vue-agent')`)
+  await poser({ vueParDefaut: 'agent' })
+  x.note(`shell, défaut agent : vue agent ${await vue()}`)
+  x.envoyer(`cd '${x.dossier}' && claude --model haiku --permission-mode default`)
+  await x.attendre('vue agent par défaut', `P.querySelector('.agent-choix')`, 20_000)
+  x.touches('down', 'enter')
+  await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 15_000)
+  await poser({ vueParDefaut: 'terminal' })
+  x.note(`défaut terminal : vue agent ${await vue()}`)
+  await x.bascule(1)
+  await x.pause(500)
+  await poser({
+    vueParDefaut: 'terminal',
+    taille: 18,
+    interligne: 1.8,
+    policeCode: 'Menlo',
+    tailleCode: 16
+  })
+  x.note(`basculé à la main, défaut terminal : vue agent ${await vue()}`)
+  await x.ecrire('Réponds exactement : Bonjour avec `du code`')
+  await x.attendre('réponse', `P.querySelector('.agent-texte')`)
+  await x.repos()
+  x.note(
+    `style : ${await x.panneau(`(() => { const c = (s) => { const e = P.querySelector(s); const g = e && getComputedStyle(e); return g ? [g.fontSize, g.lineHeight, g.fontFamily] : null }; return JSON.stringify([c('.agent-texte'), c('.agent-texte code')]) })()`)}`
+  )
+  await x.capture('50-police')
+  x.ouvrirReglages()
+  await x.pause(1500)
+  await x.capture('51-rubrique')
 }

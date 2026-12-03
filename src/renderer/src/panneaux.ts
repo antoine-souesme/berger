@@ -25,7 +25,7 @@ import {
   oublierVuesAgentSauf,
   peutVueAgent,
   poserVueAgent,
-  vueAgentChoisie
+  terminalChoisi
 } from './vue-agent'
 
 const zone = (): HTMLElement => document.getElementById('zone-terminaux')!
@@ -321,7 +321,7 @@ export function dessinerOnglet(space: VueSpace, onglet: VueOnglet): void {
     const occupe = dialogueOuvert() || (actif instanceof HTMLInputElement && actif.id !== 'filtre')
     // Claude vient de se fermer sous la frappe : le clavier ne passe pas au shell.
     const perdue =
-      !agent && vueAgentChoisie(adresse) && dernierClavier === `${onglet.id}/${clavier?.id}/true`
+      !agent && !terminalChoisi(adresse) && dernierClavier === `${onglet.id}/${clavier?.id}/true`
     if (!occupe && agent) donnerClavierAgent(adresse)
     else if (perdue) (actif as HTMLElement | null)?.blur()
     else if (!occupe && !aLeClavier(adresse)) donnerClavier(adresse)

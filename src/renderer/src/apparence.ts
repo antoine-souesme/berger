@@ -40,6 +40,14 @@ function appliquer(e: EtatReglages): void {
   for (const [cle, variable] of VARIABLES) racine.style.setProperty(variable, c[cle])
   racine.style.setProperty('--police-interface', r.apparence.policeInterface)
   racine.style.setProperty('--taille-interface', `${r.apparence.taillePoliceInterface}px`)
+  const a = r.vueAgent
+  racine.style.setProperty('--agent-police', a.police ?? r.apparence.policeInterface)
+  racine.style.setProperty('--agent-taille', `${a.taille}px`)
+  racine.style.setProperty('--agent-graisse', String(a.graisse))
+  racine.style.setProperty('--agent-interligne', String(a.interligne))
+  racine.style.setProperty('--agent-espacement', `${a.espacement}px`)
+  racine.style.setProperty('--agent-police-code', a.policeCode ?? r.terminal.police)
+  racine.style.setProperty('--agent-taille-code', `${a.tailleCode}px`)
   // Barres de défilement et contrôles du système dans le bon sens.
   racine.style.colorScheme = estClair(app.background) ? 'light' : 'dark'
   appliquerTerminal(couleursTerminal(app), r.terminal)

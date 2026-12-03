@@ -4,6 +4,8 @@ import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import type { Choix, Element } from '../../shared/conversation'
 import { ajouterSansDoublon, messageAvecFichiers } from '../../shared/agent-fichiers'
+import { lireChoixVues, vueDe } from '../../shared/vue-panneau'
+import { reglagesActuels, surReglages } from './apparence'
 import { lienWeb } from '../../shared/liens'
 import { creerDepart, type Depart } from './agent-depart'
 import { remplirJauges } from './agent-jauges'
@@ -39,16 +41,7 @@ type Vue = {
 }
 
 const CLE = 'berger.vue-agent'
-const voulus = new Set<string>(
-  (() => {
-    try {
-      const l = JSON.parse(localStorage.getItem(CLE) ?? '[]')
-      return Array.isArray(l) ? l.filter((a) => typeof a === 'string') : []
-    } catch {
-      return []
-    }
-  })()
-)
+const choisies = lireChoixVues(localStorage.getItem(CLE))
 const vues = new Map<string, Vue>()
 type Brouillon = { texte: string; chemins: string[] }
 const brouillons = new Map<string, Brouillon>()
@@ -61,16 +54,23 @@ export const peutVueAgent = (adresse: string): boolean => {
   const t = etat().vue.terminaux[adresse]
   return !!t?.vivant && (t.estShell || t.programme.nom === 'Claude Code')
 }
-export const enVueAgent = (adresse: string): boolean => voulus.has(adresse) && peutVueAgent(adresse)
+export const enVueAgent = (adresse: string): boolean => {
+  const t = etat().vue.terminaux[adresse]
+  const defaut = reglagesActuels()?.reglages.vueAgent.vueParDefaut ?? 'terminal'
+  return peutVueAgent(adresse) && vueDe(choisies[adresse], defaut, !!t?.estShell) === 'agent'
+}
 
-// La vue agent reste choisie, même quand Claude Code s'est fermé.
-export const vueAgentChoisie = (adresse: string): boolean => voulus.has(adresse)
+// La vue terminal a été choisie à la main (et non subie : Claude s'est fermé).
+export const terminalChoisi = (adresse: string): boolean => choisies[adresse] === 'terminal'
 
 export function basculerVueAgent(adresse: string): void {
-  if (!voulus.delete(adresse)) voulus.add(adresse)
-  localStorage.setItem(CLE, JSON.stringify([...voulus]))
+  choisies[adresse] = enVueAgent(adresse) ? 'terminal' : 'agent'
+  localStorage.setItem(CLE, JSON.stringify(choisies))
   redessiner()
 }
+
+// Le réglage « vue par défaut » s'applique à chaud.
+surReglages(() => redessiner())
 
 const el = (balise: string, classe = '', texte = ''): HTMLElement => {
   const e = document.createElement(balise)

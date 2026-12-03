@@ -143,8 +143,14 @@ async function sousAgentsDe(journal: string): Promise<SousAgent[]> {
       const meta = join(dossier, nom)
       try {
         const { birthtimeMs, mtimeMs } = await stat(meta)
+        // Le .meta.json est réécrit : le journal, lui, garde sa naissance.
         const fil = await stat(join(dossier, `agent-${id}.jsonl`)).catch(() => null)
-        return lireSousAgent(id, await readFile(meta, 'utf8'), birthtimeMs, fil?.mtimeMs ?? mtimeMs)
+        return lireSousAgent(
+          id,
+          await readFile(meta, 'utf8'),
+          Math.min(birthtimeMs, fil?.birthtimeMs ?? birthtimeMs),
+          fil?.mtimeMs ?? mtimeMs
+        )
       } catch {
         return null
       }
