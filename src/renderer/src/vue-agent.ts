@@ -20,7 +20,7 @@ import type { Mode } from '../../shared/ecran-agent'
 import { creerRecherche, type RechercheAgent } from './agent-recherche'
 import { creerJoints, type Joints } from './agent-fichiers'
 import { etat, ouvrirChemins, redessiner } from './etat'
-import { icone, momentane } from './icones'
+import { icone, momentane, roue } from './icones'
 import { copierSelection } from './terminal'
 
 // Un message envoyé que Claude n'a pas encore pris. Ses fichiers : le journal
@@ -211,7 +211,7 @@ function remplir(n: HTMLElement, e: Element): void {
 }
 
 function marqueFin(e: Outil): SVGElement {
-  if (e.resultat === null) return icone('loader-circle', 'var(--jaune)', 13)
+  if (e.resultat === null) return roue('var(--jaune)')
   const svg = e.erreur ? icone('x', 'var(--rouge)', 13) : icone('check', 'var(--vert)', 13)
   for (const p of svg.querySelectorAll('path')) p.setAttribute('pathLength', '1')
   return svg

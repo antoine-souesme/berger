@@ -172,6 +172,28 @@
 .agent-fin {
   display: grid;
 }
+.agent-fin {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  place-items: center;
+}
+.roue {
+  flex-shrink: 0;
+}
+.roue circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+}
+.roue .piste {
+  opacity: 0.2;
+}
+.roue .arc {
+  stroke-linecap: round;
+  stroke-dasharray: 27 73;
+  transform-origin: 8px 8px;
+}
 .agent-resume {
   flex: 1;
   min-width: 0;
@@ -852,8 +874,9 @@
   );
   animation: agent-reflet 1.8s linear infinite;
 }
-.au-travail .agent-outil.en-cours .agent-fin .icone {
-  animation: agent-anneau 900ms linear infinite;
+.au-travail .agent-outil.en-cours .roue .arc,
+.agent-sous-agent .roue .arc {
+  animation: agent-anneau 850ms linear infinite;
 }
 .au-travail .en-cours[data-icone='terminal'] summary > .icone [d^='M12 19'] {
   animation: agent-clignote 1s infinite;

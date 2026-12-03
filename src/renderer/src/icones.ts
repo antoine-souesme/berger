@@ -16,7 +16,6 @@ import {
   Folder,
   FolderPlus,
   GitBranch,
-  LoaderCircle,
   Maximize2,
   Monitor,
   Pencil,
@@ -73,7 +72,6 @@ const ICONES: Record<string, IconNode> = {
   folder: Folder,
   'folder-plus': FolderPlus,
   'git-branch': GitBranch,
-  'loader-circle': LoaderCircle,
   'maximize-2': Maximize2,
   monitor: Monitor,
   settings: Settings,
@@ -161,6 +159,22 @@ export function iconeMaterial(nom: string, taille = 16): HTMLImageElement {
 // agents et la barre des workspaces ; il tourne avec `faireTourner`.
 export const ANNEAU_TRAVAIL =
   '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.4" stroke-opacity="0.24"/><path d="M12 2.6a9.4 9.4 0 0 1 9.4 9.4"/></svg>'
+
+// La roue d'une action en cours : seul son arc tourne, dans le dessin, qui est
+// donc retracé net à chaque image (une image tournée serait floue et tremblerait).
+export function roue(couleur: string, taille = 14): SVGSVGElement {
+  const svg = document.createElementNS(SVG, 'svg')
+  const attributs = { viewBox: '0 0 16 16', width: taille, height: taille, class: 'icone roue' }
+  for (const [k, v] of Object.entries(attributs)) svg.setAttribute(k, String(v))
+  svg.style.color = couleur
+  for (const classe of ['piste', 'arc']) {
+    const c = document.createElementNS(SVG, 'circle')
+    const rond = { cx: 8, cy: 8, r: 6.25, pathLength: 100, class: classe }
+    for (const [k, v] of Object.entries(rond)) c.setAttribute(k, String(v))
+    svg.append(c)
+  }
+  return svg
+}
 
 // Durée d'un tour de l'anneau, la même que l'animation `tourner` de main.css.
 const TOUR_MS = 900

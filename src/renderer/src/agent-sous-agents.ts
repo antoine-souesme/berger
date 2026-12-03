@@ -3,7 +3,7 @@
 import { dureeTour } from '../../shared/activite'
 import type { Element } from '../../shared/conversation'
 import type { SousAgent } from '../../shared/sous-agents'
-import { icone, momentane } from './icones'
+import { icone, momentane, roue } from './icones'
 
 const RELECTURE = 1500
 
@@ -118,7 +118,7 @@ export function creerSousAgents(
           b.className = 'agent-sous-agent'
           b.title = 'Au travail'
           b.append(
-            icone('loader-circle', 'var(--jaune)', 13),
+            roue('var(--jaune)'),
             span('type', s.type),
             span('agent-resume', s.description),
             span('duree', duree(s))
