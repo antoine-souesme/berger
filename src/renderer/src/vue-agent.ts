@@ -56,7 +56,6 @@ type Vue = {
   pied: HTMLElement
   saisie: HTMLTextAreaElement
   envoyer: HTMLButtonElement
-  arreter: HTMLButtonElement
   entete: HTMLElement
   noeuds: Map<string, HTMLElement>
   elements: Map<string, Element>
@@ -674,7 +673,6 @@ function majTravail(v: Vue, adresse: string): void {
     v.debutTour ??= v.envoyeA ?? t.depuis ?? Date.now()
     v.envoyeA = null
   } else if (t?.agent !== 'attente') v.debutTour = null
-  v.arreter.hidden = !travaille
   // Pas l'attribut hidden : il la ferait disparaître d'un coup.
   if (v.travail.el.classList.contains('fermee') === travaille) {
     v.travail.el.classList.toggle('fermee', !travaille)
@@ -716,7 +714,6 @@ function creer(adresse: string): Vue {
     envoyer: bouton('arrow-up', 'Envoyer (↵)', 'agent-icone envoyer', () => {
       void envoyerMessage(v, adresse)
     }),
-    arreter: bouton('square', 'Arrêter (Échap)', 'agent-icone', () => arreter(v, adresse)),
     noeuds: new Map(),
     elements: new Map(),
     travail: creerTravail(),
@@ -796,13 +793,13 @@ function creer(adresse: string): Vue {
   // Échap coupe Claude, sauf s'il ferme d'abord une liste ou la recherche.
   racine.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape' || ev.defaultPrevented || ev.isComposing) return
-    if (v.recherche.el.contains(ev.target as Node) || v.arreter.hidden) return
+    if (v.recherche.el.contains(ev.target as Node) || !v.el.classList.contains('au-travail')) return
     ev.preventDefault()
     arreter(v, adresse)
   })
   const lueur = el('span', 'agent-lueur')
   lueur.append(el('span'))
-  cadre.append(lueur, v.commandes.el, v.joints.trombone, v.commandes.champ, v.arreter, v.envoyer)
+  cadre.append(lueur, v.commandes.el, v.joints.trombone, v.commandes.champ, v.envoyer)
   racine.append(
     v.recherche.el,
     fil,

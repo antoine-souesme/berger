@@ -168,7 +168,7 @@ export async function jouerAgent(o: {
       repos: () =>
         attendre(
           'tour fini',
-          `!P.querySelector('.agent-moi.en-attente') && P.querySelector('.vue-agent [title^="Arrêter"]')?.hidden`
+          `!P.querySelector('.agent-moi.en-attente') && !P.querySelector('.vue-agent.au-travail')`
         ),
       panneau,
       souris: (type, x, y, clickCount = 1) =>
@@ -417,7 +417,7 @@ async function file(x: Outils): Promise<void> {
   )
   await x.attendre(
     'file vidée',
-    `!P.querySelector('.agent-moi.en-attente') && P.querySelector('.vue-agent [title^="Arrêter"]')?.hidden`,
+    `!P.querySelector('.agent-moi.en-attente') && !P.querySelector('.vue-agent.au-travail')`,
     120_000
   )
   x.note(`messages : ${JSON.stringify(await x.textes('.agent-moi'))}`)
@@ -444,7 +444,7 @@ async function touches(x: Outils): Promise<void> {
     x.panneau(
       `(() => { const c = P.querySelector('.vue-agent textarea'); c.focus(); c.dispatchEvent(new KeyboardEvent('keydown', { ${init}, bubbles: true, cancelable: true })) })()`
     )
-  const libre = `!P.querySelector('.agent-moi.en-attente') && P.querySelector('.vue-agent [title^="Arrêter"]')?.hidden`
+  const libre = `!P.querySelector('.agent-moi.en-attente') && !P.querySelector('.vue-agent.au-travail')`
   await x.ecrire('Écris les nombres de 1 à 400 en toutes lettres, un par ligne, sans outil.')
   await x.attendre('au travail', `P.querySelector('.vue-agent.au-travail')`)
   await x.pause(2000)
@@ -810,6 +810,9 @@ async function diffs(x: Outils): Promise<void> {
   )
   await accepter(1)
   await x.repos()
+  // Les modifications sont repliées sous leur ligne : dépliées pour lire les diffs.
+  await x.panneau(`P.querySelectorAll('.agent-modifs > details').forEach((d) => (d.open = true))`)
+  x.note(`ligne : ${JSON.stringify(await x.textes('.agent-modifs > details > summary'))}`)
   x.note(`numéros : ${JSON.stringify(await x.textes('.agent-ligne .numero'))}`)
   x.note(`lignes : ${JSON.stringify(await x.textes('.agent-ligne .code'))}`)
   x.note(
@@ -820,6 +823,10 @@ async function diffs(x: Outils): Promise<void> {
   )
   await accepter(2)
   await x.repos()
+  await x.panneau(`P.querySelectorAll('.agent-modifs > details').forEach((d) => (d.open = true))`)
+  x.note(
+    `lignes de modification : ${JSON.stringify(await x.textes('.agent-modifs > details > summary'))}`
+  )
   x.note(`reste : ${JSON.stringify(await x.textes('.agent-reste'))}`)
   await x.pause(800)
   await x.capture('71-diffs')
@@ -944,7 +951,7 @@ async function imageFile(x: Outils): Promise<void> {
   await x.ecrire('Réponds seulement TEXTE')
   await x.attendre(
     'tout reçu',
-    `!P.querySelector('.agent-moi.en-attente') && P.querySelector('.vue-agent [title^="Arrêter"]')?.hidden && P.querySelectorAll('.agent-moi').length >= 3`,
+    `!P.querySelector('.agent-moi.en-attente') && !P.querySelector('.vue-agent.au-travail') && P.querySelectorAll('.agent-moi').length >= 3`,
     150_000
   )
   await x.repos()

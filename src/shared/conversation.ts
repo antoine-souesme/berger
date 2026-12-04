@@ -18,6 +18,7 @@ export type Element =
       resultat: string | null
       erreur: boolean
       parMoi?: true // lancée par Antoine avec « ! » : montrée dépliée, jamais groupée
+      cree?: true // le fichier n'existait pas
     }
 
 export const TAILLE_MAX = 8000
@@ -175,6 +176,9 @@ export function lireEntrees(
               ...o,
               // La modification faite, à sa place dans le fichier.
               diff: diffFait(e['toolUseResult']) ?? o.diff,
+              ...(estObj(e['toolUseResult']) && e['toolUseResult']['type'] === 'create'
+                ? { cree: true as const }
+                : {}),
               resultat: couper(texteDe(b['content'])),
               erreur: b['is_error'] === true
             })

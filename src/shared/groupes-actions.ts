@@ -6,6 +6,43 @@ const MODIFICATIONS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 export const groupable = (o: { nom: string; diff: unknown; parMoi?: true }): boolean =>
   !o.diff && !o.parMoi && !MODIFICATIONS.has(o.nom)
 
+// Les modifications de fichiers qui se suivent partagent une ligne :
+// « Créé poeme.md +11 », « Modifié 3 fichiers +18 −3 ».
+export const estModification = (o: { nom: string; diff: unknown }): boolean =>
+  !!o.diff || MODIFICATIONS.has(o.nom)
+
+type Modif = {
+  fichier: string | null
+  resume: string
+  cree?: true
+  diff: { plus: number; moins: number } | null
+}
+
+export function resumeModifs(outils: Modif[]): {
+  verbe: string
+  cible: string
+  plus: number
+  moins: number
+} {
+  const fichiers = new Map<string, boolean>()
+  for (const o of outils) {
+    const f = o.fichier ?? o.resume
+    // Créé puis modifié dans la même suite : il reste créé.
+    fichiers.set(f, (fichiers.get(f) ?? false) || !!o.cree)
+  }
+  const crees = [...fichiers.values()].filter(Boolean).length
+  const verbe = crees === fichiers.size ? 'Créé' : crees ? 'Créé et modifié' : 'Modifié'
+  const seul = fichiers.size === 1 ? [...fichiers.keys()][0] : null
+  return {
+    verbe,
+    cible: seul
+      ? seul.slice(seul.lastIndexOf('/') + 1)
+      : compte(fichiers.size, 'fichier', 'fichiers'),
+    plus: outils.reduce((t, o) => t + (o.diff?.plus ?? 0), 0),
+    moins: outils.reduce((t, o) => t + (o.diff?.moins ?? 0), 0)
+  }
+}
+
 const SORTES: { noms: string[]; un: string; plusieurs: string }[] = [
   { noms: ['Bash'], un: 'commande', plusieurs: 'commandes' },
   { noms: ['Read'], un: 'fichier lu', plusieurs: 'fichiers lus' },
