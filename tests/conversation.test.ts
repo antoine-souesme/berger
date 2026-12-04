@@ -1,10 +1,12 @@
 import { expect, test } from 'vitest'
 import {
+  artefactLie,
   jetonsDuTour,
   lireChoix,
   lireEntrees,
   texteTape,
-  type Element
+  type Element,
+  type SuiviJournal
 } from '../src/shared/conversation'
 
 const l = (o: object): string => JSON.stringify(o)
@@ -344,4 +346,61 @@ test('lireChoix : une question avec descriptions et une réponse libre', () => {
     { touche: '3', libelle: 'Type something.', libre: true },
     { touche: '4', libelle: 'Chat about this' }
   ])
+})
+
+test('artefactLie : le dernier artefact publié, son titre gardé à la republication', () => {
+  const m = new Map<string, Element>()
+  const suivi: SuiviJournal = { dernier: 0 }
+  const appel = (uuid: string, id: string, name: string): string =>
+    l({
+      type: 'assistant',
+      uuid,
+      message: { content: [{ type: 'tool_use', id, name, input: {} }] }
+    })
+  const reponse = (uuid: string, id: string, o: object, erreur = false): string =>
+    l({
+      type: 'user',
+      uuid,
+      message: {
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: id,
+            is_error: erreur,
+            content: [
+              { type: 'text', text: 'Une note avant le JSON' },
+              { type: 'text', text: JSON.stringify(o) }
+            ]
+          }
+        ]
+      }
+    })
+  const N = 'mcp__claude-artifacts__'
+  lireEntrees(
+    m,
+    [appel('a', 't1', N + 'guide'), reponse('b', 't1', { slug: 'x', title: 'Pas lui' })],
+    { suivi }
+  )
+  expect(artefactLie(suivi)).toBeNull()
+  lireEntrees(
+    m,
+    [
+      appel('c', 't2', N + 'create_from_type'),
+      reponse('d', 't2', { slug: 's1', title: 'Maquette', url: 'https://claude.ai/artifact/A' }),
+      appel('e', 't3', N + 'publish_files'),
+      reponse('f', 't3', { slug: 's1', url: 'https://claude.ai/artifact/A' })
+    ],
+    { suivi }
+  )
+  expect(artefactLie(suivi)).toEqual({ titre: 'Maquette', url: 'https://claude.ai/artifact/A' })
+  // Une publication refusée ne change rien.
+  lireEntrees(
+    m,
+    [
+      appel('g', 't4', N + 'publish_version'),
+      reponse('h', 't4', { slug: 's2', title: 'Non' }, true)
+    ],
+    { suivi }
+  )
+  expect(artefactLie(suivi)?.titre).toBe('Maquette')
 })

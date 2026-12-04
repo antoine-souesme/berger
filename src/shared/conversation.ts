@@ -102,10 +102,52 @@ export type SuiviJournal = {
   // Les jetons écrits par Claude depuis le dernier message tapé, par réponse
   // (une réponse s'étale sur plusieurs lignes qui répètent son décompte).
   jetons?: Record<string, number>
+  // Les artefacts publiés dans la conversation, et le dernier touché (lié).
+  artefacts?: Record<string, Artefact>
+  artefact?: string
 }
 
 export const jetonsDuTour = (suivi: SuiviJournal): number =>
   Object.values(suivi.jetons ?? {}).reduce((a, b) => a + b, 0)
+
+// Un artefact sur claude.ai, comme Claude Code le montre sous son champ (« ⧉ titre »).
+export type Artefact = { titre: string; url: string }
+
+export const artefactLie = (suivi: SuiviJournal): Artefact | null =>
+  (suivi.artefact && suivi.artefacts?.[suivi.artefact]) || null
+
+const OUTIL_ARTEFACT = /artifacts__(publish_files|publish_version|edit_version|create_from_type)$/
+
+// La réponse d'une publication : un bloc JSON avec `slug`, `url` et parfois `title`
+// (une republication ne redonne pas le titre).
+export function artefactPublie(
+  contenu: unknown
+): { slug: string; titre: string; url: string } | null {
+  const blocs = Array.isArray(contenu) ? contenu : [{ type: 'text', text: contenu }]
+  for (const b of blocs) {
+    if (!estObj(b)) continue
+    let o: unknown
+    try {
+      o = JSON.parse(chaine(b['text']))
+    } catch {
+      continue
+    }
+    if (!estObj(o) || !chaine(o['slug'])) continue
+    return { slug: chaine(o['slug']), titre: chaine(o['title']), url: chaine(o['url']) }
+  }
+  return null
+}
+
+function noterArtefact(suivi: SuiviJournal, nom: string, contenu: unknown): void {
+  if (!OUTIL_ARTEFACT.test(nom)) return
+  const a = artefactPublie(contenu)
+  if (!a) return
+  const avant = suivi.artefacts?.[a.slug]
+  const titre = a.titre || avant?.titre || 'Artefact'
+  const url = a.url || avant?.url || `https://claude.ai/artifact/${a.slug}`
+  suivi.artefacts = { ...suivi.artefacts, [a.slug]: { titre, url } }
+  suivi.artefact = a.slug
+}
 
 // Une pause plus longue avant un résumé automatique : Claude l'a fait parce que
 // son cache allait expirer (une heure), pas parce que le contexte était plein.
@@ -184,6 +226,8 @@ export function lireEntrees(
         for (const b of contenu.filter(estObj)) {
           if (b['type'] !== 'tool_result') continue
           const o = elements.get(chaine(b['tool_use_id']))
+          if (o?.type === 'outil' && b['is_error'] !== true)
+            noterArtefact(suivi, o.nom, b['content'])
           if (o?.type === 'outil')
             poser({
               ...o,

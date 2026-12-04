@@ -26,10 +26,12 @@ import { lireSousAgent, type SousAgent } from '../shared/sous-agents'
 import { lireJauges, type Jauges } from '../shared/jauges'
 import { dossierAffiche } from '../shared/libelles'
 import {
+  artefactLie,
   jetonsDuTour,
   lireChoix,
   lireEntrees,
   memeChoix,
+  type Artefact,
   type Choix,
   type Element,
   type SuiviJournal
@@ -49,9 +51,11 @@ type Suivi = {
   mode: Mode | null
   premier: boolean
   jetons: number // les derniers envoyés
+  artefact: string // le dernier envoyé (JSON)
 }
 type Envoi = {
   jetons: number // écrits par Claude depuis le dernier message tapé
+  artefact: Artefact | null // lié à la conversation
   sousAgents: SousAgent[]
   jauges: Jauges | null
   mode: Mode | null
@@ -223,6 +227,8 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       : []
     if (remise) elements = [...s.elements.values()].slice(-ELEMENTS_MAX)
     const jetons = jetonsDuTour(s.journal)
+    const artefact = artefactLie(s.journal)
+    const cleArtefact = JSON.stringify(artefact)
     const bloque = t.status?.state === 'blocked'
     const ecran = session || bloque ? await lireEcran(adresse) : ''
     const choix = bloque ? lireChoix(ecran) : null
@@ -236,6 +242,7 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       !remise &&
       cleSous === s.sousAgents &&
       jetons === s.jetons &&
+      cleArtefact === s.artefact &&
       etat === s.etat &&
       !elements.length &&
       bloque === s.bloque &&
@@ -243,10 +250,20 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       memeChoix(choix, s.choix)
     )
       return
-    Object.assign(s, { choix, bloque, mode, etat, sousAgents: cleSous, premier: false, jetons })
+    Object.assign(s, {
+      choix,
+      bloque,
+      mode,
+      etat,
+      sousAgents: cleSous,
+      premier: false,
+      jetons,
+      artefact: cleArtefact
+    })
     envoyer({
       adresse,
       jetons,
+      artefact,
       jauges,
       mode,
       sousAgents,
@@ -288,7 +305,8 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       etat: '',
       sousAgents: '[]',
       premier: true,
-      jetons: 0
+      jetons: 0,
+      artefact: 'null'
     }
     suivis.set(adresse, s)
     void boucle(adresse, s)

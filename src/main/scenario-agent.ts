@@ -1,4 +1,5 @@
 import {
+  appendFileSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -221,6 +222,7 @@ export async function jouerAgent(o: {
       if (etapes.includes('bash')) await bash(outils)
       if (etapes.includes('deroule')) await deroule(outils)
       if (etapes.includes('suit')) await suit(outils)
+      if (etapes.includes('artefact')) await artefact(outils)
       if (etapes.includes('suggestion')) await suggestion(outils)
       if (etapes.includes('question')) await question(outils)
       // En dernier : Claude s'y ferme.
@@ -566,6 +568,87 @@ async function suit(x: Outils): Promise<void> {
   await x.pause(1500)
   x.note(`revenue, écart au bas : ${await ecart()} px`)
   await x.capture('suit')
+}
+
+// Un artefact publié dans la conversation se montre sous le champ, comme dans
+// Claude Code. Pour ne rien publier sur le compte d'Antoine, la publication est
+// écrite à la main dans le journal de la session de test.
+async function artefact(x: Outils): Promise<void> {
+  await x.ecrire('Réponds seulement OK, sans outil.')
+  await x.repos()
+  // Le Claude du terminal de test n'a pas forcément le même dossier que Berger.
+  const nom = x.dossier.split('/').at(-1)!
+  const journal = [process.env['CLAUDE_CONFIG_DIR'], join(homedir(), '.claude')]
+    .filter((d): d is string => !!d)
+    .map((d) => join(d, 'projects'))
+    .flatMap((r) => {
+      const projet = (() => {
+        try {
+          return readdirSync(r).find((d) => d.endsWith(nom))
+        } catch {
+          return undefined
+        }
+      })()
+      return projet
+        ? readdirSync(join(r, projet))
+            .filter((f) => f.endsWith('.jsonl'))
+            .map((f) => join(r, projet, f))
+        : []
+    })[0]
+  if (!journal) throw new Error(`journal de ${nom} introuvable`)
+  const quand = new Date().toISOString()
+  const ligne = (o: object): string => JSON.stringify({ timestamp: quand, ...o }) + '\n'
+  const publier = (n: number, titre: string | null): void =>
+    appendFileSync(
+      journal,
+      ligne({
+        type: 'assistant',
+        uuid: `essai-artefact-${n}a`,
+        message: {
+          id: `essai-artefact-${n}`,
+          content: [
+            {
+              type: 'tool_use',
+              id: `essai-outil-${n}`,
+              name: 'mcp__claude-artifacts__publish_files',
+              input: {}
+            }
+          ]
+        }
+      }) +
+        ligne({
+          type: 'user',
+          uuid: `essai-artefact-${n}b`,
+          message: {
+            content: [
+              {
+                type: 'tool_result',
+                tool_use_id: `essai-outil-${n}`,
+                content: [
+                  {
+                    type: 'text',
+                    text: JSON.stringify({
+                      slug: 'essai',
+                      url: 'https://claude.ai/artifact/essai',
+                      ...(titre ? { title: titre } : {})
+                    })
+                  }
+                ]
+              }
+            ]
+          }
+        })
+    )
+  publier(1, 'Potager — plan des semis de printemps, version longue')
+  await x.attendre('artefact', `P.querySelector('.agent-artefact')`, 15_000)
+  x.note(`artefact : ${(await x.textes('.agent-artefact')).join(' | ')}`)
+  await x.capture('artefact')
+  // Une republication ne redonne pas le titre : il reste.
+  publier(2, null)
+  await x.pause(2500)
+  x.note(`republié : ${(await x.textes('.agent-artefact')).join(' | ')}`)
+  await x.cliquer('.agent-artefact')
+  await x.pause(500)
 }
 
 // « ! commande » : la commande passe par le mode bash de Claude, et sa sortie

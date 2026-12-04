@@ -3,6 +3,7 @@
 import { EFFORTS, MODELES, MODES, MODES_PROPOSES, type Mode } from '../../shared/ecran-agent'
 import { ouvrirMenu } from './menus'
 import { AGE_MAX, texteAge, type Jauge, type Jauges } from '../../shared/jauges'
+import type { Artefact } from '../../shared/conversation'
 
 const ROUGE = 50
 
@@ -77,7 +78,8 @@ export function remplirJauges(
   el: HTMLElement,
   j: Jauges | null,
   mode: Mode | null,
-  regler: Regler
+  regler: Regler,
+  artefact: Artefact | null = null
 ): void {
   const contenu = [
     ...reglage(
@@ -110,8 +112,28 @@ export function remplirJauges(
           ...jauge('5 h', j.cinqHeures, null),
           ...jauge('Semaine', j.semaine, null)
         ]
-      : [])
+      : []),
+    ...lienArtefact(artefact)
   ]
   el.hidden = !contenu.length
   el.replaceChildren(...contenu)
+}
+
+// L'artefact lié à la conversation, comme Claude Code le montre : au bout de la
+// ligne, ouvert dans le navigateur au clic.
+function lienArtefact(a: Artefact | null): HTMLElement[] {
+  if (!a) return []
+  const b = document.createElement('button')
+  b.type = 'button'
+  b.className = 'agent-artefact'
+  b.title = `Ouvrir l'artefact « ${a.titre} » dans le navigateur`
+  const signe = document.createElement('span')
+  signe.className = 'signe'
+  signe.textContent = '⧉'
+  const titre = document.createElement('span')
+  titre.className = 'titre'
+  titre.textContent = a.titre
+  b.append(signe, titre)
+  b.addEventListener('click', () => window.berger.envoyer('berger:ouvrir-lien', { url: a.url }))
+  return [b]
 }

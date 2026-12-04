@@ -720,6 +720,30 @@
   background: var(--survol);
   color: var(--vif);
 }
+.agent-artefact {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 260px;
+  margin: -2px -5px -2px auto;
+  padding: 2px 5px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--gris-clair);
+  font: inherit;
+  cursor: pointer;
+}
+.agent-artefact .titre {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.agent-artefact:hover {
+  background: var(--survol);
+  color: var(--vif);
+}
 .agent-jauges.en-attente .agent-modele {
   opacity: 0.45;
   pointer-events: none;

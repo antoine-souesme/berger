@@ -2,7 +2,7 @@
 // conversation. Le terminal reste dessous, attaché, et garde sa taille.
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
-import type { Choix, Element } from '../../shared/conversation'
+import type { Artefact, Choix, Element } from '../../shared/conversation'
 import {
   ajouterSansDoublon,
   decouperMessage,
@@ -344,6 +344,7 @@ function recevoir(
     mode: Mode | null
     sousAgents: SousAgent[]
     jetons?: number
+    artefact?: Artefact | null
   }
 ): void {
   v.jetons = m.jetons ?? 0
@@ -351,15 +352,21 @@ function recevoir(
     v.derniersSous = JSON.stringify(m.sousAgents)
     v.sousAgents.poser(m.sousAgents, !m.remise)
   }
-  remplirJauges(v.jauges, m.jauges, m.mode, (quoi, valeur) => {
-    v.jauges.classList.add('en-attente')
-    void window.berger
-      .demander<{ erreur?: string }>('berger:agent-regler', { adresse, quoi, valeur })
-      .then((r) => {
-        v.jauges.classList.remove('en-attente')
-        if (r.erreur) montrerErreur(v, r.erreur)
-      })
-  })
+  remplirJauges(
+    v.jauges,
+    m.jauges,
+    m.mode,
+    (quoi, valeur) => {
+      v.jauges.classList.add('en-attente')
+      void window.berger
+        .demander<{ erreur?: string }>('berger:agent-regler', { adresse, quoi, valeur })
+        .then((r) => {
+          v.jauges.classList.remove('en-attente')
+          if (r.erreur) montrerErreur(v, r.erreur)
+        })
+    },
+    m.artefact ?? null
+  )
   majEntete(v.entete, m.session ? m.jauges : null)
   if (m.remise) {
     v.noeuds.clear()
