@@ -4,6 +4,8 @@ export type Jauge = { pct: number; remise: number | null; age: number }
 export type Jauges = {
   modele: string | null
   effort: string | null
+  version: string | null
+  dossier: string | null
   contexte: Jauge | null
   cinqHeures: Jauge | null
   semaine: Jauge | null
@@ -41,6 +43,8 @@ export function lireJauges(texte: string, date: number, maintenant: number): Jau
   return {
     modele: texteOu(objet(objet(brut)['model'])['display_name']),
     effort: texteOu(objet(objet(brut)['effort'])['level']),
+    version: texteOu(objet(brut)['version']),
+    dossier: texteOu(objet(objet(brut)['workspace'])['project_dir']) ?? texteOu(objet(brut)['cwd']),
     contexte: jauge(objet(brut)['context_window']),
     cinqHeures: jauge(limites['five_hour']),
     semaine: jauge(limites['seven_day'])

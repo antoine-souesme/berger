@@ -35,6 +35,7 @@ import {
 } from './agent-groupes'
 import { etat, ouvrirChemins, redessiner } from './etat'
 import { icone, momentane } from './icones'
+import { COULEUR_AGENT } from '../../shared/libelles'
 import { copierSelection } from './terminal'
 
 // Un message envoyé que Claude n'a pas encore pris. Ses fichiers : le journal
@@ -56,6 +57,7 @@ type Vue = {
   saisie: HTMLTextAreaElement
   envoyer: HTMLButtonElement
   arreter: HTMLButtonElement
+  entete: HTMLElement
   noeuds: Map<string, HTMLElement>
   elements: Map<string, Element>
   travail: { el: HTMLElement; action: HTMLElement; duree: HTMLElement }
@@ -347,10 +349,11 @@ function recevoir(
         if (r.erreur) montrerErreur(v, r.erreur)
       })
   })
+  majEntete(v.entete, m.session ? m.jauges : null)
   if (m.remise) {
     v.noeuds.clear()
     v.elements.clear()
-    v.fil.replaceChildren(...v.attentes.map((a) => a.el))
+    v.fil.replaceChildren(v.entete, ...v.attentes.map((a) => a.el))
     if (!m.session) v.fil.prepend(el('div', 'agent-note', 'Session de Claude Code introuvable'))
   }
   // À la reprise, seuls les derniers messages peuvent être ceux qui attendent.
@@ -458,6 +461,25 @@ function carteChoix(v: Vue, adresse: string, choix: Choix | null): HTMLElement {
     c.append(b)
   }
   return c
+}
+
+// En tête du fil, comme au lancement de Claude Code : version, modèle et
+// effort, dossier. Défile avec la conversation.
+function creerEntete(): HTMLElement {
+  const e = el('div', 'agent-entete')
+  e.hidden = true
+  const lignes = el('div', 'agent-entete-lignes')
+  lignes.append(el('div', 'agent-entete-titre'), el('div'), el('div'))
+  e.append(icone('bot', COULEUR_AGENT, 30), lignes)
+  return e
+}
+
+function majEntete(e: HTMLElement, j: Jauges | null): void {
+  e.hidden = !j?.modele && !j?.dossier
+  const [titre, modele, dossier] = [...e.querySelector('.agent-entete-lignes')!.children]
+  titre.replaceChildren('Claude Code', ...(j?.version ? [el('span', '', ` v${j.version}`)] : []))
+  modele.textContent = [j?.modele, j?.effort && `effort ${j.effort}`].filter(Boolean).join(' · ')
+  dossier.textContent = j?.dossier ?? ''
 }
 
 function montrerErreur(v: Vue, texte: string): void {
@@ -706,6 +728,7 @@ function creer(adresse: string): Vue {
     joints: creerJoints(racine, saisie),
     recherche: creerRecherche(fil, () => donnerClavierAgent(adresse)),
     rappel: 0,
+    entete: creerEntete(),
     commandes: creerCommandes(adresse, saisie),
     jauges: el('div', 'agent-jauges'),
     depart: null,
@@ -795,7 +818,7 @@ function creer(adresse: string): Vue {
   if (brouillon) poserBrouillon(v, brouillon)
   brouillons.delete(adresse)
   attentesDe.set(adresse, v.attentes)
-  fil.append(...v.attentes.map((a) => a.el))
+  fil.append(v.entete, ...v.attentes.map((a) => a.el))
   vues.set(adresse, v)
   majAnimations(v)
   racine.classList.toggle('en-pause', !document.hasFocus())

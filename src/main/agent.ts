@@ -24,6 +24,7 @@ import { INTEGREES } from '../shared/commandes'
 import { commandeLancement, comptesDe, type Compte } from '../shared/comptes'
 import { lireSousAgent, type SousAgent } from '../shared/sous-agents'
 import { lireJauges, type Jauges } from '../shared/jauges'
+import { dossierAffiche } from '../shared/libelles'
 import {
   lireChoix,
   lireEntrees,
@@ -146,6 +147,7 @@ async function etatDe(id: string): Promise<{ cle: string; jauges: Jauges | null 
   try {
     const { mtimeMs } = await stat(chemin)
     const jauges = lireJauges(await readFile(chemin, 'utf8'), mtimeMs, Date.now())
+    if (jauges.dossier) jauges.dossier = dossierAffiche(jauges.dossier, homedir())
     return { cle: `${id}/${mtimeMs}/${Math.floor(Date.now() / 60_000)}`, jauges }
   } catch {
     return { cle: '', jauges: null }

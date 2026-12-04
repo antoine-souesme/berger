@@ -1119,3 +1119,37 @@
     display: none;
   }
 }
+/* En-tête de la conversation, en haut du fil : il défile avec elle. */
+.agent-entete {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 4px 2px 6px;
+  font-family: var(--agent-police-code);
+  font-size: var(--agent-taille-code);
+  line-height: 1.5;
+  color: var(--gris-clair);
+  user-select: text;
+}
+.agent-entete[hidden] {
+  display: none;
+}
+.agent-entete > svg {
+  flex-shrink: 0;
+}
+.agent-entete-lignes {
+  min-width: 0;
+}
+.agent-entete-lignes > div {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.agent-entete-titre {
+  color: var(--vif);
+  font-weight: 600;
+}
+.agent-entete-titre span {
+  color: var(--gris-clair);
+  font-weight: 400;
+}
