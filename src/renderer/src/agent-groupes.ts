@@ -5,8 +5,7 @@ import {
   estModification,
   groupable,
   nombreActions,
-  resumeGroupe,
-  resumeModifs
+  resumeGroupe
 } from '../../shared/groupes-actions'
 import { icone, roue } from './icones'
 
@@ -52,6 +51,7 @@ function creerGroupe(): HTMLElement {
     icone('wrench', 'var(--gris-clair)'),
     el('span', 'agent-groupe-nombre'),
     el('span', 'agent-resume'),
+    el('span', 'agent-comptes-diff'),
     el('span', 'agent-fin')
   )
   d.append(s, el('div', 'agent-groupe-liste'))
@@ -62,68 +62,10 @@ function creerGroupe(): HTMLElement {
 const liste = (g: HTMLElement): HTMLElement =>
   g.querySelector(':scope > details > .agent-groupe-liste')!
 
-// Les modifications de fichiers qui se suivent : une ligne repliée « Modifié
-// 3 fichiers +18 −3 », qui déplie leurs diffs.
-function creerModifs(): HTMLElement {
-  const g = el('div', 'agent-modifs')
-  const d = document.createElement('details')
-  const s = document.createElement('summary')
-  const chevron = icone('chevron-right', 'var(--gris)', 12)
-  chevron.classList.add('chevron')
-  s.append(
-    el('span', 'agent-modifs-verbe'),
-    el('span', 'agent-modifs-cible'),
-    el('span', 'agent-comptes-diff'),
-    chevron,
-    el('span', 'agent-fin')
-  )
-  d.append(s, el('div', 'agent-groupe-liste'))
-  g.append(d)
-  return g
-}
-
-function majModifs(g: HTMLElement, elements: Map<string, Element>): void {
-  const outils = [...liste(g).children].flatMap((n) => {
-    const e = elements.get((n as HTMLElement).dataset['id'] ?? '')
-    return e?.type === 'outil' ? [e] : []
-  })
-  if (!outils.length) return
-  // Une modification ratée ne compte pas, sauf s'il n'y a qu'elles.
-  const faites = outils.filter((o) => !o.erreur)
-  const r = resumeModifs(faites.length ? faites : outils)
-  const s = g.querySelector<HTMLElement>(':scope > details > summary')!
-  s.querySelector('.agent-modifs-verbe')!.textContent = r.verbe
-  s.querySelector('.agent-modifs-cible')!.textContent = r.cible
-  const comptes = s.querySelector('.agent-comptes-diff')!
-  comptes.replaceChildren(
-    ...(r.plus ? [el('span', 'plus', `+${r.plus}`)] : []),
-    ...(r.moins ? [el('span', 'moins', `−${r.moins}`)] : [])
-  )
-  // Seulement pendant l'écriture, ou après un échec : une roue ou une croix.
-  const enCours = outils.find((o) => o.resultat === null)
-  const echec = outils.find((o) => o.erreur)
-  const etat = enCours ? 'cours' : echec ? 'echec' : 'fini'
-  if (g.dataset['etat'] !== etat) {
-    g.dataset['etat'] = etat
-    s.querySelector('.agent-fin')!.replaceChildren(
-      ...(enCours || echec ? [marqueFin((enCours ?? echec)!)] : [])
-    )
-  }
-}
-
 // Un outil qui vient d'être dessiné rejoint le groupe juste avant lui, ou forme
-// un groupe avec l'action qui le précède. Une modification rejoint la ligne
-// des modifications juste avant, ou en ouvre une.
+// un groupe avec l'action qui le précède (modifications de fichiers comprises).
 export function rangerOutil(n: HTMLElement, e: Outil, elements: Map<string, Element>): void {
   n.dataset['id'] = e.id
-  if (estModification(e) && !e.parMoi) {
-    const avant = n.previousElementSibling as HTMLElement | null
-    const g = avant?.classList.contains('agent-modifs') ? avant : creerModifs()
-    if (g !== avant) n.before(g)
-    liste(g).append(n)
-    majModifs(g, elements)
-    return
-  }
   if (!groupable(e)) return
   n.dataset['groupable'] = '1'
   const avant = n.previousElementSibling as HTMLElement | null
@@ -140,9 +82,8 @@ export function rangerOutil(n: HTMLElement, e: Outil, elements: Map<string, Elem
 
 // L'outil a changé (fini, échoué) : l'en-tête de son groupe suit.
 export function majGroupeDe(n: HTMLElement, elements: Map<string, Element>): void {
-  const g = n.parentElement?.closest<HTMLElement>('.agent-groupe, .agent-modifs')
-  if (g?.classList.contains('agent-modifs')) majModifs(g, elements)
-  else if (g) majGroupe(g, elements)
+  const g = n.parentElement?.closest<HTMLElement>('.agent-groupe')
+  if (g) majGroupe(g, elements)
 }
 
 export function majGroupe(g: HTMLElement, elements: Map<string, Element>): void {
@@ -159,6 +100,14 @@ export function majGroupe(g: HTMLElement, elements: Map<string, Element>): void 
   s.querySelector('.agent-resume')!.textContent = enCours
     ? enCours.resume || enCours.nom
     : resumeGroupe(outils.map((o) => o.nom))
+  // Les lignes changées par les modifications réussies du groupe.
+  const modifs = outils.filter((o) => estModification(o) && !o.erreur)
+  const plus = modifs.reduce((t, o) => t + (o.diff?.plus ?? 0), 0)
+  const moins = modifs.reduce((t, o) => t + (o.diff?.moins ?? 0), 0)
+  s.querySelector('.agent-comptes-diff')!.replaceChildren(
+    ...(plus ? [el('span', 'plus', `+${plus}`)] : []),
+    ...(moins ? [el('span', 'moins', `−${moins}`)] : [])
+  )
   const dessin = dessinOutil(dernier.nom)
   if (g.dataset['icone'] !== dessin) {
     g.dataset['icone'] = dessin
@@ -182,10 +131,6 @@ export function nettoyerGroupes(fil: HTMLElement, elements: Map<string, Element>
   for (const g of fil.querySelectorAll<HTMLElement>(':scope > .agent-groupe')) {
     if (!liste(g).children.length) g.remove()
     else majGroupe(g, elements)
-  }
-  for (const g of fil.querySelectorAll<HTMLElement>(':scope > .agent-modifs')) {
-    if (!liste(g).children.length) g.remove()
-    else majModifs(g, elements)
   }
 }
 

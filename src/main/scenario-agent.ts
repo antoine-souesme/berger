@@ -14,7 +14,7 @@ import { spawnSync } from 'child_process'
 import type { BrowserWindow } from 'electron'
 import { terminauxDeLArbre } from '../shared/spaces'
 
-// BERGER_SCENARIO=agent BERGER_DONNEES=<dossier à part> BERGER_SCENARIO_ETAPES=blanc|base,…  (infos : une commande inconnue devient une note)
+// BERGER_SCENARIO=agent BERGER_DONNEES=<dossier à part> BERGER_SCENARIO_ETAPES=blanc|base|lisibilite,…  (infos : une commande inconnue devient une note)
 //   La vue agent, dans un space créé puis fermé et un dossier `berger-essai…`.
 //   Le dossier de données à part ouvre un workspace vide : aucun terminal
 //   d'Antoine n'est affiché (refusé sinon). `blanc` vérifie l'adresse et
@@ -220,6 +220,7 @@ export async function jouerAgent(o: {
       if (etapes.includes('fichiers')) await fichiers(outils)
       if (etapes.includes('file')) await file(outils)
       if (etapes.includes('groupes')) await groupes(outils)
+      if (etapes.includes('lisibilite')) await lisibilite(outils)
       if (etapes.includes('compact')) await compact(outils)
       if (etapes.includes('image-file')) await imageFile(outils)
       if (etapes.includes('touches')) await touches(outils)
@@ -1001,6 +1002,93 @@ async function groupes(x: Outils): Promise<void> {
   await x.capture('groupe-deplie')
 }
 
+// Lisibilité (spec, point 13) : pied de la réponse, réponse
+// mise en forme, commande échouée ouverte, réflexion, message épinglé.
+async function lisibilite(x: Outils): Promise<void> {
+  for (const f of ['un', 'deux']) writeFileSync(join(x.dossier, `${f}.txt`), `${f}\n`)
+  await x.ecrire(
+    'Avec l’outil Read, lis un.txt puis deux.txt. Puis avec l’outil Edit remplace « deux » par « trois » dans deux.txt. Puis lance avec l’outil Bash la commande `ls fichier-absent`. Ensuite réponds avec un titre « Bilan », une liste de deux points, un tableau de deux lignes (fichier, contenu), une citation courte, et le mot `un` en code dans une phrase.'
+  )
+  await x.attendre('au travail', `P.querySelector('.vue-agent.au-travail')`, 30_000)
+  x.note(
+    `champ au travail : ${JSON.stringify(await x.panneau(`P.querySelector('.agent-saisie textarea').placeholder`))}`
+  )
+  // La modification demande l'autorisation : la première option l'accorde.
+  for (let i = 0; i < 360; i++) {
+    if (
+      await x.panneau<boolean>(
+        `[...P.querySelectorAll('.agent-texte')].some((t) => t.querySelector('table'))`
+      )
+    )
+      break
+    if (await x.panneau<boolean>(`!!P.querySelector('.agent-option:enabled')`)) {
+      await x.capture('lisibilite-demande')
+      await x.cliquer('.agent-option')
+    }
+    await x.pause(500)
+  }
+  await x.repos()
+  await x.pause(800)
+  const releve = (): Promise<string> =>
+    x.panneau<string>(`JSON.stringify({
+      pied: P.querySelector('.agent-pied-reponse .agent-pied-infos')?.innerText,
+      reflexions: [...P.querySelectorAll('.agent-reflexion')].map((r) => r.innerText),
+      groupes: [...P.querySelectorAll('.agent-groupe > details > summary')].map((g) => g.innerText),
+      echec: [...P.querySelectorAll('.agent-outil')].filter((o) => o.querySelector('.sortie-echec')).map((o) => [o.querySelector('summary').innerText, o.querySelector('details').open]),
+      largeur: P.querySelector('.agent-texte')?.getBoundingClientRect().width
+    })`)
+  x.note(`fini : ${await releve()}`)
+  await x.capture('lisibilite-fini')
+  // Le réglage « Largeur limitée », allumé puis remis (dossier de données à part).
+  const reglages = join(process.env['BERGER_DONNEES'] ?? '', 'reglages.json')
+  const largeur = (): Promise<number> =>
+    x.panneau<number>(`Math.round(P.querySelector('.agent-texte').getBoundingClientRect().width)`)
+  const libre = await largeur()
+  writeFileSync(reglages, JSON.stringify({ vueAgent: { largeurLimitee: true } }))
+  await x.pause(1200)
+  const limitee = await largeur()
+  await x.capture('lisibilite-largeur-limitee')
+  writeFileSync(reglages, '{}')
+  await x.pause(1200)
+  x.note(`largeur : libre ${libre}, limitée ${limitee}, remise ${await largeur()}`)
+  await x.panneau(
+    `(() => { const t = [...P.querySelectorAll('.agent-texte')].at(-1); t.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); return 1 })()`
+  )
+  await x.pause(300)
+  x.note(
+    `survol : ${await x.panneau(`P.querySelector('.agent-pied-reponse')?.classList.contains('survol')`)}`
+  )
+  await x.capture('lisibilite-pied')
+  // Un deuxième tour, puis le fil remonté : le premier message s'épingle.
+  await x.ecrire('Réponds seulement OK')
+  await x.attendre(
+    'deuxième réponse',
+    `[...P.querySelectorAll('.agent-texte')].some((t) => t.innerText.trim() === 'OK')`,
+    120_000
+  )
+  await x.repos()
+  // Le pied du premier tour, au survol, au-dessus du message suivant.
+  await x.panneau(
+    `(() => { const p = P.querySelector('.agent-pied-reponse'); p.scrollIntoView({ block: 'center' }); p.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); return 1 })()`
+  )
+  await x.pause(400)
+  await x.capture('lisibilite-pied-suivant')
+  await x.panneau(
+    `(() => { const f = P.querySelector('.agent-fil'); const m = P.querySelector('.agent-fil > .agent-moi'); f.scrollTop = m.offsetTop + m.offsetHeight + 30; return 1 })()`
+  )
+  await x.pause(500)
+  x.note(
+    `épinglé : ${await x.panneau(`JSON.stringify({ visible: !P.querySelector('.agent-epingle').hidden, texte: P.querySelector('.agent-epingle-texte')?.innerText })`)}`
+  )
+  await x.capture('lisibilite-epingle')
+  const avant = await x.panneau<number>(`P.querySelector('.agent-fil').scrollTop`)
+  await x.cliquer('.agent-epingle-barre .agent-icone', 1)
+  await x.pause(900)
+  x.note(
+    `message suivant : ${avant} → ${await x.panneau(`P.querySelector('.agent-fil').scrollTop`)}`
+  )
+}
+
 // /compact résume la conversation : la vue le montre, puis repart.
 async function compact(x: Outils): Promise<void> {
   await x.ecrire('Réponds seulement OK')
@@ -1060,9 +1148,9 @@ async function diffs(x: Outils): Promise<void> {
   )
   await accepter(1)
   await x.repos()
-  // Les modifications sont repliées sous leur ligne : dépliées pour lire les diffs.
-  await x.panneau(`P.querySelectorAll('.agent-modifs > details').forEach((d) => (d.open = true))`)
-  x.note(`ligne : ${JSON.stringify(await x.textes('.agent-modifs > details > summary'))}`)
+  // Les modifications sont repliées dans leur groupe : dépliées pour lire les diffs.
+  await x.panneau(`P.querySelectorAll('.agent-fil details').forEach((d) => (d.open = true))`)
+  x.note(`groupe : ${JSON.stringify(await x.textes('.agent-groupe > details > summary'))}`)
   x.note(`numéros : ${JSON.stringify(await x.textes('.agent-ligne .numero'))}`)
   x.note(`lignes : ${JSON.stringify(await x.textes('.agent-ligne .code'))}`)
   x.note(
@@ -1073,10 +1161,8 @@ async function diffs(x: Outils): Promise<void> {
   )
   await accepter(2)
   await x.repos()
-  await x.panneau(`P.querySelectorAll('.agent-modifs > details').forEach((d) => (d.open = true))`)
-  x.note(
-    `lignes de modification : ${JSON.stringify(await x.textes('.agent-modifs > details > summary'))}`
-  )
+  await x.panneau(`P.querySelectorAll('.agent-fil details').forEach((d) => (d.open = true))`)
+  x.note(`groupes : ${JSON.stringify(await x.textes('.agent-groupe > details > summary'))}`)
   x.note(`reste : ${JSON.stringify(await x.textes('.agent-reste'))}`)
   await x.pause(800)
   await x.capture('71-diffs')

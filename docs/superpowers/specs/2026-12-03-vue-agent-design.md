@@ -227,6 +227,47 @@ arrière-plan et qui tournent encore.
 - Seules celles de la conversation principale ; celles des sous-agents restent
   dans leur conversation.
 
+### 13. Lisibilité (demandée et validée le 4 décembre 2026)
+
+Reprise de ce que la vue de conversation de VS Code fait bien. Maquette :
+https://claude.ai/artifact/NxaxXsNRGWwnM92rV8HLaD (privée), validée avec une
+retouche : la ligne d'un tour replié et la réflexion gardent la taille du texte,
+seulement en gris.
+
+1. Réponses : titres plus sobres (sans trait dessous), gras adouci, listes
+   aérées, tableaux encadrés qui défilent dans leur cadre, citations sur fond
+   léger, code dans le texte sur fond léger. Réglage « Largeur limitée » de la
+   rubrique « Vue agent » (`vueAgent.largeurLimitee`, éteint au départ, demandé
+   le 4 décembre 2026) : la conversation (fil, champ et ce qui l'entoure) tient
+   dans 760 px de large, centrée.
+2. Abandonné le 4 décembre 2026 (essayé, pas aimé) : le travail d'un tour fini
+   ne se replie pas, tout reste affiché.
+3. Abandonné le 4 décembre 2026 : les actions gardent exactement leur style
+   d'avant (carte encadrée, taille et couleur du texte).
+   Les modifications de fichiers rejoignent les groupes d'actions, à leur place
+   dans l'ordre (demandé le 4 décembre 2026) : « 4 actions · 2 fichiers lus ·
+   1 modification · 1 commande +1 −1 ». Leur diff s'ouvre au clic. La ligne à
+   part « Modifié 3 fichiers +18 −3 » est retirée.
+4. Sous la réponse d'un tour fini (un message d'Antoine suivi plus tard d'un
+   autre, ou Claude au repos ; la réponse : les textes qui terminent le tour), au survol : heure, durée du tour, modèle,
+   tokens écrits par Claude dans le tour, et « Copier la réponse » (le texte de
+   la réponse finale, en Markdown).
+5. Le message d'Antoine dont on lit la suite reste épinglé en haut du fil quand
+   il est sorti de l'écran, avec son heure ; un clic y ramène. Deux flèches
+   passent au message précédent ou suivant, aussi par ⌃⌥↑ et ⌃⌥↓ (⌥⌘↑ et ⌥⌘↓
+   changent déjà de panneau dans Berger). Le message épinglé tient sur une
+   seule ligne, coupée : un long message ne cache jamais la réponse (défaut
+   relevé chez l'extension VS Code de Claude Code).
+6. Une commande qui échoue s'ouvre seule (une fois), avec son code de sortie et
+   sa durée dans la ligne. Les journaux n'ont pas les couleurs du terminal
+   (vérifié) : la sortie est en couleur normale, les lignes qui commencent par
+   ✓ en vert et par ✗ en rouge.
+7. La réflexion de Claude : une ligne grise « A réfléchi 8 s », de la taille du
+   texte. Les journaux d'Antoine n'ont presque jamais le texte de la réflexion
+   (vérifié : vide, seule la signature) : la ligne ne se déplie que s'il y en a.
+   Une réflexion vide juste après un outil n'est pas montrée (elle couperait les
+   groupes d'actions). Sa durée : le temps depuis l'entrée précédente du journal.
+
 ## Approches
 
 **Le terminal reste la seule session (proposée).** Berger lit le journal que

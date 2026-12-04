@@ -32,6 +32,9 @@ import { creerPermissions, creerReprise, type Ecran } from './agent-ecrans'
 import { commandeReprise, estCommandePermissions } from '../../shared/reprise'
 import { creerJoints, pastilleFichier, type Joints } from './agent-fichiers'
 import { derouler } from './agent-deroule'
+import { creerTours, type Tours } from './agent-tours'
+import { creerEpingle, type Epingle } from './agent-epingle'
+import { dureeCommande, sortieCommande, texteReflexion } from '../../shared/tours'
 import {
   dessinOutil,
   majGroupeDe,
@@ -90,6 +93,9 @@ type Vue = {
   questionVue: string | null
   choix: string | null // la carte affichée, refaite seulement si elle change
   ecran: Ecran | null // `/resume` ou `/permissions`, à la place de la conversation
+  tours: Tours
+  epingle: Epingle
+  travaille: boolean | null // l'état vu par les tours
 }
 
 const CLE = 'berger.vue-agent'
@@ -234,9 +240,51 @@ function remplir(n: HTMLElement, e: Element): void {
   } else if (e.type === 'note') {
     n.className = 'agent-note'
     n.textContent = e.texte
+  } else if (e.type === 'reflexion') {
+    remplirReflexion(n, e)
   } else {
     remplirOutil(n, e)
   }
+}
+
+// « A réfléchi 8 s » ; le texte de la réflexion se déplie, quand le journal l'a.
+function remplirReflexion(n: HTMLElement, e: Extract<Element, { type: 'reflexion' }>): void {
+  if (n.dataset['rempli']) return
+  n.dataset['rempli'] = '1'
+  n.className = 'agent-reflexion'
+  const ligne = [icone('ampoule', 'var(--gris-clair)'), el('span', '', texteReflexion(e.duree))]
+  if (!e.texte) {
+    const seule = el('div', 'agent-reflexion-ligne')
+    seule.append(...ligne)
+    return void n.replaceChildren(seule)
+  }
+  const d = document.createElement('details')
+  const s = document.createElement('summary')
+  const chevron = icone('chevron-right', 'currentColor', 12)
+  chevron.classList.add('chevron')
+  s.append(...ligne, chevron)
+  d.append(s, el('div', 'agent-reflexion-texte', e.texte))
+  n.replaceChildren(d)
+}
+
+// Une commande échouée : son code et sa durée dans la ligne, sa sortie avec
+// ses lignes réussies et ratées en couleur, et elle s'ouvre (une fois).
+function montrerEchec(n: HTMLElement, d: HTMLDetailsElement, e: Outil): void {
+  if (n.dataset['echec']) return
+  n.dataset['echec'] = '1'
+  const sortie = sortieCommande(e.resultat ?? '')
+  const infos = [
+    sortie.code !== null ? `code ${sortie.code}` : null,
+    e.moment && e.fin ? dureeCommande(e.fin - e.moment) : null
+  ].filter(Boolean)
+  if (infos.length)
+    n.querySelector('.agent-fin')?.before(el('span', 'agent-sortie-infos', infos.join(' · ')))
+  const pre = el('pre', 'agent-resultat sortie-echec')
+  pre.append(
+    ...sortie.lignes.map((l) => el('span', l.sorte ? `ligne-${l.sorte}` : '', `${l.texte}\n`))
+  )
+  d.append(pre)
+  d.open = true
 }
 
 // Un outil déjà dessiné n'est pas refait : sinon ses animations repartiraient.
@@ -247,7 +295,8 @@ function remplirOutil(n: HTMLElement, e: Outil): void {
     n.className = 'agent-outil'
     n.dataset['icone'] = dessin
     const d = document.createElement('details')
-    d.open = !!e.diff || !!e.parMoi
+    // Le diff d'une modification s'ouvre au clic.
+    d.open = !!e.parMoi
     const s = document.createElement('summary')
     s.title = e.nom
     const fin = el('span', 'agent-fin')
@@ -290,6 +339,8 @@ function remplirOutil(n: HTMLElement, e: Outil): void {
   }
   n.classList.toggle('en-cours', e.resultat === null)
   const d = n.querySelector('details')!
+  if (e.erreur && e.nom === 'Bash' && e.resultat && !d.querySelector('.agent-resultat'))
+    return montrerEchec(n, d, e)
   // Sous une modification, seul un échec a quelque chose à dire.
   if (e.resultat && (!e.diff || e.erreur) && !d.querySelector('.agent-resultat'))
     d.append(el('pre', `agent-resultat ${e.erreur ? 'erreur' : 'resultat'}`, e.resultat))
@@ -403,7 +454,7 @@ function recevoir(
     v.elements.clear()
     // Une erreur tout juste montrée (relance manquée) reste jusqu'à son effacement.
     const erreurs = [...v.fil.querySelectorAll(':scope > .agent-note.erreur')]
-    v.fil.replaceChildren(v.entete, ...v.attentes.map((a) => a.el), ...erreurs)
+    v.fil.replaceChildren(v.epingle.el, v.entete, ...v.attentes.map((a) => a.el), ...erreurs)
     if (!m.session) v.fil.prepend(el('div', 'agent-note', 'Session de Claude Code introuvable'))
   }
   // À la reprise, seuls les derniers messages peuvent être ceux qui attendent.
@@ -426,6 +477,7 @@ function recevoir(
       const bulle = i >= 0 ? v.attentes.splice(i, 1)[0].el : null
       neuf = !bulle
       n = bulle ?? document.createElement('div')
+      n.dataset['id'] = e.id
       v.noeuds.set(e.id, n)
       const premiere = v.attentes[0]?.el
       if (premiere) v.fil.insertBefore(n, premiere)
@@ -450,6 +502,7 @@ function recevoir(
     n.remove()
   }
   nettoyerGroupes(v.fil, v.elements)
+  majTours(v, adresse)
   const carte = m.bloque ? JSON.stringify(m.choix) : null
   if (carte !== v.choix) {
     v.choix = carte
@@ -875,15 +928,11 @@ function majTravail(v: Vue, adresse: string): void {
   // Pas l'attribut hidden : elle garde sa place et s'efface en douceur.
   v.travail.el.classList.toggle('fermee', !travaille)
   v.el.classList.toggle('au-travail', travaille)
-  // Au repos, la suggestion de Claude (→ la reprend) ; au travail, les
-  // raccourcis du moment. Rappelés dans le champ vide.
+  // Au repos, la suggestion de Claude (→ la reprend), grisée dans le champ vide.
   v.suggestion = travaille || v.attentes.length || v.choix ? null : suggestionTerminal(adresse)
-  v.saisie.placeholder = travaille
-    ? '⌃↵ pour envoyer tout de suite · Échap pour arrêter'
-    : v.suggestion
-      ? `${v.suggestion}  →`
-      : ''
+  v.saisie.placeholder = v.suggestion ? `${v.suggestion}  →` : ''
   suivreGroupesActifs(v.fil, travaille)
+  if (v.travaille !== travaille) majTours(v, adresse)
   envoyerRetenus(adresse)
   if (!travaille) return
   // Pendant /compact, le journal ne dit rien avant la fin.
@@ -895,10 +944,22 @@ function majTravail(v: Vue, adresse: string): void {
     .join(' · ')
 }
 
+// Les réponses des tours finis ont leur pied ; le message épinglé suit ce qui a bougé.
+function majTours(v: Vue, adresse: string): void {
+  const travaille = relances.has(adresse) || etat().vue.terminaux[adresse]?.agent === 'travail'
+  v.travaille = travaille
+  v.tours.maj(travaille)
+  v.epingle.maj()
+}
+
 const majAnimations = (v: Vue): void => {
   v.el.classList.toggle(
     'sans-animations',
     !(reglagesActuels()?.reglages.vueAgent.animations ?? true)
+  )
+  v.el.classList.toggle(
+    'largeur-limitee',
+    reglagesActuels()?.reglages.vueAgent.largeurLimitee ?? false
   )
 }
 
@@ -911,6 +972,7 @@ function creer(adresse: string): Vue {
   const saisie = document.createElement('textarea')
   saisie.rows = 1
   saisie.setAttribute('aria-label', 'Message à Claude')
+  const elements = new Map<string, Element>()
   const v: Vue = {
     el: racine,
     fil,
@@ -920,7 +982,7 @@ function creer(adresse: string): Vue {
       void envoyerMessage(v, adresse)
     }),
     noeuds: new Map(),
-    elements: new Map(),
+    elements,
     travail: creerTravail(),
     debutTour: null,
     envoyeA: null,
@@ -946,7 +1008,12 @@ function creer(adresse: string): Vue {
     derniersFonds: '',
     questionVue: null,
     choix: null,
-    ecran: null
+    ecran: null,
+    tours: creerTours(fil, elements),
+    epingle: creerEpingle(fil, elements, () => {
+      v.main = performance.now()
+    }),
+    travaille: null
   }
   // Seul un geste d'Antoine décroche le fil du bas. Fenêtre derrière une autre ou
   // ralentie, une glissade peut s'arrêter à mi-chemin : le fil suit quand même.
@@ -1045,6 +1112,13 @@ function creer(adresse: string): Vue {
     if (ev.ctrlKey) forcer(v, adresse)
     else void envoyerMessage(v, adresse)
   })
+  // ⌃⌥↑ et ⌃⌥↓ : le message précédent ou suivant (⌥⌘ change de panneau).
+  racine.addEventListener('keydown', (ev) => {
+    if (!ev.ctrlKey || !ev.altKey || ev.metaKey || ev.shiftKey) return
+    if (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return
+    ev.preventDefault()
+    v.epingle.aller(ev.key === 'ArrowUp' ? -1 : 1)
+  })
   // Échap coupe Claude, sauf s'il ferme d'abord une liste ou la recherche.
   racine.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape' || ev.defaultPrevented || ev.isComposing) return
@@ -1072,7 +1146,7 @@ function creer(adresse: string): Vue {
   if (brouillon) poserBrouillon(v, brouillon)
   brouillons.delete(adresse)
   attentesDe.set(adresse, v.attentes)
-  fil.append(v.entete, ...v.attentes.map((a) => a.el))
+  fil.append(v.epingle.el, v.entete, ...v.attentes.map((a) => a.el))
   vues.set(adresse, v)
   v.el.classList.toggle('relance', relances.has(adresse))
   majAnimations(v)

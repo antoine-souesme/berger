@@ -38,6 +38,7 @@ export type Reglages = {
   vueAgent: {
     vueParDefaut: VuePanneau
     animations: boolean
+    largeurLimitee: boolean // la conversation tient dans 760 px, centrée
     police: string | null
     taille: number
     graisse: number
@@ -93,6 +94,7 @@ export const REGLAGES_PAR_DEFAUT: Reglages = {
   vueAgent: {
     vueParDefaut: 'terminal',
     animations: true,
+    largeurLimitee: false,
     police: null,
     taille: 13,
     graisse: 400,
@@ -172,6 +174,7 @@ export function lireReglages(brut: unknown): Reglages {
     vueAgent: {
       vueParDefaut: v['vueParDefaut'] === 'agent' ? 'agent' : d.vueAgent.vueParDefaut,
       animations: booleen(v['animations'], d.vueAgent.animations),
+      largeurLimitee: booleen(v['largeurLimitee'], d.vueAgent.largeurLimitee),
       police: fichier(v['police']),
       taille: entier(v['taille'], 8, 32, d.vueAgent.taille),
       graisse: graisse(v['graisse'], d.vueAgent.graisse),

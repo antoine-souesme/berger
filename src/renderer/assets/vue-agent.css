@@ -266,53 +266,6 @@
 .agent-fin {
   display: grid;
 }
-/* Les modifications de fichiers : une ligne sans carte, « Modifié 3 fichiers
-   +18 −3 › », qui déplie les diffs. */
-.agent-modifs > details > summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: fit-content;
-  max-width: 100%;
-  padding: 2px 0;
-  cursor: pointer;
-  list-style: none;
-}
-.agent-modifs > details > summary::-webkit-details-marker {
-  display: none;
-}
-.agent-modifs-verbe {
-  flex-shrink: 0;
-  color: var(--gris-clair);
-}
-.agent-modifs-cible {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--vif);
-}
-.agent-modifs .agent-comptes-diff {
-  font-size: inherit;
-}
-.agent-modifs > details > summary > .chevron {
-  flex-shrink: 0;
-  transition: transform 150ms ease-out;
-}
-.agent-modifs > details[open] > summary > .chevron {
-  transform: rotate(90deg);
-}
-.agent-modifs > details > summary:hover .agent-modifs-cible {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.agent-modifs .agent-groupe-liste {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 8px 0 0;
-  border: 0;
-}
 .agent-fin {
   width: 14px;
   height: 14px;
@@ -1588,4 +1541,251 @@
 .agent-entete-titre span {
   color: var(--gris-clair);
   font-weight: 400;
+}
+
+/* Lisibilité (spec, point 13). Réglage « Largeur limitée » : la conversation
+   tient dans 760 px, centrée. */
+.agent-fil {
+  position: relative;
+}
+.vue-agent.largeur-limitee {
+  --marge-agent: max(12px, calc((100% - 760px) / 2));
+}
+.largeur-limitee > .agent-fil {
+  padding-inline: max(20px, calc((100% - 760px) / 2));
+}
+.largeur-limitee > :is(.agent-saisie, .agent-joints, .agent-sous-agents, .agent-fonds),
+.largeur-limitee > .agent-pied > .agent-choix {
+  margin-inline: var(--marge-agent);
+}
+.largeur-limitee > :is(.agent-jauges, .agent-travail) {
+  margin-inline: calc(var(--marge-agent) + 4px);
+}
+
+/* 1. Les réponses : titres sobres, gras adouci, listes aérées, tableaux
+   encadrés qui défilent dans leur cadre, citations et code sur fond léger. */
+.agent-texte :is(h1, h2, h3, h4, h5, h6) {
+  padding: 0;
+  border: 0;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.agent-texte h1 {
+  font-size: 1.3em;
+}
+.agent-texte h2 {
+  font-size: 1.18em;
+}
+.agent-texte h3 {
+  font-size: 1.06em;
+}
+.agent-texte :is(h4, h5, h6) {
+  font-size: 1em;
+}
+.agent-texte :is(strong, b) {
+  font-weight: 600;
+  color: var(--vif);
+}
+.agent-texte :not(pre) > code {
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--vif) 9%, transparent);
+  color: var(--vif);
+  font-size: 0.9em;
+}
+.agent-texte table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--bord);
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: 8px;
+}
+.agent-texte :is(th, td) {
+  padding: 5px 12px;
+  border: 0;
+  text-align: left;
+  vertical-align: top;
+}
+.agent-texte th {
+  background: color-mix(in srgb, var(--vif) 5%, transparent);
+  font-weight: 600;
+}
+.agent-texte td {
+  border-top: 1px solid var(--bord);
+}
+.agent-texte blockquote {
+  padding: 6px 14px;
+  border-left: 3px solid var(--actif);
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--vif) 4%, transparent);
+  color: var(--gris-clair);
+}
+/* L'espace autour reste celui d'un paragraphe ; dedans, le fond serre le texte. */
+.agent-texte blockquote {
+  margin: 1em 0;
+}
+.agent-texte blockquote > * {
+  margin: 0.5em 0;
+}
+.agent-texte blockquote > :first-child {
+  margin-top: 0;
+}
+.agent-texte blockquote > :last-child {
+  margin-bottom: 0;
+}
+.agent-texte hr {
+  border: 0;
+  border-top: 1px solid var(--bord);
+}
+
+/* La réflexion, en gris. */
+.agent-reflexion {
+  color: var(--gris-clair);
+}
+
+/* 7. La réflexion : une ligne grise, de la taille du texte. */
+.agent-reflexion-ligne,
+.agent-reflexion summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  padding: 2px 0;
+  list-style: none;
+}
+.agent-reflexion summary {
+  cursor: pointer;
+}
+.agent-reflexion summary::-webkit-details-marker {
+  display: none;
+}
+.agent-reflexion summary:hover {
+  color: var(--vif);
+}
+.agent-reflexion .chevron {
+  transition: transform 150ms ease-out;
+}
+.agent-reflexion details[open] .chevron {
+  transform: rotate(90deg);
+}
+.agent-reflexion-texte {
+  margin: 4px 0 2px 22px;
+  padding-left: 12px;
+  border-left: 1px solid var(--bord);
+  font-style: italic;
+  white-space: pre-wrap;
+}
+
+/* 4. Le pied d'une réponse, au survol. */
+/* Une ligne basse, collée sous la réponse ; le message suivant garde son écart. */
+.agent-pied-reponse {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 18px;
+  margin-top: -16px;
+  line-height: 18px;
+  color: var(--gris-clair);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  transition: opacity 150ms ease-out;
+}
+.agent-pied-reponse.survol,
+.agent-pied-reponse:focus-within {
+  opacity: 1;
+}
+.agent-pied-copier {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--gris-clair);
+  font: inherit;
+  cursor: pointer;
+}
+.agent-pied-copier:hover {
+  background: var(--survol);
+  color: var(--vif);
+}
+
+/* 5. Le message épinglé en haut du fil. */
+.agent-epingle {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  height: 0;
+  margin-bottom: -20px;
+}
+.agent-epingle[hidden] {
+  display: none;
+}
+/* Le haut du fil a 14 px de marge : la barre la couvre aussi. */
+.agent-epingle-barre {
+  position: absolute;
+  top: -14px;
+  left: -10px;
+  right: -10px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 6px;
+  border: 1px solid var(--bord);
+  border-top: 0;
+  border-radius: 0 0 8px 8px;
+  background: var(--panneau);
+}
+.agent-epingle-texte {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--vif);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.agent-epingle-texte:hover {
+  background: var(--survol);
+}
+.agent-epingle-texte > :first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.agent-epingle-heure {
+  flex-shrink: 0;
+  color: var(--gris-clair);
+  font-size: 12px;
+}
+
+/* 6. Une commande échouée : son code et sa durée, ✓ en vert et ✗ en rouge. */
+.agent-sortie-infos {
+  flex-shrink: 0;
+  color: var(--rouge);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.agent-outil pre.sortie-echec {
+  color: var(--texte);
+}
+.sortie-echec .ligne-ok {
+  color: var(--vert);
+}
+.sortie-echec .ligne-echec {
+  color: var(--rouge);
 }
