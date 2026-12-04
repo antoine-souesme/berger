@@ -78,6 +78,7 @@ type Vue = {
   suggestion: string | null // le message que Claude propose, grisé dans son champ
   glisse: boolean // la conversation glisse vers le bas
   finGlisse: number
+  main: number // le dernier geste d'Antoine sur le fil (molette, touche, clic, recherche)
   haut: number // défilement, rendu quand le panneau est reposé
   derniersSous: string
   questionVue: string | null
@@ -807,23 +808,38 @@ function creer(adresse: string): Vue {
     suggestion: null,
     glisse: false,
     finGlisse: 0,
+    main: 0,
     haut: 0,
     derniersSous: '',
     questionVue: null,
     choix: null
   }
+  // Seul un geste d'Antoine décroche le fil du bas. Fenêtre derrière une autre ou
+  // ralentie, une glissade peut s'arrêter à mi-chemin : le fil suit quand même.
+  let appuye = false
   fil.addEventListener('scroll', () => {
-    if (fil.isConnected && fil.clientHeight && !v.glisse) {
-      v.bas = fil.scrollHeight - fil.scrollTop - fil.clientHeight < 60
-      v.haut = fil.scrollTop
-    }
+    if (!fil.isConnected || !fil.clientHeight) return
+    v.haut = fil.scrollTop
+    if (fil.scrollHeight - fil.scrollTop - fil.clientHeight < 60) v.bas = true
+    else if (appuye || performance.now() - v.main < 1000) v.bas = false
   })
+  const geste = (): void => {
+    v.main = performance.now()
+  }
+  fil.addEventListener('pointerdown', () => {
+    geste()
+    appuye = true
+  })
+  window.addEventListener('pointerup', () => (appuye = false))
+  v.recherche.el.addEventListener('keydown', geste, true)
+  v.recherche.el.addEventListener('click', geste, true)
   // La barre de défilement ne se montre que quand on fait défiler soi-même : macOS
   // l'affichait à chaque message, quand le fil descend tout seul.
   let barre = 0
   const montrerBarre = (): void => {
     // Antoine reprend la main : la glissade ne le force plus vers le bas.
     v.glisse = false
+    geste()
     fil.classList.add('defile')
     clearTimeout(barre)
     barre = window.setTimeout(() => fil.classList.remove('defile'), 1500)
@@ -938,6 +954,12 @@ function poserDepart(v: Vue, adresse: string): void {
   v.depart = creerDepart(adresse)
   v.el.append(v.depart.el)
 }
+
+// La fenêtre revient sous les yeux : ce qui est arrivé entre-temps est en bas.
+for (const quand of ['visibilitychange', 'focus'] as const)
+  (quand === 'focus' ? window : document).addEventListener(quand, () => {
+    for (const v of vues.values()) if (v.el.isConnected) descendre(v)
+  })
 
 // Pose ou retire la vue agent sur le corps d'un panneau.
 export function poserVueAgent(corps: HTMLElement, adresse: string): void {

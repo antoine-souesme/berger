@@ -40,6 +40,7 @@ type Outils = {
   note: (t: string) => void
   pause: (ms: number) => Promise<void>
   ouvrirReglages: () => void
+  cacher: (oui: boolean) => void
   lettre: (c: string) => void
   deposer: (type: string, x: number, y: number, files: string[]) => Promise<unknown>
   souris: (
@@ -189,6 +190,7 @@ export async function jouerAgent(o: {
         })
       },
       ouvrirReglages: () => wc.send('berger:ouvrir-reglages', { section: 'vue-agent' }),
+      cacher: (oui) => (oui ? w.hide() : w.showInactive()),
       note,
       pause
     }
@@ -218,6 +220,7 @@ export async function jouerAgent(o: {
       if (etapes.includes('touches')) await touches(outils)
       if (etapes.includes('bash')) await bash(outils)
       if (etapes.includes('deroule')) await deroule(outils)
+      if (etapes.includes('suit')) await suit(outils)
       if (etapes.includes('suggestion')) await suggestion(outils)
       if (etapes.includes('question')) await question(outils)
       // En dernier : Claude s'y ferme.
@@ -538,6 +541,23 @@ async function deroule(x: Outils): Promise<void> {
   x.note(
     `après : ${await x.panneau(`(() => { const t = [...P.querySelectorAll('.agent-texte')].at(-1); return t.className + ' | ' + t.style.height + ' | ' + [...t.querySelectorAll('.mot')].filter((m) => getComputedStyle(m).opacity !== '1').length + ' mots pas pleins' })()`)}`
   )
+}
+
+// Une longue réponse arrive fenêtre cachée : revenue, la conversation est en bas.
+async function suit(x: Outils): Promise<void> {
+  const ecart = (): Promise<number> =>
+    x.panneau(`(() => { const f = P.querySelector('.agent-fil'); return Math.round(f.scrollHeight - f.scrollTop - f.clientHeight) })()`)
+  await x.ecrire('Écris sans outil une liste à puces Markdown de 40 fruits, un par ligne, sans autre texte.')
+  await x.pause(1500)
+  x.cacher(true)
+  await x.attendre('réponse', `P.querySelector('.agent-texte')`, 90_000)
+  await x.repos()
+  await x.pause(3500)
+  x.note(`cachée, écart au bas : ${await ecart()} px`)
+  x.cacher(false)
+  await x.pause(1500)
+  x.note(`revenue, écart au bas : ${await ecart()} px`)
+  await x.capture('suit')
 }
 
 // « ! commande » : la commande passe par le mode bash de Claude, et sa sortie
