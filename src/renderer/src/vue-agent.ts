@@ -27,6 +27,7 @@ import type { Mode } from '../../shared/ecran-agent'
 import { comptesDiff, creerDiff } from './agent-diff'
 import { creerRecherche, type RechercheAgent } from './agent-recherche'
 import { creerJoints, pastilleFichier, type Joints } from './agent-fichiers'
+import { derouler } from './agent-deroule'
 import {
   dessinOutil,
   majGroupeDe,
@@ -308,10 +309,11 @@ function brancherCopie(racine: HTMLElement, saisie: HTMLTextAreaElement): void {
   })
 }
 
-// Un nouvel élément arrivé sous les yeux d'Antoine.
-// Une réponse de Claude se dévoile de haut en bas, comme écrite.
-function animerArrivee(n: HTMLElement): void {
-  if (n.classList.contains('agent-texte')) momentane(n, 'devoile', 600)
+// Un nouvel élément arrivé sous les yeux d'Antoine. Une réponse de Claude se
+// déroule mot à mot.
+function animerArrivee(v: Vue, n: HTMLElement): void {
+  if (n.classList.contains('agent-texte') && !v.el.classList.contains('sans-animations'))
+    derouler(n, () => descendre(v))
   else momentane(n, 'arrive', 180)
   const diff = n.querySelector<HTMLElement>('.agent-diff')
   if (diff) momentane(diff, 'revele', 400)
@@ -401,7 +403,7 @@ function recevoir(
       else majGroupeDe(n, v.elements)
     }
     if (neuf && !m.remise) {
-      animerArrivee(n)
+      animerArrivee(v, n)
       arrives = true
     }
   }
@@ -529,7 +531,7 @@ async function envoyerMessage(v: Vue, adresse: string, force = false): Promise<v
   attente.el.classList.add('en-attente')
   v.attentes.push(attente)
   v.fil.append(attente.el)
-  animerArrivee(attente.el)
+  animerArrivee(v, attente.el)
   v.bas = true
   descendre(v)
   if (!attente.retenu) await partir(adresse, attente)

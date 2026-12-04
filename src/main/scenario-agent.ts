@@ -217,6 +217,7 @@ export async function jouerAgent(o: {
       if (etapes.includes('image-file')) await imageFile(outils)
       if (etapes.includes('touches')) await touches(outils)
       if (etapes.includes('bash')) await bash(outils)
+      if (etapes.includes('deroule')) await deroule(outils)
       // En dernier : Claude s'y ferme.
       if (etapes.includes('base')) await base(outils)
     }
@@ -421,6 +422,36 @@ async function file(x: Outils): Promise<void> {
     120_000
   )
   x.note(`messages : ${JSON.stringify(await x.textes('.agent-moi'))}`)
+}
+
+// Une longue réponse se déroule mot à mot : des mots montrés de plus en plus
+// nombreux, une hauteur qui grandit, puis tout le texte visible.
+async function deroule(x: Outils): Promise<void> {
+  await x.panneau(`(() => {
+    window.__deroule = []
+    const debut = performance.now()
+    const pas = () => {
+      const t = [...P.querySelectorAll('.agent-texte')].at(-1)
+      if (t && t.classList.contains('deroule'))
+        window.__deroule.push(Math.round(performance.now() - debut) + ':' + t.querySelectorAll('.mot.vu').length + '/' + t.querySelectorAll('.mot').length + 'h' + Math.round(t.getBoundingClientRect().height))
+      if (performance.now() - debut < 60000) requestAnimationFrame(pas)
+    }
+    requestAnimationFrame(pas)
+  })()`)
+  await x.ecrire('Écris sans outil un paragraphe de 80 mots en lorem ipsum, en trois phrases.')
+  await x.attendre('réponse', `P.querySelector('.agent-texte.deroule')`, 60_000)
+  await x.pause(500)
+  await x.capture('deroule-milieu')
+  await x.repos()
+  await x.pause(3000)
+  await x.capture('deroule-fin')
+  const p = JSON.parse(await x.panneau(`JSON.stringify(window.__deroule)`)) as string[]
+  x.note(
+    `déroulé : ${p.length} images ; ${p.filter((_, i) => i % 10 === 0).join(' ')} … ${p.at(-1)}`
+  )
+  x.note(
+    `après : ${await x.panneau(`(() => { const t = [...P.querySelectorAll('.agent-texte')].at(-1); return t.className + ' | ' + t.style.height + ' | ' + [...t.querySelectorAll('.mot')].filter((m) => getComputedStyle(m).opacity !== '1').length + ' mots pas pleins' })()`)}`
+  )
 }
 
 // « ! commande » : la commande passe par le mode bash de Claude, et sa sortie
