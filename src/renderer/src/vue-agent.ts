@@ -73,6 +73,8 @@ type Vue = {
   jauges: HTMLElement
   depart: Depart | null // l'écran de départ, tant qu'un shell attend
   bas: boolean
+  glisse: boolean // la conversation glisse vers le bas
+  finGlisse: number
   haut: number // défilement, rendu quand le panneau est reposé
   derniersSous: string
   questionVue: string | null
@@ -307,16 +309,30 @@ function brancherCopie(racine: HTMLElement, saisie: HTMLTextAreaElement): void {
 }
 
 // Un nouvel élément arrivé sous les yeux d'Antoine.
+// Une réponse de Claude se dévoile de haut en bas, comme écrite.
 function animerArrivee(n: HTMLElement): void {
-  momentane(n, 'arrive', 180)
+  if (n.classList.contains('agent-texte')) momentane(n, 'devoile', 600)
+  else momentane(n, 'arrive', 180)
   const diff = n.querySelector<HTMLElement>('.agent-diff')
   if (diff) momentane(diff, 'revele', 400)
 }
 
-// Le message du journal est-il celui qui attend ? Les blancs ont pu changer.
-
 function descendre(v: Vue): void {
-  if (v.bas) v.fil.scrollTop = v.fil.scrollHeight
+  if (!v.bas) return
+  // Une glissade en cours va jusqu'au nouveau bas, sans à-coup.
+  if (v.glisse) v.fil.scrollTo({ top: v.fil.scrollHeight, behavior: 'smooth' })
+  else v.fil.scrollTop = v.fil.scrollHeight
+}
+
+// Du nouveau en bas : la conversation y glisse au lieu d'y sauter. Pendant la
+// glissade, le fil n'est pas encore en bas : il continue pourtant de le suivre.
+function glisser(v: Vue): void {
+  if (!v.bas) return
+  if (v.el.classList.contains('sans-animations')) return descendre(v)
+  v.glisse = true
+  v.fil.scrollTo({ top: v.fil.scrollHeight, behavior: 'smooth' })
+  clearTimeout(v.finGlisse)
+  v.finGlisse = window.setTimeout(() => (v.glisse = false), 700)
 }
 
 function recevoir(
@@ -359,6 +375,7 @@ function recevoir(
       ? m.elements.filter((e) => e.type === 'moi').slice(-v.attentes.length)
       : m.elements
   )
+  let arrives = false
   for (const e of m.elements) {
     let n = v.noeuds.get(e.id)
     let neuf = false
@@ -383,7 +400,10 @@ function recevoir(
       if (neuf) rangerOutil(n, e, v.elements)
       else majGroupeDe(n, v.elements)
     }
-    if (neuf && !m.remise) animerArrivee(n)
+    if (neuf && !m.remise) {
+      animerArrivee(n)
+      arrives = true
+    }
   }
   majTravail(v, adresse)
   for (const [id, n] of v.noeuds) {
@@ -411,7 +431,8 @@ function recevoir(
     v.haut = haut
     v.fil.scrollTop = haut
   }
-  descendre(v)
+  if (arrives) glisser(v)
+  else descendre(v)
   if (m.remise || m.elements.length) v.recherche.relire()
 }
 
@@ -729,13 +750,15 @@ function creer(adresse: string): Vue {
     jauges: el('div', 'agent-jauges'),
     depart: null,
     bas: true,
+    glisse: false,
+    finGlisse: 0,
     haut: 0,
     derniersSous: '',
     questionVue: null,
     choix: null
   }
   fil.addEventListener('scroll', () => {
-    if (fil.isConnected && fil.clientHeight) {
+    if (fil.isConnected && fil.clientHeight && !v.glisse) {
       v.bas = fil.scrollHeight - fil.scrollTop - fil.clientHeight < 60
       v.haut = fil.scrollTop
     }
@@ -744,6 +767,8 @@ function creer(adresse: string): Vue {
   // l'affichait à chaque message, quand le fil descend tout seul.
   let barre = 0
   const montrerBarre = (): void => {
+    // Antoine reprend la main : la glissade ne le force plus vers le bas.
+    v.glisse = false
     fil.classList.add('defile')
     clearTimeout(barre)
     barre = window.setTimeout(() => fil.classList.remove('defile'), 1500)

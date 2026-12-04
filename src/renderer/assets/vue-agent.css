@@ -941,6 +941,15 @@
     transform: translateY(6px);
   }
 }
+@keyframes agent-devoile {
+  from {
+    mask-position: 0 100%;
+    transform: translateY(4px);
+  }
+  to {
+    mask-position: 0 0;
+  }
+}
 @keyframes agent-fondu {
   from {
     opacity: 0;
@@ -1048,6 +1057,13 @@
 .vue-agent .arrive {
   animation: agent-arrive 180ms ease-out;
 }
+/* Une réponse se dévoile de haut en bas : un dégradé descend sur le texte. */
+.vue-agent .devoile {
+  mask-image: linear-gradient(to bottom, #000 0%, #000 40%, transparent 60%, transparent 100%);
+  mask-size: 100% 250%;
+  mask-repeat: no-repeat;
+  animation: agent-devoile 600ms cubic-bezier(0.25, 0.6, 0.3, 1);
+}
 .vue-agent.entre-en-vue,
 .corps.retour-terminal > .xterm-hote {
   animation: agent-fondu 150ms ease-out;
@@ -1099,10 +1115,19 @@
 .agent-sous-agent .roue .arc {
   animation: agent-anneau 850ms linear infinite;
 }
-.au-travail .en-cours[data-icone='terminal'] > details > summary > .icone:not(.chevron) [d^='M12 19'] {
+.au-travail
+  .en-cours[data-icone='terminal']
+  > details
+  > summary
+  > .icone:not(.chevron)
+  [d^='M12 19'] {
   animation: agent-clignote 1s infinite;
 }
-.au-travail .en-cours:is([data-icone='pencil'], [data-icone='file-plus']) > details > summary > .icone:not(.chevron) {
+.au-travail
+  .en-cours:is([data-icone='pencil'], [data-icone='file-plus'])
+  > details
+  > summary
+  > .icone:not(.chevron) {
   animation: agent-ecrit 0.9s ease-in-out infinite;
 }
 .au-travail .en-cours[data-icone='search'] > details > summary > .icone:not(.chevron) {
