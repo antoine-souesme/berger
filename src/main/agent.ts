@@ -68,11 +68,15 @@ type Suivi = {
   jetons: number // les derniers envoyés
   artefact: string // le dernier envoyé (JSON)
   miseAJour: string | null // la dernière envoyée
+  attente: boolean // le dernier envoyé
 }
 type Envoi = {
   jetons: number // écrits par Claude depuis le dernier message tapé
   artefact: Artefact | null // lié à la conversation
   miseAJour: string | null // version de Claude Code à laquelle passer en relançant
+  // Claude ne travaille pas : il attend seulement ses commandes en arrière-plan
+  // (herdr-core le dit pourtant au travail, « 1 shell still running »).
+  attente: boolean
   sousAgents: SousAgent[]
   fonds: CommandeFond[]
   jauges: Jauges | null
@@ -85,8 +89,13 @@ type Envoi = {
   choix: Choix | null
 }
 
-// `debut` : démarrage du processus de Claude.
-type SessionLue = Session & { travail: string | null; version: string | null; debut: number | null }
+// `debut` : démarrage du processus de Claude ; `statut` : `busy`, `idle`, `shell`…
+type SessionLue = Session & {
+  travail: string | null
+  version: string | null
+  debut: number | null
+  statut: string | null
+}
 
 const RYTHME = 600
 const ELEMENTS_MAX = 400
@@ -127,6 +136,7 @@ async function sessionDe(pid: number): Promise<SessionLue | null> {
           travail: typeof s.cwd === 'string' ? s.cwd : null,
           version: typeof s.version === 'string' ? s.version : null,
           debut: typeof s.startedAt === 'number' ? s.startedAt : null,
+          statut: typeof s.status === 'string' ? s.status : null,
           date: mtimeMs
         })
     } catch {
@@ -329,12 +339,14 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
     const cleSous = JSON.stringify(sousAgents)
     const fonds = session ? commandesEnCours(s.journal.fonds, session.debut) : []
     const cleFonds = JSON.stringify(fonds)
+    const attente = session?.statut === 'shell'
     const miseAJour = session ? miseAJourDispo(session.version, await versionInstallee()) : null
     if (suivis.get(adresse) !== s) return
     if (
       !remise &&
       cleSous === s.sousAgents &&
       cleFonds === s.fonds &&
+      attente === s.attente &&
       jetons === s.jetons &&
       cleArtefact === s.artefact &&
       miseAJour === s.miseAJour &&
@@ -352,6 +364,7 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       etat,
       sousAgents: cleSous,
       fonds: cleFonds,
+      attente,
       premier: false,
       jetons,
       artefact: cleArtefact,
@@ -366,6 +379,7 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       mode,
       sousAgents,
       fonds,
+      attente,
       session: !!session,
       remise,
       elements,
@@ -404,6 +418,7 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       etat: '',
       sousAgents: '[]',
       fonds: '[]',
+      attente: false,
       premier: true,
       jetons: 0,
       artefact: 'null',

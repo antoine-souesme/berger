@@ -121,9 +121,6 @@ export function majGroupe(g: HTMLElement, elements: Map<string, Element>): void 
     s.querySelector('.agent-fin')!.replaceChildren(marqueFin(enCours ?? echecs.at(-1) ?? dernier))
   }
   g.classList.toggle('en-cours', !!enCours)
-  // Une erreur se montre : le groupe s'ouvre, une fois par erreur nouvelle.
-  if (echecs.length > Number(g.dataset['echecs'] ?? 0)) g.querySelector('details')!.open = true
-  g.dataset['echecs'] = String(echecs.length)
 }
 
 // Après un ménage du fil : les groupes vidés s'en vont, les autres se recomptent.
@@ -137,7 +134,7 @@ export function nettoyerGroupes(fil: HTMLElement, elements: Map<string, Element>
 // Le groupe où Claude travaille est ouvert ; il se replie quand Claude passe à
 // autre chose (un texte le suit, ou le tour est fini). Seuls ces changements
 // le touchent : un groupe fermé à la main pendant le travail le reste. Une
-// erreur le garde ouvert.
+// erreur ne le garde pas ouvert.
 export function suivreGroupesActifs(fil: HTMLElement, travaille: boolean): void {
   for (const g of fil.querySelectorAll<HTMLElement>(':scope > .agent-groupe')) {
     let apres = g.nextElementSibling as HTMLElement | null
@@ -148,6 +145,6 @@ export function suivreGroupesActifs(fil: HTMLElement, travaille: boolean): void 
     g.dataset['actif'] = String(actif)
     const d = g.querySelector<HTMLDetailsElement>(':scope > details')!
     if (actif) d.open = true
-    else if (g.dataset['etat'] !== 'echec') d.open = false
+    else d.open = false
   }
 }

@@ -262,8 +262,9 @@ seulement en gris.
    changent déjà de panneau dans Berger). Le message épinglé tient sur une
    seule ligne, coupée : un long message ne cache jamais la réponse (défaut
    relevé chez l'extension VS Code de Claude Code).
-6. Une commande qui échoue s'ouvre seule (une fois), avec son code de sortie et
-   sa durée dans la ligne. Les journaux n'ont pas les couleurs du terminal
+6. Une commande qui échoue a son code de sortie et sa durée dans la ligne. Elle
+   ne s'ouvre pas seule, et son groupe d'actions se replie comme les autres
+   (demandé le 4 décembre 2026 : ne pas laisser ouvertes les commandes en erreur). Les journaux n'ont pas les couleurs du terminal
    (vérifié) : la sortie est en couleur normale, les lignes qui commencent par
    ✓ en vert et par ✗ en rouge.
 7. La réflexion de Claude : une ligne grise « A réfléchi 8 s », de la taille du
