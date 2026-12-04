@@ -916,6 +916,40 @@
   max-height: 180px;
   overflow: auto;
 }
+.agent-fond-ligne {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 8px;
+  border-top: 1px solid var(--bord);
+}
+.agent-fond-ligne:hover {
+  background: var(--survol);
+}
+.agent-fond-ligne > .agent-fond {
+  flex: 1;
+  min-width: 0;
+  border-top: 0;
+  background: none;
+}
+:is(.agent-fond-ligne, .agent-fond-tete) .erreur {
+  color: var(--rouge);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.agent-fond-tete .agent-resume {
+  flex: 1;
+}
+.arreter-fond:hover:not(:disabled) {
+  color: var(--rouge);
+}
+.arreter-fond:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.arreter-fond[hidden] {
+  display: none;
+}
 :is(.agent-sous-agent, .agent-fond) {
   width: 100%;
   display: flex;

@@ -1,6 +1,8 @@
 // La vue agent : suit le journal de la session de Claude Code qui tourne dans
 // un terminal, et lui parle par herdr-core (le terminal reste la seule session).
 import { ipcMain } from 'electron'
+import { execFile } from 'child_process'
+import { promisify } from 'util'
 import { open, readFile, readdir, readlink, stat } from 'fs/promises'
 import { homedir } from 'os'
 import { join } from 'path'
@@ -33,7 +35,7 @@ import { listerCommandes } from './commandes'
 import { INTEGREES } from '../shared/commandes'
 import { commandeLancement, commandeReprise, comptesDe, type Compte } from '../shared/comptes'
 import { lireSousAgent, type SousAgent } from '../shared/sous-agents'
-import { commandesEnCours, type CommandeFond } from '../shared/arriere-plan'
+import { commandesEnCours, lirePs, shellAArreter, type CommandeFond } from '../shared/arriere-plan'
 import { lireJauges, type Jauges } from '../shared/jauges'
 import { dossierAffiche } from '../shared/libelles'
 import { miseAJourDispo, versionDuLien } from '../shared/maj-claude'
@@ -89,6 +91,7 @@ type SessionLue = Session & { travail: string | null; version: string | null; de
 const RYTHME = 600
 const ELEMENTS_MAX = 400
 const SORTIE_MAX = 64 * 1024
+const executer = promisify(execFile)
 
 // Les dossiers de comptes de Claude Code (`~/.claude`, `~/.claude-…`).
 async function comptes(): Promise<Compte[]> {
@@ -419,6 +422,34 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       return { texte: '', coupe: false }
     }
   })
+  // Arrête une commande en arrière-plan : son shell est celui qui a son fichier de
+  // sortie ouvert, enfant direct du Claude de ce terminal ; tout son groupe s'arrête.
+  // Claude Code note alors sa fin, et sa ligne s'en va.
+  ipcMain.handle('berger:agent-fond-arreter', (_e, { adresse, id }) =>
+    repondre(async () => {
+      const chemin =
+        typeof id === 'string' ? suivis.get(adresse)?.journal.fonds?.[id]?.sortie : null
+      if (!chemin || !/\/tasks\/[\w-]+\.output$/.test(chemin)) throw new Error('Commande inconnue.')
+      const t = await requete<{ foreground?: { pid: number } | null }>('terminal.get', {
+        terminal: adresse
+      })
+      if (!t.foreground) throw new Error('Claude ne tourne plus dans ce terminal.')
+      const ouverts = await executer('/usr/sbin/lsof', ['-t', chemin]).then(
+        (r) => r.stdout.split('\n').filter((l) => /^\d+$/.test(l.trim())),
+        () => [] as string[]
+      )
+      if (!ouverts.length) throw new Error('La commande est déjà finie.')
+      const { stdout } = await executer('/bin/ps', [
+        '-o',
+        'pid=,ppid=,pgid=',
+        '-p',
+        ouverts.map((l) => l.trim()).join(',')
+      ]).catch((e: { stdout?: string }) => ({ stdout: e.stdout ?? '' }))
+      const pid = shellAArreter(lirePs(stdout), t.foreground.pid)
+      if (!pid) throw new Error('Processus de la commande introuvable.')
+      process.kill(-pid, 'SIGTERM')
+    })
+  )
   // Les commandes de la session (`/clear`, skills, plugins).
   ipcMain.handle('berger:agent-commandes', async (_e, { adresse }) => {
     try {

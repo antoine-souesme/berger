@@ -30,6 +30,17 @@ const net = (t: string): string =>
     .replace(/\r+\n/g, '\n')
     .replace(/^.*\r(?!\n)/gm, '')
 
+const boutonArret = (clic: () => void): HTMLButtonElement => {
+  const b = document.createElement('button')
+  b.type = 'button'
+  b.className = 'agent-icone arreter-fond'
+  b.title = 'Arrêter la commande'
+  b.setAttribute('aria-label', 'Arrêter la commande')
+  b.append(icone('square', 'currentColor', 12))
+  b.addEventListener('click', clic)
+  return b
+}
+
 export function creerFonds(vue: HTMLElement, adresse: string): Fonds {
   let liste: CommandeFond[] = []
   let ouvert: string | null = null
@@ -55,7 +66,9 @@ export function creerFonds(vue: HTMLElement, adresse: string): Fonds {
   retour.append(icone('arrow-left', 'currentColor', 14))
   const nom = span('agent-resume', '')
   const commande = span('commande', '')
-  tete.append(retour, nom)
+  const erreurTete = span('erreur', '')
+  const arretTete = boutonArret(() => (ouvert ? arreter(ouvert, arretTete, erreurTete) : undefined))
+  tete.append(retour, nom, erreurTete, arretTete)
   const sortie = document.createElement('pre')
   sortie.className = 'agent-fond-sortie'
   ecran.append(tete, commande, sortie)
@@ -66,6 +79,22 @@ export function creerFonds(vue: HTMLElement, adresse: string): Fonds {
     lignes.querySelectorAll<HTMLElement>('.duree').forEach((d, i) => {
       if (liste[i]) d.textContent = duree(liste[i])
     })
+  }
+
+  // Le bouton reste grisé jusqu'à ce que la commande parte de la liste ; un refus
+  // s'affiche quelques secondes à sa place.
+  const arreter = async (id: string, b: HTMLButtonElement, message: HTMLElement): Promise<void> => {
+    b.disabled = true
+    const r = await window.berger.demander<{ ok: true } | { erreur: string }>(
+      'berger:agent-fond-arreter',
+      { adresse, id }
+    )
+    if (!('erreur' in r)) return
+    b.disabled = false
+    message.textContent = r.erreur
+    setTimeout(() => {
+      if (message.textContent === r.erreur) message.textContent = ''
+    }, 4000)
   }
 
   let dernier = ''
@@ -93,6 +122,9 @@ export function creerFonds(vue: HTMLElement, adresse: string): Fonds {
     nom.textContent = c?.description ?? ''
     commande.textContent = c && c.commande !== c.description ? c.commande : ''
     commande.hidden = !commande.textContent
+    erreurTete.textContent = ''
+    arretTete.disabled = false
+    arretTete.hidden = !c
     vue.classList.toggle('en-fond', id !== null)
     void relire()
   }
@@ -108,8 +140,11 @@ export function creerFonds(vue: HTMLElement, adresse: string): Fonds {
       liste = l
       el.hidden = !l.length
       // Finie : sa sortie reste ouverte, on peut encore la lire.
-      if (ouvert && !l.some((c) => c.id === ouvert) && !nom.textContent?.endsWith(' (terminée)'))
+      if (ouvert && !l.some((c) => c.id === ouvert) && !nom.textContent?.endsWith(' (terminée)')) {
         nom.textContent += ' (terminée)'
+        arretTete.hidden = true
+        erreurTete.textContent = ''
+      }
       nombre.textContent = `${l.length} commande${l.length > 1 ? 's' : ''} en arrière-plan`
       lignes.replaceChildren(
         ...l.map((c) => {
@@ -122,9 +157,14 @@ export function creerFonds(vue: HTMLElement, adresse: string): Fonds {
             span('agent-resume', c.description),
             span('duree', duree(c))
           )
-          if (anime && !connus.has(c.id)) momentane(b, 'deplie', 180)
           b.addEventListener('click', () => ouvrir(c.id))
-          return b
+          const ligne = document.createElement('div')
+          ligne.className = 'agent-fond-ligne'
+          const message = span('erreur', '')
+          const arret = boutonArret(() => void arreter(c.id, arret, message))
+          ligne.append(b, message, arret)
+          if (anime && !connus.has(c.id)) momentane(ligne, 'deplie', 180)
+          return ligne
         })
       )
     },
