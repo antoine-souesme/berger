@@ -12,6 +12,7 @@ import {
   shellPret,
   envoyerMessage,
   reprendreFile,
+  forcerFile,
   repondreChoix,
   type OuvrirEnvoi,
   type Session
@@ -336,7 +337,13 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
     repondre(() => reglerAgent(requete, sessionDe, adresse, { quoi, valeur }, ouvrirEnvoi))
   )
   ipcMain.handle('berger:agent-arreter', (_e, { adresse }) =>
-    repondre(() => arreterTour(requete, sessionDe, adresse))
+    arreterTour(requete, sessionDe, adresse, ouvrirEnvoi).then(
+      (texte) => ({ texte }),
+      (e: Error) => ({ erreur: e.message })
+    )
+  )
+  ipcMain.handle('berger:agent-forcer', (_e, { adresse }) =>
+    repondre(() => forcerFile(requete, sessionDe, adresse, ouvrirEnvoi))
   )
   ipcMain.handle('berger:agent-reprendre', (_e, { adresse }) =>
     reprendreFile(requete, sessionDe, adresse, ouvrirEnvoi).then(

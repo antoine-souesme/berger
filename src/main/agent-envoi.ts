@@ -69,14 +69,52 @@ export async function etatDeClaude(
   return etat
 }
 
-// La touche d'arrêt n'est pas pour un shell.
-export async function arreterTour(
+async function lireChamp(
+  requete: Requete,
+  adresse: string
+): Promise<{ texte: string; file: boolean } | null> {
+  const { text } = await requete<{ text: string }>('terminal.read', { terminal: adresse, lines: 0 })
+  return lireChampClaude(text)
+}
+
+// Chaque ligne est effacée, puis jointe à la précédente. Faux si le champ
+// n'a pas pu être vidé.
+async function viderChamp(requete: Requete, adresse: string, ouvrir: OuvrirEnvoi): Promise<boolean> {
+  for (let essai = 0; essai < 3; essai++) {
+    const champ = await lireChamp(requete, adresse)
+    if (champ && !champ.texte) return true
+    const n = (champ?.texte ?? '').split('\n').length
+    await ecrire(ouvrir, async () => {}, 'terminal.keys', {
+      terminal: adresse,
+      keys: Array.from({ length: n }, () => ['ctrl+u', 'backspace']).flat()
+    })
+    await new Promise((ok) => setTimeout(ok, 150))
+  }
+  return false
+}
+
+// La touche d'arrêt n'est pas pour un shell. Coupé avant d'avoir répondu,
+// Claude remet le message dans son champ : il est rendu, et le champ vidé pour
+// que le prochain message ne s'y colle pas.
+export function arreterTour(
   requete: Requete,
   sessionDe: SessionDe,
-  adresse: string
-): Promise<void> {
-  await etatDeClaude(requete, sessionDe, adresse)
-  await requete('terminal.interrupt', { terminal: adresse, timeout: 3 })
+  adresse: string,
+  ouvrir: OuvrirEnvoi
+): Promise<string> {
+  return aLaSuite(adresse, async () => {
+    await etatDeClaude(requete, sessionDe, adresse)
+    await requete('terminal.interrupt', { terminal: adresse, timeout: 3 })
+    let rendu = ''
+    for (const fin = Date.now() + 600; Date.now() < fin && !rendu;) {
+      await new Promise((ok) => setTimeout(ok, 100))
+      const champ = await lireChamp(requete, adresse)
+      if (champ && !champ.file) rendu = champ.texte.trim()
+    }
+    if (rendu && !(await viderChamp(requete, adresse, ouvrir)))
+      throw new Error('Le message coupé est resté dans le champ du terminal : efface-le là-bas.')
+    return rendu
+  })
 }
 
 // Claude a pu se fermer : ne jamais taper un message dans un shell. Un état qui
@@ -116,13 +154,7 @@ export function reprendreFile(
 ): Promise<string> {
   return aLaSuite(adresse, async () => {
     const parti = new Error('Ce message est déjà parti.')
-    const lire = async (): Promise<{ texte: string; file: boolean } | null> => {
-      const { text } = await requete<{ text: string }>('terminal.read', {
-        terminal: adresse,
-        lines: 0
-      })
-      return lireChampClaude(text)
-    }
+    const lire = (): ReturnType<typeof lireChamp> => lireChamp(requete, adresse)
     // Claude a fini : la file part toute seule, ↑ rappellerait un ancien message.
     const verifier = async (): Promise<void> => {
       if ((await etatDeClaude(requete, sessionDe, adresse)) !== 'working') throw parti
@@ -136,18 +168,40 @@ export function reprendreFile(
       repris = (await lire())?.texte ?? ''
     }
     if (!repris) throw parti
-    // Chaque ligne est effacée, puis jointe à la précédente.
-    for (let essai = 0; essai < 3; essai++) {
-      const champ = await lire()
-      if (champ && !champ.texte) return repris
-      const n = (champ?.texte ?? '').split('\n').length
-      await ecrire(ouvrir, async () => {}, 'terminal.keys', {
-        terminal: adresse,
-        keys: Array.from({ length: n }, () => ['ctrl+u', 'backspace']).flat()
-      })
-      await new Promise((ok) => setTimeout(ok, 150))
-    }
+    if (await viderChamp(requete, adresse, ouvrir)) return repris
     throw new Error('Le message est revenu dans le champ du terminal : efface-le là-bas.')
+  })
+}
+
+// ctrl+enter dans le champ vide de Claude : son tour s'arrête et toute sa file
+// part tout de suite. Passe après les messages envoyés avant ; rend faux s'il
+// n'y avait rien à forcer (Claude au repos, ou file déjà partie).
+export function forcerFile(
+  requete: Requete,
+  sessionDe: SessionDe,
+  adresse: string,
+  ouvrir: OuvrirEnvoi
+): Promise<boolean> {
+  return aLaSuite(adresse, async () => {
+    const travaille = async (): Promise<boolean> =>
+      (await etatDeClaude(requete, sessionDe, adresse)) === 'working'
+    // Un message tout juste tapé met un instant à se montrer en file.
+    for (const fin = Date.now() + 1500; ;) {
+      if (!(await travaille())) return false
+      const champ = await lireChamp(requete, adresse)
+      if (champ?.file && !champ.texte) break
+      if (Date.now() >= fin) return false
+      await new Promise((ok) => setTimeout(ok, 100))
+    }
+    await ecrire(
+      ouvrir,
+      async () => {
+        if (!(await travaille())) throw new Error('Ce message est déjà parti.')
+      },
+      'terminal.keys',
+      { terminal: adresse, keys: ['ctrl+enter'] }
+    )
+    return true
   })
 }
 

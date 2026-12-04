@@ -168,7 +168,7 @@ export async function jouerAgent(o: {
       repos: () =>
         attendre(
           'tour fini',
-          `!P.querySelector('.agent-moi.en-attente') && P.querySelector('.vue-agent [title="Arrêter"]')?.hidden`
+          `!P.querySelector('.agent-moi.en-attente') && P.querySelector('.vue-agent [title^="Arrêter"]')?.hidden`
         ),
       panneau,
       souris: (type, x, y, clickCount = 1) =>
@@ -215,6 +215,7 @@ export async function jouerAgent(o: {
       if (etapes.includes('groupes')) await groupes(outils)
       if (etapes.includes('compact')) await compact(outils)
       if (etapes.includes('image-file')) await imageFile(outils)
+      if (etapes.includes('touches')) await touches(outils)
       // En dernier : Claude s'y ferme.
       if (etapes.includes('base')) await base(outils)
     }
@@ -406,10 +407,49 @@ async function file(x: Outils): Promise<void> {
   )
   await x.attendre(
     'file vidée',
-    `!P.querySelector('.agent-moi.en-attente') && P.querySelector('.vue-agent [title="Arrêter"]')?.hidden`,
+    `!P.querySelector('.agent-moi.en-attente') && P.querySelector('.vue-agent [title^="Arrêter"]')?.hidden`,
     120_000
   )
   x.note(`messages : ${JSON.stringify(await x.textes('.agent-moi'))}`)
+}
+
+// ⌃↵ pendant un long tour : Claude le coupe et prend le message tout de suite.
+// Puis Échap dans le champ coupe un autre long tour.
+async function touches(x: Outils): Promise<void> {
+  const touche = (init: string): Promise<unknown> =>
+    x.panneau(
+      `(() => { const c = P.querySelector('.vue-agent textarea'); c.focus(); c.dispatchEvent(new KeyboardEvent('keydown', { ${init}, bubbles: true, cancelable: true })) })()`
+    )
+  const libre = `!P.querySelector('.agent-moi.en-attente') && P.querySelector('.vue-agent [title^="Arrêter"]')?.hidden`
+  await x.ecrire('Écris les nombres de 1 à 400 en toutes lettres, un par ligne, sans outil.')
+  await x.attendre('au travail', `P.querySelector('.vue-agent.au-travail')`)
+  await x.pause(2000)
+  await x.panneau(
+    `(() => { const c = P.querySelector('.vue-agent textarea'); c.value = 'Arrête la liste. Réponds seulement le mot FORCÉ.'; c.dispatchEvent(new Event('input', { bubbles: true })) })()`
+  )
+  const debut = Date.now()
+  await touche(`key: 'Enter', ctrlKey: true`)
+  await x.attendre(
+    'message forcé pris',
+    `[...P.querySelectorAll('.agent-moi')].some((e) => e.textContent.includes('FORCÉ') && !e.classList.contains('en-attente'))`,
+    15_000
+  )
+  x.note(`message forcé pris en ${Date.now() - debut} ms`)
+  await x.attendre('repos', libre, 120_000)
+  x.note(`dernière réponse : ${JSON.stringify((await x.textes('.agent-texte')).at(-1)?.slice(0, 80))}`)
+  x.note(`écran : ${JSON.stringify(x.ecran().split('\n').filter((l) => l.trim()).slice(-14).join('\n'))}`)
+  await x.capture('force')
+  await x.ecrire('Écris les nombres de 1 à 400 en toutes lettres, un par ligne, sans outil.')
+  await x.attendre('au travail', `P.querySelector('.vue-agent.au-travail')`)
+  await x.pause(2000)
+  const arret = Date.now()
+  await touche(`key: 'Escape'`)
+  await x.attendre('arrêté par Échap', libre, 30_000)
+  x.note(`arrêté en ${Date.now() - arret} ms`)
+  await x.attendre('message rendu', `P.querySelector('.vue-agent textarea').value`, 5000)
+  x.note(`champ après Échap : ${JSON.stringify(await x.panneau(`P.querySelector('.vue-agent textarea').value`))}`)
+  x.note(`écran : ${JSON.stringify(x.ecran().split('\n').filter((l) => l.trim()).slice(-8).join('\n'))}`)
+  await x.capture('echap')
 }
 
 // Un message, une autorisation, le même message dans le terminal, puis Claude
@@ -858,7 +898,7 @@ async function imageFile(x: Outils): Promise<void> {
   await x.ecrire('Réponds seulement TEXTE')
   await x.attendre(
     'tout reçu',
-    `!P.querySelector('.agent-moi.en-attente') && P.querySelector('.vue-agent [title="Arrêter"]')?.hidden && P.querySelectorAll('.agent-moi').length >= 3`,
+    `!P.querySelector('.agent-moi.en-attente') && P.querySelector('.vue-agent [title^="Arrêter"]')?.hidden && P.querySelectorAll('.agent-moi').length >= 3`,
     150_000
   )
   await x.repos()

@@ -2,6 +2,7 @@ import { expect, test, vi } from 'vitest'
 import {
   arreterTour,
   envoyerMessage,
+  forcerFile,
   lancerClaude,
   repondreChoix,
   reprendreFile
@@ -106,7 +107,7 @@ test('envoyerMessage : l’état a changé pendant l’attente, tout est revéri
 
 test('arreterTour : sans session, aucune touche d’arrêt', async () => {
   const c = core({ 'terminal.get': { foreground: { pid: 7 }, status: null } })
-  await expect(arreterTour(c.requete, async () => null, 't1')).rejects.toThrow('ne tourne plus')
+  await expect(arreterTour(c.requete, async () => null, 't1', c.ouvrir)).rejects.toThrow('ne tourne plus')
   expect(c.noms()).toEqual(['terminal.get'])
 })
 
@@ -235,4 +236,35 @@ test('reprendreFile : Claude a fini, ↑ n’est jamais tapé', async () => {
   const c = coreFile('idle')
   await expect(reprendreFile(c.requete, SESSION, 't1', c.ouvrir)).rejects.toThrow('déjà parti')
   expect(c.touches).toEqual([])
+})
+
+test('forcerFile : la file de Claude part tout de suite par ctrl+enter', async () => {
+  const c = coreFile('working')
+  expect(await forcerFile(c.requete, SESSION, 't1', c.ouvrir)).toBe(true)
+  expect(c.touches).toEqual(['ctrl+enter'])
+})
+
+test('forcerFile : Claude au repos, aucune touche n’est tapée', async () => {
+  const c = coreFile('idle')
+  expect(await forcerFile(c.requete, SESSION, 't1', c.ouvrir)).toBe(false)
+  expect(c.touches).toEqual([])
+})
+
+test('arreterTour : le message coupé est rendu et le champ de Claude vidé', async () => {
+  const touches: string[] = []
+  let champ = ['❯ ']
+  const requete = (async (methode: string, params: { keys?: string[] }) => {
+    if (methode === 'terminal.get') return { foreground: { pid: 7 }, status: { state: 'working' } }
+    // Claude remet le message dans son champ après l'arrêt.
+    if (methode === 'terminal.interrupt') champ = ['❯ Écris la liste', '  en entier']
+    if (methode === 'terminal.read') return avecChamp(...champ)
+    if (methode === 'terminal.keys') {
+      touches.push(...params.keys!)
+      champ = ['❯ ']
+    }
+    return {}
+  }) as unknown as <T>(m: string, p: object) => Promise<T>
+  const ouvrir = async () => ({ requete, fermer: () => {} })
+  expect(await arreterTour(requete, SESSION, 't1', ouvrir)).toBe('Écris la liste\nen entier')
+  expect(touches).toEqual(['ctrl+u', 'backspace', 'ctrl+u', 'backspace'])
 })
