@@ -70,6 +70,7 @@ type Vue = {
   elements: Map<string, Element>
   travail: { el: HTMLElement; action: HTMLElement; duree: HTMLElement }
   debutTour: number | null
+  attente: boolean // Claude n'attend que ses commandes en arrière-plan
   envoyeA: number | null // le dernier message parti d'ici : le compteur repart de lui
   boucle: ReturnType<typeof setInterval>
   attentes: Attente[]
@@ -268,7 +269,7 @@ function remplirReflexion(n: HTMLElement, e: Extract<Element, { type: 'reflexion
 }
 
 // Une commande échouée : son code et sa durée dans la ligne, sa sortie avec
-// ses lignes réussies et ratées en couleur, et elle s'ouvre (une fois).
+// ses lignes réussies et ratées en couleur. Elle reste fermée : la croix rouge suffit.
 function montrerEchec(n: HTMLElement, d: HTMLDetailsElement, e: Outil): void {
   if (n.dataset['echec']) return
   n.dataset['echec'] = '1'
@@ -284,7 +285,6 @@ function montrerEchec(n: HTMLElement, d: HTMLDetailsElement, e: Outil): void {
     ...sortie.lignes.map((l) => el('span', l.sorte ? `ligne-${l.sorte}` : '', `${l.texte}\n`))
   )
   d.append(pre)
-  d.open = true
 }
 
 // Un outil déjà dessiné n'est pas refait : sinon ses animations repartiraient.
@@ -410,6 +410,7 @@ function recevoir(
     mode: Mode | null
     sousAgents: SousAgent[]
     fonds?: CommandeFond[]
+    attente?: boolean
     jetons?: number
     artefact?: Artefact | null
     miseAJour?: string | null
@@ -422,6 +423,10 @@ function recevoir(
   if (relance && (!relance.tape || !m.session)) return
   if (relance) finirRelance(v, adresse)
   v.jetons = m.jetons ?? 0
+  if (v.attente !== !!m.attente) {
+    v.attente = !!m.attente
+    majTravail(v, adresse)
+  }
   if (m.remise || JSON.stringify(m.sousAgents) !== v.derniersSous) {
     v.derniersSous = JSON.stringify(m.sousAgents)
     v.sousAgents.poser(m.sousAgents, !m.remise)
@@ -920,7 +925,8 @@ function majTravail(v: Vue, adresse: string): void {
     return
   }
   const t = etat().vue.terminaux[adresse]
-  const travaille = t?.agent === 'travail'
+  // Au repos avec des commandes en arrière-plan, herdr-core le dit au travail.
+  const travaille = t?.agent === 'travail' && !v.attente
   if (travaille) {
     v.debutTour ??= v.envoyeA ?? t.depuis ?? Date.now()
     v.envoyeA = null
@@ -990,6 +996,7 @@ function creer(adresse: string): Vue {
     elements,
     travail: creerTravail(),
     debutTour: null,
+    attente: false,
     envoyeA: null,
     boucle: setInterval(() => majTravail(v, adresse), 1000),
     attentes: attentesDe.get(adresse) ?? [],

@@ -104,7 +104,7 @@ export function creerSousAgents(
     el,
     ecran,
     poser: (tous, anime) => {
-      const l = tous.filter((s) => s.etat === 'travail')
+      const l = tous.filter((s) => s.etat === 'travail' || s.etat === 'attente')
       const connus = new Set(liste.map((s) => s.id))
       if (anime && !connus.size && l.length) momentane(el, 'deplie', 180)
       liste = l
@@ -116,12 +116,17 @@ export function creerSousAgents(
           const b = document.createElement('button')
           b.type = 'button'
           b.className = 'agent-sous-agent'
-          b.title = 'Au travail'
+          const attend = s.etat === 'attente'
+          const n = s.commandes ?? 0
+          b.title = attend
+            ? `Attend la fin de ${n} commande${n > 1 ? 's' : ''} en arrière-plan`
+            : 'Au travail'
           b.append(
-            roue('var(--jaune)'),
+            attend ? icone('clock', 'var(--gris-clair)', 14) : roue('var(--jaune)'),
             span('type', s.type),
             ...(s.modele ? [span('modele', s.modele)] : []),
             span('agent-resume', s.description),
+            ...(attend ? [span('attente', `attend ${n} commande${n > 1 ? 's' : ''}`)] : []),
             span('duree', duree(s))
           )
           if (anime && !connus.has(s.id)) momentane(b, 'deplie', 180)

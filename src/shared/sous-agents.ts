@@ -4,9 +4,10 @@ export type SousAgent = {
   type: string
   description: string
   modele: string | null // « Opus 5.5 »
-  etat: 'travail' | 'fini' | 'arrete'
+  etat: 'travail' | 'attente' | 'fini' | 'arrete'
   debut: number
   fin: number | null
+  commandes?: number // en attente : ses commandes en arrière-plan qui tournent encore
 }
 
 // `claude-opus-5-5`, `claude-haiku-4-5-20251001[1m]` : « Opus 5.5 », « Haiku 4.5 ».
@@ -44,4 +45,11 @@ export function lireSousAgent(
     debut,
     fin: etat === 'travail' ? null : modif
   }
+}
+
+// Un sous-agent qui a fini de parler mais dont des commandes en arrière-plan
+// tournent encore n'est pas fini : il attend (Claude Code le réveille à leur fin).
+export function enAttente(s: SousAgent, commandes: number): SousAgent {
+  if (s.etat !== 'fini' || commandes < 1) return s
+  return { ...s, etat: 'attente', fin: null, commandes }
 }
