@@ -1125,8 +1125,6 @@
   align-items: center;
   gap: 14px;
   padding: 4px 2px 6px;
-  font-family: var(--agent-police-code);
-  font-size: var(--agent-taille-code);
   line-height: 1.5;
   color: var(--gris-clair);
   user-select: text;
