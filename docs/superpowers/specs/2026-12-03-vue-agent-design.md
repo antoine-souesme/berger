@@ -244,9 +244,9 @@ seulement en gris.
    2 fichiers +18 −4 », de la taille du texte. Un clic le rouvre ; rouvert à la
    main, il le reste. La recherche (⌘F) rouvre le tour qui cache ce qu'elle
    trouve. Les notes restent visibles.
-3. Le travail (outils, groupes, modifications, réflexion) sans carte, en gris et
-   un peu plus petit, relié par un trait vertical quand plusieurs se suivent.
-   Les sorties et les diffs gardent leur cadre.
+3. Le travail (outils, groupes, modifications) en gris et un peu plus petit.
+   Les actions gardent leur carte encadrée (demandé le 4 décembre 2026 : le
+   trait vertical sans carte de la maquette est abandonné).
 4. Sous la réponse d'un tour fini, au survol : heure, durée du tour, modèle,
    tokens écrits par Claude dans le tour, et « Copier la réponse » (le texte de
    la réponse finale, en Markdown).

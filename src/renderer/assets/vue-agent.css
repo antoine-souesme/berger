@@ -1684,66 +1684,12 @@
   border-top: 1px solid var(--bord);
 }
 
-/* 3. Le travail : sans carte, en gris, un peu plus petit, sur un trait. */
+/* 3. Le travail : les actions gardent leur carte, en gris et un peu plus petit. */
 .agent-fil > :is(.agent-outil, .agent-groupe, .agent-modifs, .agent-reflexion) {
-  position: relative;
   color: var(--gris-clair);
 }
 .agent-fil > :is(.agent-outil, .agent-groupe, .agent-modifs) {
   font-size: 0.92em;
-}
-.agent-fil > :is(.agent-outil, .agent-groupe) {
-  border: 0;
-  border-radius: 0;
-  overflow: visible;
-}
-.agent-fil > :is(.agent-outil, .agent-groupe) > details > summary {
-  width: fit-content;
-  max-width: 100%;
-  padding: 2px 0;
-  font-size: inherit;
-}
-.agent-fil > :is(.agent-outil, .agent-groupe) > details > summary:hover {
-  background: none;
-  color: var(--vif);
-}
-.agent-fil > .agent-outil > details > :not(summary) {
-  margin: 4px 0 2px 22px;
-  border: 1px solid var(--bord);
-  border-radius: 6px;
-}
-.agent-fil > .agent-groupe .agent-groupe-liste {
-  padding: 2px 0 0;
-  border: 0;
-}
-.agent-fil > .agent-groupe .agent-groupe-liste > .agent-outil > details > summary {
-  padding-left: 22px;
-}
-.agent-fil > .agent-groupe .agent-groupe-liste > .agent-outil > details > :not(summary) {
-  margin: 4px 0 4px 44px;
-  border: 1px solid var(--bord);
-  border-radius: 6px;
-}
-.agent-fil > .agent-modifs .agent-groupe-liste {
-  padding-left: 22px;
-}
-.agent-fil
-  > :is(.agent-outil, .agent-groupe, .agent-modifs, .agent-reflexion, .agent-tour)
-  + :is(.agent-outil, .agent-groupe, .agent-modifs, .agent-reflexion) {
-  margin-top: -12px;
-}
-.agent-fil
-  > :is(.agent-outil, .agent-groupe, .agent-modifs, .agent-reflexion):has(
-    + :is(.agent-outil, .agent-groupe, .agent-modifs, .agent-reflexion)
-  )::before {
-  content: '';
-  position: absolute;
-  left: 6.5px;
-  top: 21px;
-  bottom: -11px;
-  width: 1px;
-  background: color-mix(in srgb, var(--gris) 55%, transparent);
-  pointer-events: none;
 }
 
 /* 7. La réflexion : une ligne grise, de la taille du texte. */
@@ -1912,8 +1858,6 @@
 }
 .agent-outil pre.sortie-echec {
   color: var(--texte);
-  border: 1px solid color-mix(in srgb, var(--rouge) 45%, var(--bord));
-  border-radius: 6px;
 }
 .sortie-echec .ligne-ok {
   color: var(--vert);

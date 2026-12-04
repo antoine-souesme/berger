@@ -1027,8 +1027,7 @@ async function lisibilite(x: Outils): Promise<void> {
       pied: P.querySelector('.agent-pied-reponse .agent-pied-infos')?.innerText,
       reflexions: [...P.querySelectorAll('.agent-reflexion')].map((r) => r.innerText),
       echec: [...P.querySelectorAll('.agent-outil')].filter((o) => o.querySelector('.sortie-echec')).map((o) => [o.querySelector('summary').innerText, o.querySelector('details').open]),
-      largeur: P.querySelector('.agent-texte')?.getBoundingClientRect().width,
-      traits: [...P.querySelectorAll('.agent-fil > *')].filter((n) => getComputedStyle(n, '::before').content !== 'none').length
+      largeur: P.querySelector('.agent-texte')?.getBoundingClientRect().width
     })`)
   x.note(`replié : ${await releve()}`)
   await x.capture('lisibilite-replie')
