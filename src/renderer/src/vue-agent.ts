@@ -13,7 +13,7 @@ import {
 } from '../../shared/agent-fichiers'
 import { lireChoixVues, vueDe } from '../../shared/vue-panneau'
 import { reglagesActuels, surReglages } from './apparence'
-import { activite, dureeTour } from '../../shared/activite'
+import { activite, dureeTour, texteJetons } from '../../shared/activite'
 import { lienWeb } from '../../shared/liens'
 import { creerDepart, type Depart } from './agent-depart'
 import { remplirJauges } from './agent-jauges'
@@ -39,7 +39,7 @@ import {
 import { etat, ouvrirChemins, redessiner } from './etat'
 import { icone, momentane } from './icones'
 import { COULEUR_AGENT } from '../../shared/libelles'
-import { copierSelection } from './terminal'
+import { copierSelection, suggestionTerminal } from './terminal'
 
 // Un message envoyé que Claude n'a pas encore pris. Ses fichiers : le journal
 // peut les montrer autrement que leurs chemins (`[Image #1]`).
@@ -74,6 +74,8 @@ type Vue = {
   jauges: HTMLElement
   depart: Depart | null // l'écran de départ, tant qu'un shell attend
   bas: boolean
+  jetons: number // écrits par Claude dans ce tour
+  suggestion: string | null // le message que Claude propose, grisé dans son champ
   glisse: boolean // la conversation glisse vers le bas
   finGlisse: number
   haut: number // défilement, rendu quand le panneau est reposé
@@ -349,8 +351,10 @@ function recevoir(
     jauges: Jauges | null
     mode: Mode | null
     sousAgents: SousAgent[]
+    jetons?: number
   }
 ): void {
+  v.jetons = m.jetons ?? 0
   if (m.remise || JSON.stringify(m.sousAgents) !== v.derniersSous) {
     v.derniersSous = JSON.stringify(m.sousAgents)
     v.sousAgents.poser(m.sousAgents, !m.remise)
@@ -701,6 +705,14 @@ function majTravail(v: Vue, adresse: string): void {
   // Pas l'attribut hidden : elle garde sa place et s'efface en douceur.
   v.travail.el.classList.toggle('fermee', !travaille)
   v.el.classList.toggle('au-travail', travaille)
+  // Au repos, la suggestion de Claude (→ la reprend) ; au travail, les
+  // raccourcis du moment. Rappelés dans le champ vide.
+  v.suggestion = travaille || v.attentes.length || v.choix ? null : suggestionTerminal(adresse)
+  v.saisie.placeholder = travaille
+    ? '⌃↵ pour envoyer tout de suite · Échap pour arrêter'
+    : v.suggestion
+      ? `${v.suggestion}  →`
+      : ''
   suivreGroupesActifs(v.fil, travaille)
   envoyerRetenus(adresse)
   if (!travaille) return
@@ -708,7 +720,9 @@ function majTravail(v: Vue, adresse: string): void {
   v.travail.action.textContent = v.attentes.some((a) => /^\/compact\b/.test(a.texte))
     ? 'Résume la conversation'
     : activite([...v.elements.values()])
-  v.travail.duree.textContent = dureeTour(Date.now() - v.debutTour!)
+  v.travail.duree.textContent = [dureeTour(Date.now() - v.debutTour!), texteJetons(v.jetons)]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 const majAnimations = (v: Vue): void => {
@@ -726,7 +740,6 @@ function creer(adresse: string): Vue {
   const cadre = el('div', 'agent-saisie')
   const saisie = document.createElement('textarea')
   saisie.rows = 1
-  saisie.placeholder = 'Message à Claude…'
   saisie.setAttribute('aria-label', 'Message à Claude')
   const v: Vue = {
     el: racine,
@@ -752,6 +765,8 @@ function creer(adresse: string): Vue {
     jauges: el('div', 'agent-jauges'),
     depart: null,
     bas: true,
+    jetons: 0,
+    suggestion: null,
     glisse: false,
     finGlisse: 0,
     haut: 0,
@@ -819,6 +834,13 @@ function creer(adresse: string): Vue {
       v.rappel = r.i
       saisie.value = r.texte
       v.commandes.fermer()
+      return
+    }
+    // → dans un champ vide : la suggestion de Claude devient le message, à reprendre.
+    if (ev.key === 'ArrowRight' && !saisie.value && v.suggestion && !ev.metaKey && !ev.altKey) {
+      ev.preventDefault()
+      saisie.value = v.suggestion
+      saisie.dispatchEvent(new Event('input'))
       return
     }
     if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return

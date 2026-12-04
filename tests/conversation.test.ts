@@ -1,5 +1,11 @@
 import { expect, test } from 'vitest'
-import { lireChoix, lireEntrees, texteTape, type Element } from '../src/shared/conversation'
+import {
+  jetonsDuTour,
+  lireChoix,
+  lireEntrees,
+  texteTape,
+  type Element
+} from '../src/shared/conversation'
 
 const l = (o: object): string => JSON.stringify(o)
 
@@ -299,4 +305,15 @@ test('lu en deux fois : la commande « ! » garde son nom, la note suit /compact
   expect(o.size).toBe(0)
   lireEntrees(o, [], { suivi: suivi3 })
   expect([...o.keys()]).toEqual(['e'])
+})
+
+test('jetonsDuTour : chaque réponse comptée une fois, remis à zéro par un message tapé', () => {
+  const rep = (uuid: string, id: string, n: number): string =>
+    l({ type: 'assistant', uuid, message: { id, usage: { output_tokens: n }, content: [] } })
+  const suivi = { dernier: 0 }
+  const m = new Map<string, Element>()
+  lireEntrees(m, [rep('a', 'm1', 10), rep('b', 'm1', 12), rep('c', 'm2', 5)], { suivi })
+  expect(jetonsDuTour(suivi)).toBe(17)
+  lireEntrees(m, [l({ type: 'user', uuid: 'd', message: { content: 'Salut' } })], { suivi })
+  expect(jetonsDuTour(suivi)).toBe(0)
 })

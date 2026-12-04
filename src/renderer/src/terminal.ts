@@ -1,9 +1,16 @@
 // Un xterm par terminal affiché, branché sur le processus principal. Il est
 // gardé tant que son onglet est affiché ; les autres sont détachés (jamais
 // tués) et rattachés au retour.
-import { Terminal, type FontWeight, type ILink, type ITheme } from '@xterm/xterm'
+import {
+  Terminal,
+  type FontWeight,
+  type ILink,
+  type ITerminalOptions,
+  type ITheme
+} from '@xterm/xterm'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { WebLinksAddon } from '@xterm/addon-web-links'
+import { suggestionEcran, type Morceau } from '../../shared/suggestion'
 import '@xterm/xterm/css/xterm.css'
 import { actionDe } from '../../shared/raccourcis'
 import { sequenceMac } from '../../shared/touches-mac'
@@ -43,7 +50,12 @@ const PAUSE_REDIMENSION = 120
 let THEME: ITheme = couleursTerminal(THEMES_FOURNIS[0].theme)
 let POLICE: Reglages['terminal'] = REGLAGES_PAR_DEFAUT.terminal
 
-const optionsPolice = (p: Reglages['terminal']) => ({
+const optionsPolice = (
+  p: Reglages['terminal']
+): Pick<
+  ITerminalOptions,
+  'fontFamily' | 'fontSize' | 'fontWeight' | 'fontWeightBold' | 'lineHeight' | 'letterSpacing'
+> => ({
   fontFamily: p.police,
   fontSize: p.taille,
   fontWeight: p.graisse as FontWeight,
@@ -477,4 +489,28 @@ export function donnerClavier(adresse: string): void {
 export function aLeClavier(adresse: string): boolean {
   const o = ouverts.get(adresse)
   return !!o && o.el.contains(document.activeElement)
+}
+
+// La suggestion grisée que Claude Code montre dans son champ, lue sur l'écran
+// du terminal (gardé vivant sous la vue agent) ; null s'il n'y en a pas.
+export function suggestionTerminal(adresse: string): string | null {
+  const o = ouverts.get(adresse)
+  if (!o) return null
+  const b = o.xterm.buffer.active
+  const lignes: Morceau[][] = []
+  for (let y = b.baseY; y < b.baseY + o.xterm.rows; y++) {
+    const ligne = b.getLine(y)
+    if (!ligne) continue
+    const morceaux: Morceau[] = []
+    for (let x = 0; x < ligne.length; x++) {
+      const c = ligne.getCell(x)
+      if (!c || !c.getWidth()) continue
+      const estompe = !!c.isDim()
+      const dernier = morceaux.at(-1)
+      if (dernier && dernier.estompe === estompe) dernier.texte += c.getChars() || ' '
+      else morceaux.push({ texte: c.getChars() || ' ', estompe })
+    }
+    lignes.push(morceaux)
+  }
+  return suggestionEcran(lignes)
 }

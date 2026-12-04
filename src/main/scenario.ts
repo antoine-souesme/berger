@@ -516,7 +516,9 @@ export function jouerScenario(w: BrowserWindow, lireSpace: LireSpace): void {
     const space = process.env['BERGER_SCENARIO_SPACE'] ?? ''
     const fichier = process.env['BERGER_SCENARIO_FICHIER'] ?? ''
     if (!space.startsWith('spbergertest') || !fichier.includes('berger-essai')) {
-      console.error('[berger] defilement scenario refused: spbergertest space and berger-essai file')
+      console.error(
+        '[berger] defilement scenario refused: spbergertest space and berger-essai file'
+      )
       return
     }
     const souris = pointeur(wc)

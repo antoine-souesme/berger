@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { activite, dureeTour } from '../src/shared/activite'
+import { activite, dureeTour, texteJetons } from '../src/shared/activite'
 import type { Element } from '../src/shared/conversation'
 
 const outil = (nom: string, resultat: string | null = null): Element => ({
@@ -40,4 +40,12 @@ test('dureeTour', () => {
   expect(dureeTour(8_000)).toBe('8 s')
   expect(dureeTour(-5)).toBe('0 s')
   expect(dureeTour(3_700_000)).toBe('1 h 1 min')
+})
+
+test('texteJetons', () => {
+  expect(texteJetons(0)).toBe('')
+  expect(texteJetons(1)).toBe('1 jeton')
+  expect(texteJetons(15)).toBe('15 jetons')
+  expect(texteJetons(1234)).toBe('1,2 k jetons')
+  expect(texteJetons(2000)).toBe('2 k jetons')
 })

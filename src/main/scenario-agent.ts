@@ -218,6 +218,7 @@ export async function jouerAgent(o: {
       if (etapes.includes('touches')) await touches(outils)
       if (etapes.includes('bash')) await bash(outils)
       if (etapes.includes('deroule')) await deroule(outils)
+      if (etapes.includes('suggestion')) await suggestion(outils)
       // En dernier : Claude s'y ferme.
       if (etapes.includes('base')) await base(outils)
     }
@@ -422,6 +423,56 @@ async function file(x: Outils): Promise<void> {
     120_000
   )
   x.note(`messages : ${JSON.stringify(await x.textes('.agent-moi'))}`)
+}
+
+// Pendant le tour : les raccourcis dans le champ, les jetons sur la ligne de
+// travail. Au repos : la suggestion grisée de Claude, reprise par →.
+async function suggestion(x: Outils): Promise<void> {
+  const champ = `P.querySelector('.agent-saisie textarea')`
+  await x.ecrire('Écris une liste de trois courses, sans outil.')
+  await x.repos()
+  // Un tour long : la commande attend, les jetons de la première étape se voient.
+  await x.ecrire('Lance avec Bash la commande exacte : sleep 6 puis réponds FINI')
+  await x.attendre('au travail', `P.querySelector('.vue-agent.au-travail')`)
+  x.note(`champ au travail : ${await x.panneau<string>(`${champ}.placeholder`)}`)
+  // Claude peut demander l'autorisation, ou lancer la commande tout de suite.
+  await x.attendre(
+    'autorisation ou jetons',
+    `P.querySelector('.agent-option') || /jeton/.test(P.querySelector('.agent-travail .duree')?.textContent ?? '')`,
+    60_000
+  )
+  if (await x.panneau<boolean>(`!!P.querySelector('.agent-option')`))
+    await x.cliquer('.agent-option', 0)
+  await x
+    .attendre(
+      'jetons',
+      `/jeton/.test(P.querySelector('.agent-travail .duree')?.textContent ?? '')`,
+      60_000
+    )
+    .catch(() => x.note('jetons pas vus'))
+  x.note(
+    `ligne de travail : ${await x.panneau<string>(`P.querySelector('.agent-travail').textContent`)}`
+  )
+  await x.repos()
+  await x.attendre('suggestion', `${champ}.placeholder.endsWith('→')`, 30_000).catch(() =>
+    x.note(
+      `pas de suggestion ; écran : ${JSON.stringify(
+        x
+          .ecran()
+          .split('\n')
+          .filter((l) => l.includes('❯'))
+      )}`
+    )
+  )
+  x.note(`champ au repos : ${await x.panneau<string>(`${champ}.placeholder`)}`)
+  await x.capture('suggestion')
+  await x.panneau(
+    `${champ}.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))`
+  )
+  x.note(`après → : ${await x.panneau<string>(`${champ}.value`)}`)
+  await x.panneau(
+    `(() => { const c = ${champ}; c.value = ''; c.dispatchEvent(new Event('input')) })()`
+  )
 }
 
 // Une longue réponse se déroule mot à mot : des mots montrés de plus en plus

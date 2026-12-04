@@ -26,6 +26,7 @@ import { lireSousAgent, type SousAgent } from '../shared/sous-agents'
 import { lireJauges, type Jauges } from '../shared/jauges'
 import { dossierAffiche } from '../shared/libelles'
 import {
+  jetonsDuTour,
   lireChoix,
   lireEntrees,
   memeChoix,
@@ -47,8 +48,10 @@ type Suivi = {
   bloque: boolean
   mode: Mode | null
   premier: boolean
+  jetons: number // les derniers envoyés
 }
 type Envoi = {
+  jetons: number // écrits par Claude depuis le dernier message tapé
   sousAgents: SousAgent[]
   jauges: Jauges | null
   mode: Mode | null
@@ -219,6 +222,7 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       ? lireEntrees(s.elements, await nouvellesLignes(s), { suivi: s.journal })
       : []
     if (remise) elements = [...s.elements.values()].slice(-ELEMENTS_MAX)
+    const jetons = jetonsDuTour(s.journal)
     const bloque = t.status?.state === 'blocked'
     const ecran = session || bloque ? await lireEcran(adresse) : ''
     const choix = bloque ? lireChoix(ecran) : null
@@ -231,6 +235,7 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
     if (
       !remise &&
       cleSous === s.sousAgents &&
+      jetons === s.jetons &&
       etat === s.etat &&
       !elements.length &&
       bloque === s.bloque &&
@@ -238,9 +243,10 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       memeChoix(choix, s.choix)
     )
       return
-    Object.assign(s, { choix, bloque, mode, etat, sousAgents: cleSous, premier: false })
+    Object.assign(s, { choix, bloque, mode, etat, sousAgents: cleSous, premier: false, jetons })
     envoyer({
       adresse,
+      jetons,
       jauges,
       mode,
       sousAgents,
@@ -281,7 +287,8 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       mode: null,
       etat: '',
       sousAgents: '[]',
-      premier: true
+      premier: true,
+      jetons: 0
     }
     suivis.set(adresse, s)
     void boucle(adresse, s)

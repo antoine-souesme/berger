@@ -99,7 +99,13 @@ export type SuiviJournal = {
   dernier: number
   bash?: string | null
   resume?: { id: string; texte: string } | null
+  // Les jetons écrits par Claude depuis le dernier message tapé, par réponse
+  // (une réponse s'étale sur plusieurs lignes qui répètent son décompte).
+  jetons?: Record<string, number>
 }
+
+export const jetonsDuTour = (suivi: SuiviJournal): number =>
+  Object.values(suivi.jetons ?? {}).reduce((a, b) => a + b, 0)
 
 // Une pause plus longue avant un résumé automatique : Claude l'a fait parce que
 // son cache allait expirer (une heure), pas parce que le contexte était plein.
@@ -209,10 +215,18 @@ export function lireEntrees(
         })
         continue
       }
+      // Un message tapé : un nouveau tour commence.
+      if (!option.sousAgent && (texteTape(textes) !== null || images)) suivi.jetons = {}
       const bash = /<bash-input>([\s\S]*?)<\/bash-input>/.exec(textes)
       if (bash) commandeBash = bash[1].trim()
       if (textes || images) poserMoi(id, textes, images)
     } else if (e['type'] === 'assistant' && Array.isArray(contenu)) {
+      const usage = message['usage']
+      const sortie = estObj(usage) ? usage['output_tokens'] : null
+      if (typeof sortie === 'number' && sortie > 0) {
+        const cle = chaine(message['id']) || id
+        suivi.jetons = { ...suivi.jetons, [cle]: Math.max(suivi.jetons?.[cle] ?? 0, sortie) }
+      }
       contenu.filter(estObj).forEach((b, i) => {
         if (b['type'] === 'text') {
           const texte = chaine(b['text'])

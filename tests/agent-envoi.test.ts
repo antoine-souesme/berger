@@ -107,7 +107,9 @@ test('envoyerMessage : l’état a changé pendant l’attente, tout est revéri
 
 test('arreterTour : sans session, aucune touche d’arrêt', async () => {
   const c = core({ 'terminal.get': { foreground: { pid: 7 }, status: null } })
-  await expect(arreterTour(c.requete, async () => null, 't1', c.ouvrir)).rejects.toThrow('ne tourne plus')
+  await expect(arreterTour(c.requete, async () => null, 't1', c.ouvrir)).rejects.toThrow(
+    'ne tourne plus'
+  )
   expect(c.noms()).toEqual(['terminal.get'])
 })
 
