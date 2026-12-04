@@ -932,7 +932,7 @@ function majTravail(v: Vue, adresse: string): void {
   v.suggestion = travaille || v.attentes.length || v.choix ? null : suggestionTerminal(adresse)
   v.saisie.placeholder = v.suggestion ? `${v.suggestion}  →` : ''
   suivreGroupesActifs(v.fil, travaille)
-  if (v.travaille !== travaille) majTours(v, adresse)
+  if (v.travaille !== enCours(adresse)) majTours(v, adresse)
   envoyerRetenus(adresse)
   if (!travaille) return
   // Pendant /compact, le journal ne dit rien avant la fin.
@@ -944,11 +944,16 @@ function majTravail(v: Vue, adresse: string): void {
     .join(' · ')
 }
 
+// Le tour n'est pas fini tant que Claude travaille ou attend une réponse.
+const enCours = (adresse: string): boolean => {
+  const agent = etat().vue.terminaux[adresse]?.agent
+  return relances.has(adresse) || agent === 'travail' || agent === 'attente'
+}
+
 // Les réponses des tours finis ont leur pied ; le message épinglé suit ce qui a bougé.
 function majTours(v: Vue, adresse: string): void {
-  const travaille = relances.has(adresse) || etat().vue.terminaux[adresse]?.agent === 'travail'
-  v.travaille = travaille
-  v.tours.maj(travaille)
+  v.travaille = enCours(adresse)
+  v.tours.maj(v.travaille)
   v.epingle.maj()
 }
 

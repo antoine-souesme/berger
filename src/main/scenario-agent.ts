@@ -1060,7 +1060,29 @@ async function lisibilite(x: Outils): Promise<void> {
   )
   await x.capture('lisibilite-pied')
   // Un deuxième tour, puis le fil remonté : le premier message s'épingle.
+  // Image par image, de l'envoi à 4 s après : la place du pied à l'écran ne doit
+  // que monter (le fil glisse vers le bas), et le pied ne doit pas partir.
+  await x.panneau(`(() => {
+    const places = []
+    window.__places = places
+    const fin = performance.now() + 4000
+    const suivre = () => {
+      const p = P.querySelector('.agent-pied-reponse')
+      places.push(p ? Math.round(p.getBoundingClientRect().top) : null)
+      if (performance.now() < fin) requestAnimationFrame(suivre)
+    }
+    requestAnimationFrame(suivre)
+    return 1
+  })()`)
   await x.ecrire('Réponds seulement OK')
+  await x.pause(4300)
+  const places = await x.panneau<(number | null)[]>(`window.__places`)
+  const descentes = places.filter(
+    (y, i) => i && y !== null && places[i - 1] !== null && y > places[i - 1]!
+  )
+  x.note(
+    `pendant l'envoi : ${places.length} images, pied absent ${places.filter((y) => y === null).length}, descentes ${descentes.length} ; ${[...new Set(places)].join(' ')}`
+  )
   await x.attendre(
     'deuxième réponse',
     `[...P.querySelectorAll('.agent-texte')].some((t) => t.innerText.trim() === 'OK')`,
