@@ -873,20 +873,17 @@
   align-items: center;
   gap: 8px;
   margin: 0 16px 8px;
-  max-height: 24px;
+  height: 24px;
   overflow: hidden;
   color: var(--gris-clair);
   font-size: 12px;
-  /* Elle s'ouvre et se ferme en douceur : la conversation glisse sans sauter. */
+  /* Sa place reste gardée : elle paraît et s'efface sur place, sans pousser la
+     conversation (la fin du tour arrive souvent avant la réponse dans le journal). */
   transition:
-    max-height 0.25s ease,
-    margin 0.25s ease,
     opacity 0.25s ease,
     visibility 0.25s;
 }
 .agent-travail.fermee {
-  max-height: 0;
-  margin-bottom: 0;
   opacity: 0;
   visibility: hidden;
 }

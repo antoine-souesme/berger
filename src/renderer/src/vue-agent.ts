@@ -668,17 +668,6 @@ function creerTravail(): Vue['travail'] {
 
 // L'agent travaille : la lueur, l'action en cours et la durée du tour (une
 // autorisation donnée au milieu ne la remet pas à zéro).
-// Pendant que la ligne de travail s'ouvre ou se ferme, la conversation reste
-// collée en bas au lieu d'être recouverte.
-function suivreLeBas(v: Vue): void {
-  const fin = performance.now() + 300
-  const pas = (): void => {
-    descendre(v)
-    if (performance.now() < fin) requestAnimationFrame(pas)
-  }
-  requestAnimationFrame(pas)
-}
-
 function majTravail(v: Vue, adresse: string): void {
   const t = etat().vue.terminaux[adresse]
   const travaille = t?.agent === 'travail'
@@ -686,11 +675,8 @@ function majTravail(v: Vue, adresse: string): void {
     v.debutTour ??= v.envoyeA ?? t.depuis ?? Date.now()
     v.envoyeA = null
   } else if (t?.agent !== 'attente') v.debutTour = null
-  // Pas l'attribut hidden : il la ferait disparaître d'un coup.
-  if (v.travail.el.classList.contains('fermee') === travaille) {
-    v.travail.el.classList.toggle('fermee', !travaille)
-    suivreLeBas(v)
-  }
+  // Pas l'attribut hidden : elle garde sa place et s'efface en douceur.
+  v.travail.el.classList.toggle('fermee', !travaille)
   v.el.classList.toggle('au-travail', travaille)
   suivreGroupesActifs(v.fil, travaille)
   envoyerRetenus(adresse)

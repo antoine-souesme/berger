@@ -524,7 +524,7 @@ async function base(x: Outils): Promise<void> {
   await x.attendre('réponse', `P.querySelector('.agent-texte')`)
   await x.repos()
   x.note(
-    `transition travail : ${await x.panneau(`(() => { const t = P.querySelector('.agent-travail'); const c = getComputedStyle(t); return c.transition + ' | ' + c.maxHeight + ' | ' + c.display + ' | ' + matchMedia('(prefers-reduced-motion: reduce)').matches + ' | ' + P.querySelector('.vue-agent').className })()`)}`
+    `transition travail : ${await x.panneau(`(() => { const t = P.querySelector('.agent-travail'); const c = getComputedStyle(t); return c.transition + ' | ' + c.height + ' | ' + c.display + ' | ' + matchMedia('(prefers-reduced-motion: reduce)').matches + ' | ' + P.querySelector('.vue-agent').className })()`)}`
   )
   x.note(
     `plus grand saut de la bulle : ${await x.panneau(`(() => {
