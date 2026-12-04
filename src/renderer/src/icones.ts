@@ -3,7 +3,7 @@ import {
   ArrowUp,
   BellRing,
   Bot,
-  Brain,
+  Lightbulb,
   Check,
   Circle,
   ChevronDown,
@@ -60,7 +60,7 @@ import {
 const ICONES: Record<string, IconNode> = {
   'arrow-up': ArrowUp,
   bot: Bot,
-  brain: Brain,
+  ampoule: Lightbulb,
   check: Check,
   circle: Circle,
   'chevron-down': ChevronDown,

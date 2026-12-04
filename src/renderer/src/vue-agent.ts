@@ -252,7 +252,7 @@ function remplirReflexion(n: HTMLElement, e: Extract<Element, { type: 'reflexion
   if (n.dataset['rempli']) return
   n.dataset['rempli'] = '1'
   n.className = 'agent-reflexion'
-  const ligne = [icone('brain', 'var(--gris-clair)'), el('span', '', texteReflexion(e.duree))]
+  const ligne = [icone('ampoule', 'var(--gris-clair)'), el('span', '', texteReflexion(e.duree))]
   if (!e.texte) {
     const seule = el('div', 'agent-reflexion-ligne')
     seule.append(...ligne)

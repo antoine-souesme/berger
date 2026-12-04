@@ -1676,14 +1676,14 @@
 }
 
 /* 4. Le pied d'une réponse, au survol. */
-/* Sans hauteur, dans l'espace sous la réponse : le fil garde ses espacements. */
+/* Une ligne basse, collée sous la réponse ; le message suivant garde son écart. */
 .agent-pied-reponse {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 12px;
-  height: 0;
-  margin-top: -20px;
-  overflow: visible;
+  height: 18px;
+  margin-top: -16px;
+  line-height: 18px;
   color: var(--gris-clair);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -1699,7 +1699,7 @@
   align-items: center;
   gap: 5px;
   margin-left: auto;
-  padding: 2px 6px;
+  padding: 0 6px;
   border: 0;
   border-radius: 5px;
   background: none;

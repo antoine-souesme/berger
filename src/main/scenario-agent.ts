@@ -1055,6 +1055,12 @@ async function lisibilite(x: Outils): Promise<void> {
     120_000
   )
   await x.repos()
+  // Le pied du premier tour, au survol, au-dessus du message suivant.
+  await x.panneau(
+    `(() => { const p = P.querySelector('.agent-pied-reponse'); p.scrollIntoView({ block: 'center' }); p.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); return 1 })()`
+  )
+  await x.pause(400)
+  await x.capture('lisibilite-pied-suivant')
   await x.panneau(
     `(() => { const f = P.querySelector('.agent-fil'); const m = P.querySelector('.agent-fil > .agent-moi'); f.scrollTop = m.offsetTop + m.offsetHeight + 30; return 1 })()`
   )
