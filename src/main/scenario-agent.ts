@@ -356,6 +356,7 @@ async function commandes(x: Outils): Promise<void> {
 async function largeurBascule(x: Outils): Promise<void> {
   for (let i = 0; i < 2; i++) {
     await x.bascule(1)
+    await x.attendre('vue agent', `P.querySelector('.vue-agent')`)
     const r = await x.panneau<string>(`(async () => {
       const mesures = []
       for (const fin = performance.now() + 400; performance.now() < fin; await new Promise((f) => setTimeout(f, 20))) {
@@ -366,9 +367,27 @@ async function largeurBascule(x: Outils): Promise<void> {
       return [...new Set(mesures)].join(' ')
     })()`)
     x.note(`bascule ${i + 1} : ${r}`)
+    x.note(`terminal sous la vue agent : ${await terminalVu(x)}`)
+    if (i === 0) await x.capture('bascule-agent')
     await x.bascule(0)
     await x.pause(500)
+    x.note(`terminal revenu : ${await terminalVu(x)}`)
+    if (i === 0) await x.capture('bascule-terminal')
   }
+}
+
+// Ce que voit xterm de son écran (il cesse de dessiner quand il ne le voit plus),
+// et la taille gardée du terminal.
+function terminalVu(x: Outils): Promise<string> {
+  return x.panneau<string>(`new Promise((fin) => {
+    const e = P.querySelector('.xterm-screen')
+    const h = P.querySelector('.xterm-hote')
+    const o = new IntersectionObserver((n) => {
+      o.disconnect()
+      fin((n[n.length - 1].isIntersecting ? 'dessiné' : 'en pause') + ', ' + h.clientWidth + 'x' + h.clientHeight)
+    }, { threshold: 0 })
+    o.observe(e)
+  })`)
 }
 
 async function ouvrir(x: Outils): Promise<void> {
