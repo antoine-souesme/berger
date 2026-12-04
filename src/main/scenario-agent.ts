@@ -436,8 +436,19 @@ async function touches(x: Outils): Promise<void> {
   )
   x.note(`message forcé pris en ${Date.now() - debut} ms`)
   await x.attendre('repos', libre, 120_000)
-  x.note(`dernière réponse : ${JSON.stringify((await x.textes('.agent-texte')).at(-1)?.slice(0, 80))}`)
-  x.note(`écran : ${JSON.stringify(x.ecran().split('\n').filter((l) => l.trim()).slice(-14).join('\n'))}`)
+  x.note(
+    `dernière réponse : ${JSON.stringify((await x.textes('.agent-texte')).at(-1)?.slice(0, 80))}`
+  )
+  x.note(
+    `écran : ${JSON.stringify(
+      x
+        .ecran()
+        .split('\n')
+        .filter((l) => l.trim())
+        .slice(-14)
+        .join('\n')
+    )}`
+  )
   await x.capture('force')
   await x.ecrire('Écris les nombres de 1 à 400 en toutes lettres, un par ligne, sans outil.')
   await x.attendre('au travail', `P.querySelector('.vue-agent.au-travail')`)
@@ -447,8 +458,19 @@ async function touches(x: Outils): Promise<void> {
   await x.attendre('arrêté par Échap', libre, 30_000)
   x.note(`arrêté en ${Date.now() - arret} ms`)
   await x.attendre('message rendu', `P.querySelector('.vue-agent textarea').value`, 5000)
-  x.note(`champ après Échap : ${JSON.stringify(await x.panneau(`P.querySelector('.vue-agent textarea').value`))}`)
-  x.note(`écran : ${JSON.stringify(x.ecran().split('\n').filter((l) => l.trim()).slice(-8).join('\n'))}`)
+  x.note(
+    `champ après Échap : ${JSON.stringify(await x.panneau(`P.querySelector('.vue-agent textarea').value`))}`
+  )
+  x.note(
+    `écran : ${JSON.stringify(
+      x
+        .ecran()
+        .split('\n')
+        .filter((l) => l.trim())
+        .slice(-8)
+        .join('\n')
+    )}`
+  )
   await x.capture('echap')
 }
 

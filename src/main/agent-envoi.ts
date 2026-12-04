@@ -79,7 +79,11 @@ async function lireChamp(
 
 // Chaque ligne est effacée, puis jointe à la précédente. Faux si le champ
 // n'a pas pu être vidé.
-async function viderChamp(requete: Requete, adresse: string, ouvrir: OuvrirEnvoi): Promise<boolean> {
+async function viderChamp(
+  requete: Requete,
+  adresse: string,
+  ouvrir: OuvrirEnvoi
+): Promise<boolean> {
   for (let essai = 0; essai < 3; essai++) {
     const champ = await lireChamp(requete, adresse)
     if (champ && !champ.texte) return true
