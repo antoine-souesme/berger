@@ -349,18 +349,22 @@ export function relancerClaude(
     const session = t.foreground ? await sessionDe(t.foreground.pid) : null
     if (!session) throw new Error('Claude Code ne tourne plus dans ce terminal.')
     const aLaReprise = commande(session)
-    const verifier = async (): Promise<void> => {
-      if ((await etatDeClaude(requete, sessionDe, adresse)) !== 'idle')
+    // Au repos : `idle`, ou `done` juste après un tour.
+    const verifier = async (): Promise<string> => {
+      const etat = await etatDeClaude(requete, sessionDe, adresse)
+      if (etat !== 'idle' && etat !== 'done')
         throw new Error('Claude doit être au repos pour être relancé.')
+      return etat
     }
-    await verifier()
+    const etat = await verifier()
     const champ = await lireChamp(requete, adresse)
     if (!champ || champ.texte || champ.file)
       throw new Error('Le champ du terminal n’est pas vide : efface-le là-bas.')
     await ecrire(ouvrir, verifier, 'terminal.send', {
       terminal: adresse,
       text: '/exit',
-      if: 'idle'
+      // Le core ne revérifie que `idle` ; `done` l'est par `verifier`.
+      ...(etat === 'idle' ? { if: 'idle' } : {})
     })
     for (const fin = Date.now() + attente; !(await shellPret(requete, adresse));) {
       if (Date.now() >= fin)

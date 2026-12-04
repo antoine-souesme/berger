@@ -322,3 +322,9 @@ test('relancerClaude : Claude ne se ferme pas, rien d’autre n’est tapé', as
   )
   expect(c.envoyes).toEqual(['/exit'])
 })
+
+test('relancerClaude : après un tour (« done »), Claude est au repos aussi', async () => {
+  const c = coreRelance('done', ['❯ '])
+  await relancerClaude(c.requete, SESSION, 't1', c.commande, c.ouvrir)
+  expect(c.envoyes).toEqual(['/exit', 'claude --resume s'])
+})
