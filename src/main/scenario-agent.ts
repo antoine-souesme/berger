@@ -552,7 +552,11 @@ async function suit(x: Outils): Promise<void> {
   await x.ecrire(
     'Écris sans outil une liste à puces Markdown de 40 fruits, un par ligne, sans autre texte.'
   )
-  await x.pause(1500)
+  await x.pause(800)
+  // Le reflet passe sur « Réfléchit » : deux images à 0,6 s d'écart.
+  await x.capture('reflet-1')
+  await x.pause(600)
+  await x.capture('reflet-2')
   x.cacher(true)
   await x.attendre('réponse', `P.querySelector('.agent-texte')`, 90_000)
   await x.repos()

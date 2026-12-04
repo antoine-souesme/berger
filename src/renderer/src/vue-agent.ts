@@ -726,7 +726,7 @@ function creerTravail(): Vue['travail'] {
   ligne.classList.add('fermee')
   const points = el('span', 'agent-points')
   points.append(el('span'), el('span'), el('span'))
-  const action = el('span')
+  const action = el('span', 'action')
   const duree = el('span', 'duree')
   ligne.append(points, action, duree)
   return { el: ligne, action, duree }
