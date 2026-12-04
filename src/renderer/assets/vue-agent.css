@@ -2,13 +2,34 @@
 .bascule-vue {
   margin-left: auto;
   display: flex;
-  gap: 2px;
   flex-shrink: 0;
+  padding: 1px;
+  border: 1px solid var(--bord);
+  border-radius: 6px;
 }
 .bascule-vue + .fermer-panneau {
   margin-left: 0;
 }
-.bascule-vue button,
+.bascule-vue button {
+  width: 22px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 4px;
+  padding: 0;
+  background: none;
+  color: var(--gris);
+  cursor: pointer;
+}
+.bascule-vue button:hover {
+  color: var(--vif);
+}
+.bascule-vue button.actif {
+  background: var(--actif);
+  color: var(--vif);
+  cursor: default;
+}
 .agent-icone {
   width: 22px;
   height: 20px;
@@ -22,17 +43,16 @@
   color: var(--gris);
   cursor: pointer;
 }
-.bascule-vue button:hover,
 .agent-icone:hover {
   background: var(--survol);
   color: var(--vif);
 }
-.bascule-vue button.actif {
-  background: var(--actif);
-  color: var(--vif);
-}
+/* Sous la vue agent, le terminal reste branché et garde sa taille, mais il est
+   poussé hors de la fenêtre : xterm ne voit plus son élément et cesse de
+   dessiner ; il redessine tout d'un coup au retour. */
 .en-vue-agent > .xterm-hote {
   visibility: hidden;
+  transform: translateX(-100000px);
 }
 .vue-agent {
   outline: 0;
