@@ -72,3 +72,11 @@ test('messageRepris : un chemin avec espace ou parenthèse, échappé dans le ch
   expect(messageRepris(a, '')).toBe(false)
   expect(messageRepris({ texte: 'salut', chemins: [] }, 'salut\nça va')).toBe(true)
 })
+
+test('messageArrive : les accents d’un nom de fichier de macOS, réécrits par Claude Code', () => {
+  // Sur le disque : « e » puis l'accent ; dans le journal : un seul caractère.
+  const chemin = '/Bureau/Enregistrement de l’écran à 18.mov'.normalize('NFD')
+  const journal = '/Bureau/Enregistrement\\ de\\ l’écran\\ à\\ 18.mov'.normalize('NFC')
+  expect(messageArrive({ texte: '', chemins: [chemin] }, journal, 0)).toBe(true)
+  expect(messageRepris({ texte: '', chemins: [chemin] }, journal)).toBe(true)
+})

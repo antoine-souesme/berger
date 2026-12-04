@@ -221,6 +221,7 @@ export async function jouerAgent(o: {
       if (etapes.includes('file')) await file(outils)
       if (etapes.includes('groupes')) await groupes(outils)
       if (etapes.includes('lisibilite')) await lisibilite(outils)
+      if (etapes.includes('video-seule')) await videoSeule(outils)
       if (etapes.includes('compact')) await compact(outils)
       if (etapes.includes('image-file')) await imageFile(outils)
       if (etapes.includes('touches')) await touches(outils)
@@ -1109,6 +1110,30 @@ async function lisibilite(x: Outils): Promise<void> {
   x.note(
     `message suivant : ${avant} → ${await x.panneau(`P.querySelector('.agent-fil').scrollTop`)}`
   )
+}
+
+// Une vidéo déposée seule, au nom accentué comme macOS l'écrit (« e » puis
+// l'accent), envoyée sans texte : une seule bulle, plus en attente une fois
+// que Claude l'a prise.
+async function videoSeule(x: Outils): Promise<void> {
+  const chemin = join(x.dossier, 'Enregistrement de l’écran à 18.18.34.mov'.normalize('NFD'))
+  writeFileSync(chemin, 'x')
+  const r = await x.panneau<{ x: number; y: number }>(`(() => {
+    const b = P.querySelector('.vue-agent').getBoundingClientRect()
+    return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 3) }
+  })()`)
+  await x.deposer('dragEnter', r.x, r.y, [chemin])
+  await x.deposer('dragOver', r.x, r.y, [chemin])
+  await x.deposer('drop', r.x, r.y, [chemin])
+  await x.attendre('joint', `P.querySelector('.agent-joint')`, 10_000)
+  await x.ecrire('')
+  await x.attendre('réponse', `P.querySelector('.agent-texte')`, 120_000)
+  await x.repos()
+  await x.pause(1500)
+  x.note(
+    `bulles après la réponse : ${await x.panneau<string>(`JSON.stringify([...P.querySelectorAll('.agent-fil > .agent-moi')].map((n) => [n.innerText.trim(), n.classList.contains('en-attente')]))`)}`
+  )
+  await x.capture('video-seule')
 }
 
 // /compact résume la conversation : la vue le montre, puis repart.
