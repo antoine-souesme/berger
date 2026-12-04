@@ -3,6 +3,7 @@
 import { ajouterSansDoublon, estImage } from '../../shared/agent-fichiers'
 import { icone } from './icones'
 import { accepteDepot, cheminsDeposes } from './terminal'
+import { ouvrirChemins } from './etat'
 
 export type Joints = {
   el: HTMLElement
@@ -11,41 +12,52 @@ export type Joints = {
   poser: (chemins: string[]) => void
 }
 
+// Un fichier montré par son nom (chemin complet au survol), une image par sa
+// vignette. Avec `retirer`, une croix ; sans, un clic l'ouvre dans Berger.
+export function pastilleFichier(chemin: string, retirer?: () => void): HTMLElement {
+  const p = document.createElement(retirer ? 'span' : 'button')
+  p.className = 'agent-joint'
+  p.title = chemin
+  const image = estImage(chemin)
+  const dessin = icone(image ? 'image' : 'file', 'var(--gris-clair)', 14)
+  const nom = document.createElement('span')
+  nom.textContent = chemin.slice(chemin.lastIndexOf('/') + 1)
+  p.append(dessin, nom)
+  if (retirer) {
+    const croix = document.createElement('button')
+    croix.type = 'button'
+    croix.title = 'Retirer'
+    croix.setAttribute('aria-label', `Retirer ${nom.textContent}`)
+    croix.append(icone('x', 'currentColor', 12))
+    croix.addEventListener('click', retirer)
+    p.append(croix)
+  } else {
+    ;(p as HTMLButtonElement).type = 'button'
+    p.addEventListener('click', () => ouvrirChemins([chemin]))
+  }
+  if (image)
+    void window.berger.demander<string | null>('berger:vignette', { chemin }).then((url) => {
+      if (!url) return
+      const i = document.createElement('img')
+      i.src = url
+      i.alt = ''
+      p.classList.add('image')
+      dessin.replaceWith(i)
+    })
+  return p
+}
+
 export function creerJoints(vue: HTMLElement, saisie: HTMLTextAreaElement): Joints {
   let liste: string[] = []
   const el = document.createElement('div')
   el.className = 'agent-joints'
   el.hidden = true
 
-  const pastille = (chemin: string): HTMLElement => {
-    const p = document.createElement('span')
-    p.className = 'agent-joint'
-    p.title = chemin
-    const image = estImage(chemin)
-    const dessin = icone(image ? 'image' : 'file', 'var(--gris-clair)', 14)
-    const nom = document.createElement('span')
-    nom.textContent = chemin.slice(chemin.lastIndexOf('/') + 1)
-    const croix = document.createElement('button')
-    croix.type = 'button'
-    croix.title = 'Retirer'
-    croix.setAttribute('aria-label', `Retirer ${nom.textContent}`)
-    croix.append(icone('x', 'currentColor', 12))
-    croix.addEventListener('click', () => {
+  const pastille = (chemin: string): HTMLElement =>
+    pastilleFichier(chemin, () => {
       poser(liste.filter((c) => c !== chemin))
       saisie.focus()
     })
-    p.append(dessin, nom, croix)
-    if (image)
-      void window.berger.demander<string | null>('berger:vignette', { chemin }).then((url) => {
-        if (!url) return
-        const i = document.createElement('img')
-        i.src = url
-        i.alt = ''
-        p.classList.add('image')
-        dessin.replaceWith(i)
-      })
-    return p
-  }
   const poser = (chemins: string[]): void => {
     liste = chemins
     el.hidden = !liste.length

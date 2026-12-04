@@ -3,7 +3,12 @@
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import type { Choix, Element } from '../../shared/conversation'
-import { ajouterSansDoublon, doitAttendre, messageAvecFichiers } from '../../shared/agent-fichiers'
+import {
+  ajouterSansDoublon,
+  decouperMessage,
+  doitAttendre,
+  messageAvecFichiers
+} from '../../shared/agent-fichiers'
 import { lireChoixVues, vueDe } from '../../shared/vue-panneau'
 import { reglagesActuels, surReglages } from './apparence'
 import { activite, dureeTour } from '../../shared/activite'
@@ -19,7 +24,7 @@ import { rappel } from '../../shared/mentions'
 import type { Mode } from '../../shared/ecran-agent'
 import { comptesDiff, creerDiff } from './agent-diff'
 import { creerRecherche, type RechercheAgent } from './agent-recherche'
-import { creerJoints, type Joints } from './agent-fichiers'
+import { creerJoints, pastilleFichier, type Joints } from './agent-fichiers'
 import {
   dessinOutil,
   majGroupeDe,
@@ -174,7 +179,23 @@ function poserCopie(pre: HTMLElement): void {
 function remplirMoi(n: HTMLElement, texte: string, commande: string | null): void {
   n.className = 'agent-moi'
   if (!commande || !texte.startsWith(commande)) {
-    n.textContent = texte
+    // Les fichiers joints en vignettes au-dessus, les autres chemins dans le texte.
+    const { fichiers, morceaux } = decouperMessage(texte)
+    n.replaceChildren()
+    if (fichiers.length) {
+      const liste = el('div', 'agent-moi-fichiers')
+      liste.append(...fichiers.map((c) => pastilleFichier(c)))
+      n.append(liste)
+    }
+    for (const m of morceaux) {
+      if (typeof m === 'string') n.append(m)
+      else {
+        const lien = el('button', 'agent-moi-chemin', m.chemin.slice(m.chemin.lastIndexOf('/') + 1))
+        lien.title = m.chemin
+        lien.addEventListener('click', () => ouvrirChemins([m.chemin]))
+        n.append(lien)
+      }
+    }
     return
   }
   n.classList.add('lance')
@@ -447,22 +468,21 @@ function montrerErreur(v: Vue, texte: string): void {
   setTimeout(() => n.remove(), 8000)
 }
 
-async function envoyerMessage(v: Vue, adresse: string): Promise<void> {
+async function envoyerMessage(v: Vue, adresse: string, force = false): Promise<void> {
   const texte = v.saisie.value.trim()
   const chemins = v.joints.chemins()
   if (!texte && !chemins.length) return
   v.saisie.value = ''
   v.joints.poser([])
   v.commandes.maj()
-  const noms = chemins.map((c) => c.slice(c.lastIndexOf('/') + 1)).join(', ')
   const attente: Attente = {
     texte,
     chemins,
     fichiers: chemins.length > 0,
-    retenu: doitAttendre(v.attentes),
+    retenu: !force && doitAttendre(v.attentes),
     el: el('div')
   }
-  const montre = [noms, texte].filter(Boolean).join('\n')
+  const montre = messageAvecFichiers(texte, chemins)
   remplirMoi(attente.el, montre, commandeEnTete(montre, v.commandes.noms()))
   attente.el.classList.add('en-attente')
   v.attentes.push(attente)
@@ -515,6 +535,39 @@ async function partir(v: Vue, adresse: string, attente: Attente): Promise<void> 
     poserBrouillon(ici, rendre({ texte: ici.saisie.value, chemins: ici.joints.chemins() }))
     montrerErreur(ici, r.erreur)
   }
+}
+
+// ⌃↵ : le message part, puis Claude coupe son tour pour prendre tout de suite
+// la file, retenus compris. Claude au repos : un envoi ordinaire.
+function forcer(v: Vue, adresse: string): void {
+  if (etat().vue.terminaux[adresse]?.agent !== 'travail' || v.el.classList.contains('reprend'))
+    return void envoyerMessage(v, adresse)
+  for (const a of v.attentes) {
+    if (!a.retenu) continue
+    a.retenu = false
+    void partir(v, adresse, a)
+  }
+  // Les envois partent avant : le terminal les traite dans l'ordre reçu.
+  void envoyerMessage(v, adresse, true)
+  void window.berger
+    .demander<{ erreur?: string }>('berger:agent-forcer', { adresse })
+    .then((r) => r.erreur && montrerErreur(v, r.erreur))
+}
+
+// Le message coupé avant toute réponse revient dans le champ, comme dans le terminal.
+function arreter(v: Vue, adresse: string): void {
+  void window.berger
+    .demander<{ texte?: string; erreur?: string }>('berger:agent-arreter', { adresse })
+    .then((r) => {
+      if (r.erreur) return montrerErreur(v, r.erreur)
+      if (!r.texte) return
+      const ici = vues.get(adresse) ?? v
+      poserBrouillon(ici, {
+        texte: [r.texte, ici.saisie.value].filter(Boolean).join('\n'),
+        chemins: ici.joints.chemins()
+      })
+      ici.saisie.focus()
+    })
 }
 
 async function reprendreFile(v: Vue, adresse: string): Promise<void> {
@@ -640,11 +693,7 @@ function creer(adresse: string): Vue {
     envoyer: bouton('arrow-up', 'Envoyer (↵)', 'agent-icone envoyer', () => {
       void envoyerMessage(v, adresse)
     }),
-    arreter: bouton('square', 'Arrêter', 'agent-icone', () => {
-      void window.berger
-        .demander<{ erreur?: string }>('berger:agent-arreter', { adresse })
-        .then((r) => r.erreur && montrerErreur(v, r.erreur))
-    }),
+    arreter: bouton('square', 'Arrêter (Échap)', 'agent-icone', () => arreter(v, adresse)),
     noeuds: new Map(),
     elements: new Map(),
     travail: creerTravail(),
@@ -717,7 +766,15 @@ function creer(adresse: string): Vue {
     }
     if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return
     ev.preventDefault()
-    void envoyerMessage(v, adresse)
+    if (ev.ctrlKey) forcer(v, adresse)
+    else void envoyerMessage(v, adresse)
+  })
+  // Échap coupe Claude, sauf s'il ferme d'abord une liste ou la recherche.
+  racine.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape' || ev.defaultPrevented || ev.isComposing) return
+    if (v.recherche.el.contains(ev.target as Node) || v.arreter.hidden) return
+    ev.preventDefault()
+    arreter(v, adresse)
   })
   const lueur = el('span', 'agent-lueur')
   lueur.append(el('span'))
