@@ -894,16 +894,16 @@
 .agent-jauge.vieille .agent-barre span {
   background: var(--gris);
 }
-.agent-sous-agents {
+:is(.agent-sous-agents, .agent-fonds) {
   margin: 0 12px 8px;
   border: 1px solid var(--bord);
   border-radius: 8px;
   font-size: 12px;
 }
-.agent-sous-agents[hidden] {
+:is(.agent-sous-agents, .agent-fonds)[hidden] {
   display: none;
 }
-.agent-sous-agents summary {
+:is(.agent-sous-agents, .agent-fonds) summary {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -912,11 +912,11 @@
   cursor: pointer;
   list-style: none;
 }
-.agent-sous-agents > div {
+:is(.agent-sous-agents, .agent-fonds) > div {
   max-height: 180px;
   overflow: auto;
 }
-.agent-sous-agent {
+:is(.agent-sous-agent, .agent-fond) {
   width: 100%;
   display: flex;
   align-items: center;
@@ -930,17 +930,18 @@
   text-align: left;
   cursor: pointer;
 }
-.agent-sous-agent:hover,
-.agent-sous-agents summary:hover {
+:is(.agent-sous-agent, .agent-fond):hover,
+:is(.agent-sous-agents, .agent-fonds) summary:hover {
   background: var(--survol);
 }
 .agent-sous-agent .type,
 .agent-sous-agent .modele,
-.agent-sous-agent .duree {
+.agent-sous-agent .duree,
+.agent-fond .duree {
   color: var(--gris);
   flex-shrink: 0;
 }
-.agent-sous-ecran {
+:is(.agent-sous-ecran, .agent-fond-ecran) {
   display: none;
   flex: 1;
   min-height: 0;
@@ -949,8 +950,53 @@
 .en-sous-agent > .agent-sous-ecran {
   display: flex;
 }
-.en-sous-agent > :is(.agent-fil, .agent-saisie, .agent-joints, .agent-jauges, .agent-sous-agents) {
+.en-sous-agent
+  > :is(.agent-fil, .agent-saisie, .agent-joints, .agent-jauges, .agent-sous-agents, .agent-fonds) {
   display: none;
+}
+.en-fond > .agent-fond-ecran {
+  display: flex;
+}
+.en-fond
+  > :is(
+    .agent-fil,
+    .agent-saisie,
+    .agent-joints,
+    .agent-jauges,
+    .agent-sous-agents,
+    .agent-fonds,
+    .agent-recherche
+  ) {
+  display: none;
+}
+.agent-fond-ecran .commande {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--bord);
+  color: var(--gris-clair);
+  font-family: var(--agent-police-code);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 6em;
+  overflow: auto;
+}
+.agent-fond-ecran .commande[hidden] {
+  display: none;
+}
+.agent-fond-sortie {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 8px 12px;
+  overflow: auto;
+  font-family: var(--agent-police-code);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.agent-fond-sortie.vide {
+  color: var(--gris);
 }
 .agent-sous-tete {
   display: flex;
@@ -975,6 +1021,7 @@
     .agent-joints,
     .agent-jauges,
     .agent-sous-agents,
+    .agent-fonds,
     .agent-travail,
     .agent-recherche
   ) {
@@ -1347,14 +1394,14 @@
 .corps.retour-terminal > .xterm-hote {
   animation: agent-fondu 150ms ease-out;
 }
-.vue-agent :is(.agent-outil details, .agent-sous-agents)::details-content {
+.vue-agent :is(.agent-outil details, .agent-sous-agents, .agent-fonds)::details-content {
   height: 0;
   overflow: hidden;
   transition:
     height 150ms ease-out,
     content-visibility 150ms allow-discrete;
 }
-.vue-agent :is(.agent-outil details, .agent-sous-agents)[open]::details-content {
+.vue-agent :is(.agent-outil details, .agent-sous-agents, .agent-fonds)[open]::details-content {
   height: auto;
 }
 .vue-agent .deplie {
@@ -1391,7 +1438,8 @@
   animation: agent-reflet 1.8s linear infinite;
 }
 .au-travail .agent-outil.en-cours .roue .arc,
-.agent-sous-agent .roue .arc {
+.agent-sous-agent .roue .arc,
+.agent-fond .roue .arc {
   animation: agent-anneau 850ms linear infinite;
 }
 .au-travail

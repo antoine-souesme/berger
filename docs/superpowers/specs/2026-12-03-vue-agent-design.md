@@ -200,6 +200,28 @@ changé) :
 - Les règles venues d'ailleurs (accordées pendant la session, réglages gérés)
   ne sont montrées que dans le terminal : une note le dit.
 
+### 12. Commandes en arrière-plan (demandées et validées le 4 décembre 2026)
+
+Voir, comme dans Claude Code, les commandes que l'agent a lancées en
+arrière-plan et qui tournent encore.
+
+- Sous le champ, à côté de la ligne des sous-agents, une ligne repliable
+  « n commandes en arrière-plan ». Chacune montre sa description, la commande et
+  sa durée. Une commande finie (réussie, échouée ou arrêtée) n'est plus montrée.
+- Un clic ouvre sa sortie, relue en direct, dans le panneau, en lecture seule,
+  avec une flèche de retour (comme un sous-agent). La fin de la sortie seulement
+  (choix : 64 Ko).
+- Pas de bouton pour l'arrêter : Berger ne connaît pas le processus.
+- Source (vérifiée) : dans le journal, le résultat d'un `Bash` lancé en
+  arrière-plan porte `toolUseResult.backgroundTaskId` et `backgroundOutputPath` ;
+  la fin arrive en `<task-notification>` (`<task-id>`, `<status>`), en
+  `queue-operation`, en pièce jointe `queued_command` ou en message (une
+  commande arrêtée par `TaskStop` en reçoit une aussi). Les commandes lancées
+  avant le démarrage du processus de Claude (`startedAt` de
+  `sessions/<pid>.json`) sont mortes avec lui : ignorées.
+- Seules celles de la conversation principale ; celles des sous-agents restent
+  dans leur conversation.
+
 ## Approches
 
 **Le terminal reste la seule session (proposée).** Berger lit le journal que

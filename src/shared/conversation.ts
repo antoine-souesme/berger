@@ -2,6 +2,7 @@
 // ligne JSON par entrée) aux éléments affichés, et de l'écran du terminal au
 // choix que l'agent attend.
 import { diffCreation, diffTextes, lirePatch, type Diff } from './diff-agent'
+import { lancement, tacheFinie, type CommandeFond } from './arriere-plan'
 
 export type Element =
   | { id: string; type: 'moi'; texte: string; images: number; commande: string | null }
@@ -105,6 +106,8 @@ export type SuiviJournal = {
   // Les artefacts publiés dans la conversation, et le dernier touché (lié).
   artefacts?: Record<string, Artefact>
   artefact?: string
+  // Les commandes lancées en arrière-plan qui ne sont pas finies, par numéro.
+  fonds?: Record<string, CommandeFond>
 }
 
 export const jetonsDuTour = (suivi: SuiviJournal): number =>
@@ -187,6 +190,13 @@ export function lireEntrees(
     if (texte !== null || images) poser({ id, type: 'moi', texte: texte ?? '', images, commande })
     if (commande === '/compact') noterResume()
   }
+  const finir = (texte: string): void => {
+    const fini = tacheFinie(texte)
+    if (fini && suivi.fonds?.[fini]) {
+      const { [fini]: _fini, ...reste } = suivi.fonds
+      suivi.fonds = reste
+    }
+  }
   for (const ligne of lignes) {
     let e: unknown
     try {
@@ -195,6 +205,8 @@ export function lireEntrees(
       continue
     }
     if (!estObj(e) || (e['isSidechain'] === true && !option.sousAgent)) continue
+    // La fin d'une commande en arrière-plan, mise en file pour Claude.
+    if (e['type'] === 'queue-operation' && e['operation'] === 'enqueue') finir(chaine(e['content']))
     const id = chaine(e['uuid'])
     if (!id) continue
     const avant = suivi.dernier
@@ -203,6 +215,7 @@ export function lireEntrees(
     if (e['type'] === 'attachment') {
       // Un message envoyé pendant que l'agent travaillait.
       const a = e['attachment']
+      if (estObj(a) && a['type'] === 'queued_command') finir(texteEtImages(a['prompt'])[0])
       if (estObj(a) && a['type'] === 'queued_command' && a['isMeta'] !== true)
         poserMoi(id, ...texteEtImages(a['prompt']))
       continue
@@ -228,6 +241,9 @@ export function lireEntrees(
           const o = elements.get(chaine(b['tool_use_id']))
           if (o?.type === 'outil' && b['is_error'] !== true)
             noterArtefact(suivi, o.nom, b['content'])
+          const fond =
+            o?.type === 'outil' ? lancement(e['toolUseResult'], o, moment || Date.now()) : null
+          if (fond) suivi.fonds = { ...suivi.fonds, [fond.id]: fond }
           if (o?.type === 'outil')
             poser({
               ...o,
@@ -240,8 +256,9 @@ export function lireEntrees(
               erreur: b['is_error'] === true
             })
         }
-      if (e['isMeta'] === true || e['isCompactSummary'] === true) continue
       const [textes, images] = texteEtImages(contenu)
+      finir(textes)
+      if (e['isMeta'] === true || e['isCompactSummary'] === true) continue
       // La sortie d'une commande lancée par « ! » : montrée comme une commande de Claude.
       const sortie = sortieBash(textes)
       if (sortie) {

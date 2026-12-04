@@ -211,6 +211,7 @@ export async function jouerAgent(o: {
       if (etapes.includes('jauges')) await jauges(outils)
       if (etapes.includes('commandes')) await commandes(outils)
       if (etapes.includes('sous-agents')) await sousAgents(outils)
+      if (etapes.includes('fonds')) await fonds(outils)
       if (etapes.includes('frappe')) await frappe(outils)
       if (etapes.includes('diffs')) await diffs(outils)
       if (etapes.includes('ajouts')) await ajouts(outils)
@@ -1274,6 +1275,41 @@ async function jauges(x: Outils): Promise<void> {
   writeFileSync(fichier, '{"abîmé')
   await x.pause(2500)
   await lire('abîmées')
+}
+
+// Une commande en arrière-plan : sa ligne, sa sortie relue en direct, sa fin, le retour.
+async function fonds(x: Outils): Promise<void> {
+  await x.ecrire(
+    'Lance avec Bash, en arrière-plan (run_in_background), la commande « for i in 1 2 3 4 5 6 7 8 9 10 11 12; do echo ligne $i; sleep 1; done », avec la description « Compte jusqu’à 12 », puis réponds LANCÉ sans attendre sa fin.'
+  )
+  for (let i = 0; i < 2; i++) {
+    await x.attendre(
+      'commande ou autorisation',
+      `P.querySelector('.agent-option') || P.querySelector('.agent-fond')`,
+      90_000
+    )
+    if (!(await x.panneau<boolean>(`!!P.querySelector('.agent-option')`))) break
+    await x.cliquer('.agent-option')
+    await x.pause(3000)
+  }
+  await x.attendre('commande en arrière-plan', `P.querySelector('.agent-fond')`)
+  await x.cliquer('.agent-fonds summary')
+  await x.pause(500)
+  x.note(`liste : ${JSON.stringify(await x.textes('.agent-fonds summary, .agent-fond'))}`)
+  await x.capture('45-fonds')
+  await x.cliquer('.agent-fond')
+  await x.attendre(
+    'sortie',
+    `/ligne \\d/.test(P.querySelector('.agent-fond-sortie')?.textContent ?? '')`
+  )
+  await x.capture('46-sortie')
+  // Elle reste ouverte quand la commande finit ; sa ligne, elle, s'en va.
+  await x.attendre('commande finie', `P.querySelector('.agent-fonds')?.hidden`, 60_000)
+  x.note(`fin : ${JSON.stringify(await x.textes('.agent-fond-tete, .agent-fond-sortie'))}`)
+  await x.capture('47-finie')
+  await x.cliquer('.agent-fond-tete button')
+  await x.attendre('retour', `!P.querySelector('.en-fond')`)
+  await x.repos()
 }
 
 // Un sous-agent court : sa ligne, sa conversation en lecture seule, le retour.

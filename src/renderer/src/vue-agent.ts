@@ -20,6 +20,8 @@ import { remplirJauges } from './agent-jauges'
 import type { Jauges } from '../../shared/jauges'
 import { creerSousAgents, type SousAgents } from './agent-sous-agents'
 import type { SousAgent } from '../../shared/sous-agents'
+import { creerFonds, type Fonds } from './agent-fonds'
+import type { CommandeFond } from '../../shared/arriere-plan'
 import { commandeEnTete } from '../../shared/commandes'
 import { creerCommandes, type MenuCommandes } from './agent-commandes'
 import { rappel } from '../../shared/mentions'
@@ -73,6 +75,7 @@ type Vue = {
   recherche: RechercheAgent
   rappel: number // place dans les messages rappelés par ↑
   sousAgents: SousAgents
+  fonds: Fonds
   jauges: HTMLElement
   depart: Depart | null // l'écran de départ, tant qu'un shell attend
   bas: boolean
@@ -83,6 +86,7 @@ type Vue = {
   main: number // le dernier geste d'Antoine sur le fil (molette, touche, clic, recherche)
   haut: number // défilement, rendu quand le panneau est reposé
   derniersSous: string
+  derniersFonds: string
   questionVue: string | null
   choix: string | null // la carte affichée, refaite seulement si elle change
   ecran: Ecran | null // `/resume` ou `/permissions`, à la place de la conversation
@@ -354,6 +358,7 @@ function recevoir(
     jauges: Jauges | null
     mode: Mode | null
     sousAgents: SousAgent[]
+    fonds?: CommandeFond[]
     jetons?: number
     artefact?: Artefact | null
     miseAJour?: string | null
@@ -369,6 +374,11 @@ function recevoir(
   if (m.remise || JSON.stringify(m.sousAgents) !== v.derniersSous) {
     v.derniersSous = JSON.stringify(m.sousAgents)
     v.sousAgents.poser(m.sousAgents, !m.remise)
+  }
+  const fonds = m.fonds ?? []
+  if (m.remise || JSON.stringify(fonds) !== v.derniersFonds) {
+    v.derniersFonds = JSON.stringify(fonds)
+    v.fonds.poser(fonds, !m.remise)
   }
   remplirJauges(
     v.jauges,
@@ -917,6 +927,7 @@ function creer(adresse: string): Vue {
     boucle: setInterval(() => majTravail(v, adresse), 1000),
     attentes: attentesDe.get(adresse) ?? [],
     sousAgents: creerSousAgents(racine, adresse, remplir),
+    fonds: creerFonds(racine, adresse),
     joints: creerJoints(racine, saisie),
     recherche: creerRecherche(fil, () => donnerClavierAgent(adresse)),
     rappel: 0,
@@ -932,6 +943,7 @@ function creer(adresse: string): Vue {
     main: 0,
     haut: 0,
     derniersSous: '',
+    derniersFonds: '',
     questionVue: null,
     choix: null,
     ecran: null
@@ -1047,12 +1059,14 @@ function creer(adresse: string): Vue {
     v.recherche.el,
     fil,
     v.sousAgents.ecran,
+    v.fonds.ecran,
     pied,
     v.travail.el,
     v.joints.el,
     cadre,
     v.jauges,
-    v.sousAgents.el
+    v.sousAgents.el,
+    v.fonds.el
   )
   const brouillon = brouillons.get(adresse)
   if (brouillon) poserBrouillon(v, brouillon)
@@ -1130,6 +1144,7 @@ export function oublierVuesAgentSauf(adresses: Set<string>): void {
     fermerEcran(v)
     v.recherche.fermer()
     v.sousAgents.arreter()
+    v.fonds.arreter()
     clearInterval(v.boucle)
     v.el.remove()
     vues.delete(adresse)
@@ -1151,7 +1166,7 @@ export function donnerClavierAgent(adresse: string): void {
 // ⌘F dans la vue : chercher dans la conversation affichée.
 export function chercherAgent(adresse: string): void {
   const v = vues.get(adresse)
-  if (v && !v.depart && !v.ecran && !v.el.classList.contains('en-sous-agent')) v.recherche.ouvrir()
+  if (v && !v.depart && !v.ecran && !v.el.matches('.en-sous-agent, .en-fond')) v.recherche.ouvrir()
 }
 
 // Une lettre tapée alors que la vue a le clavier, hors de son champ : le champ
