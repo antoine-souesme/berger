@@ -345,19 +345,20 @@ function recevoir(
   )
   for (const e of m.elements) {
     let n = v.noeuds.get(e.id)
+    let neuf = false
     if (!n) {
-      n = document.createElement('div')
+      // Le message envoyé d'ici est arrivé : sa bulle d'attente devient le
+      // message, sans disparaître ni réapparaître.
+      const i =
+        e.type === 'moi' && recents.has(e) ? v.attentes.findIndex((a) => arrive(a, e.texte)) : -1
+      const bulle = i >= 0 ? v.attentes.splice(i, 1)[0].el : null
+      neuf = !bulle
+      n = bulle ?? document.createElement('div')
       v.noeuds.set(e.id, n)
-      if (e.type === 'moi' && recents.has(e)) {
-        // Le message envoyé d'ici est arrivé : sa bulle d'attente s'en va.
-        const i = v.attentes.findIndex((a) => arrive(a, e.texte))
-        if (i >= 0) v.attentes.splice(i, 1)[0].el.remove()
-      }
       const premiere = v.attentes[0]?.el
       if (premiere) v.fil.insertBefore(n, premiere)
-      else v.fil.append(n)
+      else if (!bulle) v.fil.append(n)
     }
-    const neuf = !n.className
     remplir(n, e)
     v.elements.set(e.id, e)
     if (neuf && !m.remise) animerArrivee(n)
@@ -465,6 +466,7 @@ async function envoyerMessage(v: Vue, adresse: string): Promise<void> {
   attente.el.classList.add('en-attente')
   v.attentes.push(attente)
   v.fil.append(attente.el)
+  animerArrivee(attente.el)
   v.bas = true
   descendre(v)
   const r = await window.berger.demander<{ erreur?: string }>('berger:agent-envoyer', {

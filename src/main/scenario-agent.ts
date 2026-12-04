@@ -380,8 +380,15 @@ async function base(x: Outils): Promise<void> {
   await x.ecrire('Réponds seulement OK')
   await x.pause(300)
   await x.capture('02-en-attente')
+  // La bulle d'attente devient le message : le même élément, sans sursaut.
+  await x.panneau(`P.querySelector('.agent-moi.en-attente').dataset.essai = '1'`)
   await x.attendre('réponse', `P.querySelector('.agent-texte')`)
   await x.repos()
+  x.note(
+    `bulle gardée : ${await x.panneau(
+      `[...P.querySelectorAll('.agent-moi')].map((n) => (n.dataset.essai ?? '-') + n.className).join(' ')`
+    )}`
+  )
   x.note(`éléments : ${JSON.stringify(await x.textes('.agent-fil > *'))}`)
   await x.capture('03-reponse')
   await x.ecrire('Lance avec Bash la commande exacte : touch essai.txt && sleep 3')

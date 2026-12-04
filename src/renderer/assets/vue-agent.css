@@ -72,6 +72,7 @@
   background: var(--actif);
   color: var(--vif);
   white-space: pre-wrap;
+  transition: opacity 0.3s ease;
 }
 .agent-moi.en-attente {
   opacity: 0.55;
