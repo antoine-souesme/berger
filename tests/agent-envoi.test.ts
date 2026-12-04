@@ -180,6 +180,21 @@ test('repondreChoix : Claude fermé ou plus bloqué, l’ancien écran ne suffit
   expect([...ferme.noms(), ...libre.noms()]).not.toContain('terminal.keys')
 })
 
+test('repondreChoix : l’état « bloqué » qui lâche un instant n’empêche pas de répondre', async () => {
+  let gets = 0
+  const touches: string[] = []
+  const requete = (async (m: string, p: { keys: string[] }) => {
+    if (m === 'terminal.get')
+      return { foreground: { pid: 7 }, status: { state: gets++ === 0 ? 'working' : 'blocked' } }
+    if (m === 'terminal.read') return { text: ECRAN }
+    touches.push(...p.keys)
+    return {}
+  }) as unknown as <T>(m: string, p: object) => Promise<T>
+  const ouvrir = async () => ({ requete, fermer: () => {} })
+  await repondreChoix(requete, SESSION, 't1', lireChoix(ECRAN)!, '1', ouvrir)
+  expect(touches).toEqual(['1'])
+})
+
 test('repondreChoix : sans numéros, Entrée seulement une fois le curseur arrivé', async () => {
   const ecran = (i: number): string =>
     ` Confiance ?\n\n ${i ? ' ' : '❯'} Non\n ${i ? '❯' : ' '} Oui\n\n Enter to confirm`

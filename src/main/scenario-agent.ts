@@ -228,6 +228,8 @@ export async function jouerAgent(o: {
       if (etapes.includes('suggestion')) await suggestion(outils)
       if (etapes.includes('question')) await question(outils)
       if (etapes.includes('relance')) await relance(outils)
+      if (etapes.includes('reprise')) await reprise(outils)
+      if (etapes.includes('permissions')) await permissions(outils)
       // En dernier : Claude s'y ferme.
       if (etapes.includes('base')) await base(outils)
     }
@@ -1467,4 +1469,113 @@ async function relance(x: Outils): Promise<void> {
     if (apres < avant) throw new Error(`fil raccourci : ${avant} → ${apres}`)
     await x.capture(`62-apres-${nom.replace('/', '')}`)
   }
+}
+
+// `/resume` : deux conversations dans le dossier de test (la seconde après
+// `/clear`), puis la première reprise depuis l'écran de la vue ; la vue la
+// montre et la session au premier plan est bien elle.
+async function reprise(x: Outils): Promise<void> {
+  await x.ecrire('Réponds seulement PREMIÈRE, sans outil.')
+  await x.attendre('réponse 1', `P.querySelector('.agent-texte')`)
+  await x.repos()
+  const premiere = sessionAuPremierPlan(x)
+  await x.ecrire('/clear')
+  await x.attendre('vidée', `!P.querySelector('.agent-texte')`, 20_000)
+  await x.pause(1500)
+  await x.ecrire('Réponds seulement SECONDE, sans outil.')
+  await x.attendre('réponse 2', `P.querySelector('.agent-texte')`)
+  await x.repos()
+  const seconde = sessionAuPremierPlan(x)
+  x.note(`sessions : ${premiere} puis ${seconde}`)
+  if (!premiere || premiere === seconde) throw new Error('pas de seconde session')
+  await x.ecrire('/resume')
+  await x.attendre('liste', `P.querySelector('.agent-ecran.reprise .agent-conversation')`, 10_000)
+  const lignes = await x.textes('.agent-conversation')
+  x.note(`liste : ${JSON.stringify(lignes)}`)
+  await x.capture('80-reprise')
+  // Un filtre sans réponse, puis la liste revient.
+  const filtrer = (t: string): Promise<void> =>
+    x.panneau(`(() => { const c = P.querySelector('.agent-ecran-champ'); c.value = ${JSON.stringify(t)};
+      c.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+  await filtrer('zzzz introuvable')
+  await x.attendre('aucune', `P.querySelector('.agent-ecran-vide')`, 3000)
+  await filtrer('')
+  await x.cliquer('.agent-conversation')
+  await x.attendre('écran fermé', `!P.querySelector('.agent-ecran')`, 15_000)
+  await x.attendre(
+    'première conversation',
+    `[...P.querySelectorAll('.agent-texte')].some((e) => e.textContent.includes('PREMIÈRE'))`,
+    20_000
+  )
+  const apres = sessionAuPremierPlan(x)
+  const textes = await x.textes('.agent-texte')
+  x.note(`après : session ${apres}, textes ${JSON.stringify(textes)}`)
+  if (apres !== premiere) throw new Error(`session ${apres} au lieu de ${premiere}`)
+  if (textes.some((t) => t.includes('SECONDE'))) throw new Error('la seconde est encore montrée')
+  await x.capture('81-reprise-faite')
+  const erreurs = await x.textes('.agent-note.erreur')
+  if (erreurs.length) throw new Error(`erreur : ${erreurs.join(' | ')}`)
+}
+
+// `/permissions` : une règle ajoutée puis retirée dans `.claude/settings.local.json`
+// du dossier de test (le reste du fichier gardé), Échap qui ferme sans couper
+// Claude, et un fichier mal formé signalé sans être réécrit. Rien n'est demandé à Claude.
+async function permissions(x: Outils): Promise<void> {
+  const local = join(x.dossier, '.claude', 'settings.local.json')
+  const projet = join(x.dossier, '.claude', 'settings.json')
+  writeFileSync(local, '{\n  "model": "haiku"\n}\n')
+  await x.ecrire('/permissions')
+  await x.attendre(
+    'écran',
+    `P.querySelector('.agent-ecran.permissions .agent-ecran-onglet')`,
+    10_000
+  )
+  await x.capture('82-permissions')
+  const regle = 'Bash(berger-essai *)'
+  await x.panneau(`(() => { const c = P.querySelector('.agent-ecran-ajout .agent-ecran-champ');
+    c.value = ${JSON.stringify(regle)}; P.querySelector('.agent-ecran-ajout').requestSubmit() })()`)
+  await x.attendre(
+    'règle ajoutée',
+    `[...P.querySelectorAll('.agent-regle-texte')].some((e) => e.textContent === ${JSON.stringify(regle)})`,
+    5000
+  )
+  const ecrit = JSON.parse(readFileSync(local, 'utf8'))
+  x.note(`fichier : ${JSON.stringify(ecrit)}`)
+  if (ecrit.model !== 'haiku' || ecrit.permissions?.allow?.[0] !== regle)
+    throw new Error('fichier mal réécrit')
+  await x.capture('83-regle-ajoutee')
+  // L'onglet « Refusées » est vide de cette règle.
+  await x.cliquer('.agent-ecran-onglet', 2)
+  await x.pause(300)
+  if ((await x.textes('.agent-regle-texte')).includes(regle)) throw new Error('mauvais onglet')
+  await x.cliquer('.agent-ecran-onglet', 0)
+  await x.pause(300)
+  const i = (await x.textes('.agent-regle-texte')).indexOf(regle)
+  await x.cliquer('.agent-regle .agent-icone', i)
+  await x.attendre(
+    'règle retirée',
+    `![...P.querySelectorAll('.agent-regle-texte')].some((e) => e.textContent === ${JSON.stringify(regle)})`,
+    5000
+  )
+  const reste = JSON.parse(readFileSync(local, 'utf8'))
+  x.note(`fichier après retrait : ${JSON.stringify(reste)}`)
+  if (reste.model !== 'haiku' || reste.permissions?.allow) throw new Error('retrait mal écrit')
+  // Mal formé : signalé, jamais réécrit.
+  writeFileSync(projet, '{ oups')
+  await x.panneau(`P.querySelector('.agent-ecran .agent-sous-tete button').click()`)
+  await x.ecrire('/permissions')
+  await x.attendre('mal formé', `P.querySelector('.agent-ecran-vide.erreur')`, 5000)
+  await x.panneau(`(() => { P.querySelector('.agent-ecran-ajout .agent-ecran-champ').value = 'WebFetch';
+    P.querySelector('.agent-ecran-ajout select').value = 'projet';
+    P.querySelector('.agent-ecran-ajout').requestSubmit() })()`)
+  await x.attendre('refus', `P.querySelector('.agent-ecran-message.erreur')`, 5000)
+  x.note(`refus : ${JSON.stringify(await x.textes('.agent-ecran-message'))}`)
+  if (readFileSync(projet, 'utf8') !== '{ oups') throw new Error('fichier mal formé réécrit')
+  await x.capture('84-mal-forme')
+  // Échap ferme l'écran sans toucher à Claude.
+  await x.panneau(`P.querySelector('.agent-ecran-champ').dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`)
+  await x.attendre('écran fermé', `!P.querySelector('.agent-ecran')`, 3000)
+  await x.pause(800)
+  x.note(`état après Échap : ${JSON.stringify((x.fiche() as { status?: unknown }).status)}`)
 }

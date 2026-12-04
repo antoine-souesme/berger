@@ -108,7 +108,9 @@
   gap: 6px;
   white-space: normal;
 }
-.agent-moi-fichiers:not(:last-child) {
+/* Le texte qui suit est un nœud de texte, que :last-child ne voit pas : la
+   classe est posée quand un texte suit. */
+.agent-moi-fichiers.avec-texte {
   margin-bottom: 8px;
 }
 .agent-moi .agent-joint {
@@ -956,6 +958,196 @@
   gap: 8px;
   padding: 6px 12px;
   border-bottom: 1px solid var(--bord);
+}
+
+/* `/resume` et `/permissions` : un écran à la place de la conversation. La carte
+   d'une question de Claude reste visible en dessous. */
+.agent-ecran {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.en-ecran
+  > :is(
+    .agent-fil,
+    .agent-saisie,
+    .agent-joints,
+    .agent-jauges,
+    .agent-sous-agents,
+    .agent-travail,
+    .agent-recherche
+  ) {
+  display: none;
+}
+.agent-ecran-corps {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px;
+}
+.agent-ecran.occupe .agent-ecran-liste {
+  opacity: 0.5;
+  pointer-events: none;
+}
+.agent-ecran-champ,
+.agent-ecran-ajout select {
+  box-sizing: border-box;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--bord);
+  border-radius: 8px;
+  background: var(--fond);
+  color: var(--vif);
+  font: inherit;
+  outline: 0;
+}
+.agent-ecran-champ:focus {
+  border-color: var(--clavier);
+}
+.agent-ecran-liste {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.agent-conversation {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--vif);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.agent-conversation.actif {
+  background: var(--actif);
+}
+.agent-conversation-titre {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.agent-conversation-details {
+  display: flex;
+  gap: 12px;
+  color: var(--gris);
+  font-size: 12px;
+}
+.agent-conversation-details .branche {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.agent-ecran-vide {
+  padding: 8px 10px;
+  color: var(--gris);
+  font-size: 12px;
+}
+.agent-ecran-vide.erreur,
+.agent-ecran-message.erreur {
+  color: var(--rouge);
+}
+.agent-ecran-message {
+  padding: 6px 16px 10px;
+  color: var(--gris-clair);
+  font-size: 12px;
+}
+.agent-ecran-message[hidden] {
+  display: none;
+}
+.agent-ecran-onglets {
+  display: flex;
+  gap: 4px;
+}
+.agent-ecran-onglet {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--gris-clair);
+  font: inherit;
+  cursor: pointer;
+}
+.agent-ecran-onglet:hover {
+  background: var(--survol);
+}
+.agent-ecran-onglet.actif {
+  background: var(--actif);
+  color: var(--vif);
+}
+.agent-ecran-onglet .nombre {
+  color: var(--gris);
+  font-size: 11px;
+}
+.agent-ecran-aide,
+.agent-ecran-note {
+  color: var(--gris);
+  font-size: 12px;
+}
+.agent-regle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 6px 4px 10px;
+  border-radius: 6px;
+}
+.agent-regle:hover {
+  background: var(--survol);
+}
+.agent-regle-texte {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--vif);
+  font-family: var(--agent-police-code);
+  font-size: var(--agent-taille-code);
+}
+.agent-regle-source {
+  flex-shrink: 0;
+  color: var(--gris);
+  font-size: 11px;
+}
+.agent-regle .agent-icone {
+  visibility: hidden;
+}
+.agent-regle:hover .agent-icone,
+.agent-regle .agent-icone:focus-visible {
+  visibility: visible;
+}
+.agent-ecran-ajout {
+  display: flex;
+  gap: 6px;
+}
+.agent-ecran-ajout .agent-ecran-champ {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--agent-police-code);
+}
+.agent-ecran-bouton {
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--actif);
+  color: var(--vif);
+  font: inherit;
+  cursor: pointer;
+}
+.agent-ecran-bouton:hover {
+  background: var(--survol);
 }
 
 /* L'agent travaille : sa ligne, et la lueur au bord du champ. */

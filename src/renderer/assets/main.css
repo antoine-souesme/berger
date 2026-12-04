@@ -48,7 +48,6 @@ body {
 #gauche {
   display: flex;
   flex-shrink: 0;
-  border-right: 1px solid var(--bord);
 }
 #workspaces {
   width: 76px;
@@ -672,8 +671,12 @@ body {
   flex: 1;
   min-height: 0;
   display: flex;
-  padding: 0 6px 6px;
+  /* Pas de marge en bas : la barre d'état, sans trait, reste centrée entre le
+     cadre et le bas de la fenêtre. */
+  padding: 0 6px;
 }
+/* Les panes d'un onglet sont collées dans un seul cadre arrondi, séparées
+   par un trait fin (comme le nouveau dessin de Herdr). */
 #zone-terminaux {
   flex: 1;
   min-width: 0;
@@ -692,7 +695,19 @@ body {
   flex-direction: column;
 }
 .coupure {
-  flex: 0 0 6px;
+  flex: 0 0 1px;
+  position: relative;
+  background: var(--bord);
+}
+/* Zone plus large que le trait pour l'attraper à la souris. */
+.coupure::before {
+  content: '';
+  position: absolute;
+  inset: 0 -3px;
+  z-index: 20;
+}
+.column > .coupure::before {
+  inset: -3px 0;
 }
 .row > .coupure {
   cursor: col-resize;
@@ -706,10 +721,17 @@ body {
   flex: 1 1 0;
   min-width: 0;
   min-height: 0;
+  position: relative;
   background: var(--panneau);
-  border: 1px solid var(--bord);
+  /* Bordure toujours là (invisible) pour que le contour du panneau choisi ne
+     décale rien ; tracée par le panneau lui-même, ses coins restent nets. */
+  border: 1px solid transparent;
   border-radius: 8px;
   overflow: hidden;
+}
+/* Arrondi seulement aux coins qui touchent le bord du cadre. */
+#zone-terminaux .panneau {
+  border-radius: var(--coins, 8px);
 }
 .panneau.clavier {
   border-color: var(--clavier);
@@ -956,7 +978,6 @@ body {
   align-items: center;
   gap: 16px;
   padding: 0 16px;
-  border-top: 1px solid var(--bord);
   font-size: 12px;
   color: var(--gris-clair);
 }
@@ -1287,7 +1308,6 @@ body {
   box-sizing: border-box;
   height: 48px;
   padding: 0 10px;
-  border-top: 1px solid var(--bord);
 }
 .bouton-pied {
   display: flex;

@@ -26,6 +26,8 @@ import { rappel } from '../../shared/mentions'
 import type { Mode } from '../../shared/ecran-agent'
 import { comptesDiff, creerDiff } from './agent-diff'
 import { creerRecherche, type RechercheAgent } from './agent-recherche'
+import { creerPermissions, creerReprise, type Ecran } from './agent-ecrans'
+import { commandeReprise, estCommandePermissions } from '../../shared/reprise'
 import { creerJoints, pastilleFichier, type Joints } from './agent-fichiers'
 import { derouler } from './agent-deroule'
 import {
@@ -83,6 +85,7 @@ type Vue = {
   derniersSous: string
   questionVue: string | null
   choix: string | null // la carte affichée, refaite seulement si elle change
+  ecran: Ecran | null // `/resume` ou `/permissions`, à la place de la conversation
 }
 
 const CLE = 'berger.vue-agent'
@@ -189,6 +192,8 @@ function remplirMoi(n: HTMLElement, texte: string, commande: string | null): voi
     n.replaceChildren()
     if (fichiers.length) {
       const liste = el('div', 'agent-moi-fichiers')
+      const suite = morceaux.some((m) => typeof m !== 'string' || m.trim())
+      liste.classList.toggle('avec-texte', suite)
       liste.append(...fichiers.map((c) => pastilleFichier(c)))
       n.append(liste)
     }
@@ -632,6 +637,13 @@ async function envoyerMessage(v: Vue, adresse: string, force = false): Promise<v
     v.commandes.maj()
     return relancer(v, adresse)
   }
+  // Ces deux-là ouvrent chez Claude un écran plein : la vue ouvre le sien.
+  const reprise = chemins.length ? null : commandeReprise(texte)
+  if (reprise || (!chemins.length && estCommandePermissions(texte))) {
+    v.saisie.value = ''
+    v.commandes.maj()
+    return ouvrirEcran(v, adresse, reprise ? { reprise: reprise.cherche } : 'permissions')
+  }
   v.saisie.value = ''
   v.joints.poser([])
   v.commandes.maj()
@@ -650,6 +662,36 @@ async function envoyerMessage(v: Vue, adresse: string, force = false): Promise<v
   v.bas = true
   descendre(v)
   if (!attente.retenu) await partir(adresse, attente)
+}
+
+function fermerEcran(v: Vue): void {
+  if (!v.ecran) return
+  const avait = v.ecran.el.contains(document.activeElement)
+  v.ecran.el.remove()
+  v.ecran = null
+  v.el.classList.remove('en-ecran')
+  if (avait) v.saisie.focus()
+}
+
+function ouvrirEcran(v: Vue, adresse: string, quoi: 'permissions' | { reprise: string }): void {
+  fermerEcran(v)
+  const fermer = (): void => fermerEcran(v)
+  v.ecran =
+    quoi === 'permissions'
+      ? creerPermissions(adresse, fermer)
+      : creerReprise(adresse, quoi.reprise, fermer, async (id) => {
+          const r = await window.berger.demander<{ erreur?: string }>(
+            'berger:agent-changer-conversation',
+            { adresse, id, suggestion: v.suggestion }
+          )
+          if (r.erreur) return r.erreur
+          // La conversation affichée repart de zéro quand la session change.
+          fermer()
+          return null
+        })
+  v.fil.after(v.ecran.el)
+  v.el.classList.add('en-ecran')
+  v.ecran.focus()
 }
 
 // Les messages retenus partent, dans l'ordre, dès qu'aucune image envoyée avant
@@ -891,7 +933,8 @@ function creer(adresse: string): Vue {
     haut: 0,
     derniersSous: '',
     questionVue: null,
-    choix: null
+    choix: null,
+    ecran: null
   }
   // Seul un geste d'Antoine décroche le fil du bas. Fenêtre derrière une autre ou
   // ralentie, une glissade peut s'arrêter à mi-chemin : le fil suit quand même.
@@ -926,6 +969,15 @@ function creer(adresse: string): Vue {
   fil.addEventListener('wheel', montrerBarre, { passive: true })
   fil.addEventListener('keydown', montrerBarre)
   new ResizeObserver(() => descendre(v)).observe(fil)
+  // Une vignette arrive après coup et agrandit sa bulle : le fil reste en bas
+  // (sinon le texte du message reste caché sous la saisie).
+  fil.addEventListener(
+    'load',
+    (e) => {
+      if (e.target instanceof HTMLImageElement) descendre(v)
+    },
+    true
+  )
   brancherCopie(racine, saisie)
   // Un lien ne remplace jamais la fenêtre.
   racine.addEventListener('click', (ev) => {
@@ -1075,6 +1127,7 @@ export function oublierVuesAgentSauf(adresses: Set<string>): void {
     if (v.bas) defilements.delete(adresse)
     else defilements.set(adresse, v.haut)
     v.depart?.arreter()
+    fermerEcran(v)
     v.recherche.fermer()
     v.sousAgents.arreter()
     clearInterval(v.boucle)
@@ -1090,6 +1143,7 @@ export function donnerClavierAgent(adresse: string): void {
   if (!v) return
   // Le champ est caché à l'écran de départ et dans un sous-agent : la vue prend
   // le clavier, pour qu'il ne reste pas dans un autre terminal.
+  if (v.ecran) return v.ecran.focus()
   v.saisie.focus()
   if (document.activeElement !== v.saisie) v.el.focus()
 }
@@ -1097,7 +1151,7 @@ export function donnerClavierAgent(adresse: string): void {
 // ⌘F dans la vue : chercher dans la conversation affichée.
 export function chercherAgent(adresse: string): void {
   const v = vues.get(adresse)
-  if (v && !v.depart && !v.el.classList.contains('en-sous-agent')) v.recherche.ouvrir()
+  if (v && !v.depart && !v.ecran && !v.el.classList.contains('en-sous-agent')) v.recherche.ouvrir()
 }
 
 // Une lettre tapée alors que la vue a le clavier, hors de son champ : le champ
@@ -1115,5 +1169,5 @@ export function versSaisieAgent(ev: KeyboardEvent): void {
     actif === document.body
       ? document.querySelector('.panneau.clavier .vue-agent')
       : actif?.closest('.vue-agent')
-  for (const v of vues.values()) if (v.el === racine) v.saisie.focus()
+  for (const v of vues.values()) if (v.el === racine) (v.ecran ?? v.saisie).focus()
 }

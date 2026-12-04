@@ -244,22 +244,50 @@ function brancherCoupure(
   })
 }
 
-function dessinerNoeud(n: Noeud, space: VueSpace, onglet: VueOnglet): HTMLElement {
-  if (n.type === 'block') return dessinerPanneau(onglet, n)
+// Les côtés d'un panneau qui touchent le bord du cadre : seuls ces coins-là
+// sont arrondis sur le contour du panneau choisi.
+type Bords = { haut: boolean; bas: boolean; gauche: boolean; droite: boolean }
+const TOUS_LES_BORDS: Bords = { haut: true, bas: true, gauche: true, droite: true }
+
+function coins(b: Bords): string {
+  const r = (x: boolean): string => (x ? '8px' : '0')
+  return [b.haut && b.gauche, b.haut && b.droite, b.bas && b.droite, b.bas && b.gauche]
+    .map(r)
+    .join(' ')
+}
+
+function dessinerNoeud(
+  n: Noeud,
+  space: VueSpace,
+  onglet: VueOnglet,
+  bords: Bords = TOUS_LES_BORDS
+): HTMLElement {
+  if (n.type === 'block') {
+    const p = dessinerPanneau(onglet, n)
+    p.style.setProperty('--coins', coins(bords))
+    return p
+  }
   const boite = document.createElement('div')
   boite.className = `noeud ${n.type}`
   boite.dataset['id'] = n.id
   // Des poids dont la somme est sous 1 ne rempliraient pas la place : on les
   // ramène en proportions (sur 100).
   const total = (n.children ?? []).reduce((s, c) => s + poidsDe(c), 0) || 1
+  const nb = (n.children ?? []).length
   ;(n.children ?? []).forEach((enfant, i) => {
+    const premier = i === 0
+    const dernier = i === nb - 1
+    const bordsEnfant: Bords =
+      n.type === 'row'
+        ? { ...bords, gauche: bords.gauche && premier, droite: bords.droite && dernier }
+        : { ...bords, haut: bords.haut && premier, bas: bords.bas && dernier }
     if (i > 0) {
       const coupure = document.createElement('div')
       coupure.className = 'coupure'
       brancherCoupure(coupure, boite, n, i - 1, space, onglet)
       boite.append(coupure)
     }
-    const el = dessinerNoeud(enfant, space, onglet)
+    const el = dessinerNoeud(enfant, space, onglet, bordsEnfant)
     el.style.flex = `${(poidsDe(enfant) / total) * 100} 1 0`
     boite.append(el)
   })

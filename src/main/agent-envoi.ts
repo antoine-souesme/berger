@@ -254,9 +254,14 @@ export async function repondreChoix(
     })
   }
   const lire = async (): Promise<Choix> => {
-    // Claude a pu se fermer en laissant l'ancien choix à l'écran.
-    if ((await etatDeClaude(requete, sessionDe, adresse)) !== 'blocked')
-      throw new Error('Ce choix a changé : vérifie-le.')
+    // Claude a pu se fermer en laissant l'ancien choix à l'écran. L'état
+    // « bloqué » du core lâche parfois un instant alors que la question est
+    // encore là : on lui laisse une seconde et demie pour revenir.
+    for (let fin = Date.now() + 1500; ;) {
+      if ((await etatDeClaude(requete, sessionDe, adresse)) === 'blocked') break
+      if (Date.now() >= fin) throw new Error('Ce choix a changé : vérifie-le.')
+      await new Promise((ok) => setTimeout(ok, 150))
+    }
     // L'écran seul : lire l'historique ferait défiler le programme.
     const { text } = await requete<{ text: string }>('terminal.read', {
       terminal: adresse,
@@ -385,5 +390,38 @@ export function relancerClaude(
       await new Promise((ok) => setTimeout(ok, 200))
     }
     await lancerClaude(requete, adresse, aLaReprise, ouvrir)
+  })
+}
+
+// Passe Claude Code sur une autre conversation du même dossier : `/resume <id>`
+// tapé dans Claude au repos, champ vide (ou seulement sa suggestion grisée).
+export function changerConversation(
+  requete: Requete,
+  sessionDe: SessionDe,
+  adresse: string,
+  id: string,
+  ouvrir: OuvrirEnvoi,
+  suggestion: string | null = null
+): Promise<void> {
+  if (!/^[\w-]+$/.test(id)) return Promise.reject(new Error('Conversation inconnue.'))
+  return aLaSuite(adresse, async () => {
+    const verifier = async (): Promise<string> => {
+      const etat = await etatDeClaude(requete, sessionDe, adresse)
+      if (etat !== 'idle' && etat !== 'done')
+        throw new Error('Claude doit être au repos pour changer de conversation.')
+      const champ = await lireChamp(requete, adresse)
+      const texte = champ?.texte.replace(/\s+/g, ' ').trim() ?? ''
+      // Notre commande en train d'être tapée n'est pas un brouillon.
+      const permis = [suggestion, `/resume ${id}`]
+      if (!champ || champ.file || (texte && !permis.includes(texte)))
+        throw new Error('Le champ du terminal n’est pas vide : efface-le là-bas.')
+      return etat
+    }
+    const etat = await verifier()
+    await ecrire(ouvrir, verifier, 'terminal.send', {
+      terminal: adresse,
+      text: `/resume ${id}`,
+      ...(etat === 'idle' ? { if: 'idle' } : {})
+    })
   })
 }

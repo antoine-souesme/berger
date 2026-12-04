@@ -6,7 +6,9 @@ export type Commande = { nom: string; description: string }
 export const INTEGREES: Commande[] = [
   { nom: 'clear', description: 'Vider la conversation et repartir de zéro' },
   { nom: 'compact', description: 'Résumer la conversation pour libérer du contexte' },
-  { nom: 'restart', description: 'Relancer Claude Code et garder la session' }
+  { nom: 'restart', description: 'Relancer Claude Code et garder la session' },
+  { nom: 'resume', description: 'Reprendre une autre conversation de ce dossier' },
+  { nom: 'permissions', description: 'Voir et changer les autorisations' }
 ]
 
 const sansGuillemets = (t: string): string => {

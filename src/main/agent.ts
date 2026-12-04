@@ -15,10 +15,19 @@ import {
   reprendreFile,
   forcerFile,
   repondreChoix,
+  changerConversation,
   type OuvrirEnvoi,
   type Session
 } from './agent-envoi'
 import { reglerAgent } from './agent-reglage'
+import {
+  changerRegle,
+  conversationsDe,
+  dossierJournaux,
+  fichiersReglages,
+  reglesDe
+} from './agent-reprise'
+import { GENRES, PORTEES, type Genre, type Portee } from '../shared/permissions'
 import { lireMode, type Mode } from '../shared/ecran-agent'
 import { listerCommandes } from './commandes'
 import { INTEGREES } from '../shared/commandes'
@@ -246,9 +255,14 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
     const jetons = jetonsDuTour(s.journal)
     const artefact = artefactLie(s.journal)
     const cleArtefact = JSON.stringify(artefact)
-    const bloque = t.status?.state === 'blocked'
-    const ecran = session || bloque ? await lireEcran(adresse) : ''
-    const choix = bloque ? lireChoix(ecran) : null
+    // L'état « bloqué » du core peut lâcher un instant alors que la question
+    // est toujours à l'écran : tant qu'on y lit la même question, on reste
+    // bloqué, sinon la carte disparaît et se relève en boucle.
+    const bloqueCore = t.status?.state === 'blocked'
+    const ecran = session || bloqueCore || s.bloque ? await lireEcran(adresse) : ''
+    const lu = bloqueCore || s.choix ? lireChoix(ecran) : null
+    const bloque = bloqueCore || (s.bloque && !!lu && memeChoix(lu, s.choix))
+    const choix = bloque ? lu : null
     // Caché par une question ou une liste : le dernier vu reste.
     const mode = session ? (lireMode(ecran) ?? (remise ? null : s.mode)) : null
     const { cle: etat, jauges } = session ? await etatDe(session.id) : { cle: '', jauges: null }
@@ -411,6 +425,77 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
         typeof suggestion === 'string' ? suggestion : null
       )
     )
+  )
+  // La session qui tourne dans ce terminal ; échoue si Claude n'y est plus.
+  const sessionIci = async (adresse: string): Promise<SessionLue> => {
+    const t = await requete<{ foreground?: { pid: number } | null }>('terminal.get', {
+      terminal: adresse
+    })
+    const s = t.foreground ? await sessionDe(t.foreground.pid) : null
+    if (!s) throw new Error('Claude Code ne tourne plus dans ce terminal.')
+    return s
+  }
+  // `/resume` : les conversations du même compte et du même dossier.
+  const dossierConversations = async (s: SessionLue): Promise<string> => {
+    const d = dossierJournaux(s.dossier, await journalDe(s), s.travail)
+    if (!d) throw new Error('Dossier de la session introuvable.')
+    return d
+  }
+  ipcMain.handle('berger:agent-conversations', async (_e, { adresse }) => {
+    try {
+      const s = await sessionIci(adresse)
+      return { conversations: await conversationsDe(await dossierConversations(s), s.id) }
+    } catch (e) {
+      return { erreur: (e as Error).message }
+    }
+  })
+  // L'identifiant doit être dans la liste du dossier : rien d'autre n'est tapé.
+  ipcMain.handle('berger:agent-changer-conversation', (_e, { adresse, id, suggestion }) =>
+    repondre(async () => {
+      const s = await sessionIci(adresse)
+      const liste = await conversationsDe(await dossierConversations(s), s.id)
+      if (typeof id !== 'string' || !liste.some((c) => c.id === id))
+        throw new Error('Cette conversation n’est plus là.')
+      await changerConversation(
+        requete,
+        sessionDe,
+        adresse,
+        id,
+        ouvrirEnvoi,
+        typeof suggestion === 'string' ? suggestion : null
+      )
+    })
+  )
+  // `/permissions` : les règles des trois fichiers de réglages de la session.
+  const travailDe = (s: SessionLue): string => {
+    if (!s.travail) throw new Error('Dossier de la session introuvable.')
+    return s.travail
+  }
+  ipcMain.handle('berger:agent-permissions', async (_e, { adresse }) => {
+    try {
+      const s = await sessionIci(adresse)
+      const travail = travailDe(s)
+      const f = fichiersReglages(s.dossier, travail)
+      const fichiers = Object.fromEntries(
+        PORTEES.map((p) => [p, dossierAffiche(f[p], homedir())])
+      ) as Record<Portee, string>
+      return { ...(await reglesDe(s.dossier, travail)), fichiers }
+    } catch (e) {
+      return { erreur: (e as Error).message }
+    }
+  })
+  ipcMain.handle('berger:agent-permission', (_e, { adresse, action, genre, regle, portee }) =>
+    repondre(async () => {
+      if (
+        (action !== 'ajouter' && action !== 'retirer') ||
+        !GENRES.includes(genre as Genre) ||
+        !PORTEES.includes(portee as Portee) ||
+        typeof regle !== 'string'
+      )
+        throw new Error('Demande inconnue.')
+      const s = await sessionIci(adresse)
+      await changerRegle(s.dossier, travailDe(s), action, genre, regle, portee)
+    })
   )
   ipcMain.handle('berger:agent-regler', (_e, { adresse, quoi, valeur }) =>
     repondre(() => reglerAgent(requete, sessionDe, adresse, { quoi, valeur }, ouvrirEnvoi))

@@ -167,6 +167,39 @@ ci-dessous est proposé (choix).
   la mise à jour tout seul, Berger n'a qu'à la voir sur le disque).
 - Hors périmètre : installer une mise à jour à la place de Claude Code.
 
+### 11. `/resume` et `/permissions` (demandés le 4 décembre 2026)
+
+Tapées dans la vue agent, ces deux commandes ouvraient chez Claude Code un écran
+plein (liste, onglets) que la vue ne montrait pas. Elles ne partent plus telles
+quelles : la vue ouvre son propre écran, avec une flèche de retour (Échap ferme).
+
+`/resume` (vérifié : `/resume <session>` change de conversation sans relancer
+Claude, et `sessions/<pid>.json` suit) :
+
+- La liste des conversations du même compte et du même dossier
+  (`<compte>/projects/<dossier>/*.jsonl`), la plus récente en haut, sans celle
+  qui est affichée. Pour chacune : son titre (nom donné par `/rename`, sinon le
+  titre écrit par Claude, sinon le premier message), son âge et sa branche. Un
+  champ filtre la liste ; `/resume texte` l'ouvre déjà filtrée.
+- Un clic tape `/resume <session>` dans Claude au repos ; la conversation
+  affichée repart de zéro sur celle qui est reprise (comme pour `/clear`).
+- Hors périmètre : les autres dossiers, renommer, l'aperçu.
+
+`/permissions` (vérifié : Claude Code relit tout seul un fichier de réglages
+changé) :
+
+- Quatre onglets : Autorisées, Demandées, Refusées (`permissions.allow`, `ask`,
+  `deny`) et Dossiers (`permissions.additionalDirectories`). Chaque règle dit
+  d'où elle vient : « ce projet, pour moi » (`.claude/settings.local.json` du
+  dossier de la session), « ce projet » (`.claude/settings.json`), « compte »
+  (`<compte>/settings.json`). Une croix la retire.
+- Un champ ajoute une règle dans l'onglet affiché, au fichier choisi (« ce
+  projet, pour moi » au départ, comme Claude Code).
+- Le fichier est relu juste avant d'écrire, le reste est gardé tel quel ; un
+  fichier mal formé n'est jamais réécrit (message clair).
+- Les règles venues d'ailleurs (accordées pendant la session, réglages gérés)
+  ne sont montrées que dans le terminal : une note le dit.
+
 ## Approches
 
 **Le terminal reste la seule session (proposée).** Berger lit le journal que
