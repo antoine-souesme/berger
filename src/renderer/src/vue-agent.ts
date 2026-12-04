@@ -26,7 +26,7 @@ import { copierSelection } from './terminal'
 
 // Un message envoyé que Claude n'a pas encore pris. Ses fichiers : le journal
 // peut les montrer autrement que leurs chemins (`[Image #1]`).
-type Attente = { texte: string; fichiers: boolean; el: HTMLElement }
+type Attente = { texte: string; chemins: string[]; fichiers: boolean; el: HTMLElement }
 
 type Outil = Extract<Element, { type: 'outil' }>
 
@@ -458,6 +458,7 @@ async function envoyerMessage(v: Vue, adresse: string): Promise<void> {
   const noms = chemins.map((c) => c.slice(c.lastIndexOf('/') + 1)).join(', ')
   const attente: Attente = {
     texte,
+    chemins,
     fichiers: chemins.length > 0,
     el: el('div')
   }
@@ -490,6 +491,39 @@ async function envoyerMessage(v: Vue, adresse: string): Promise<void> {
     poserBrouillon(ici, rendre({ texte: ici.saisie.value, chemins: ici.joints.chemins() }))
     montrerErreur(ici, r.erreur)
   }
+}
+
+async function reprendreFile(v: Vue, adresse: string): Promise<void> {
+  if (v.el.classList.contains('reprend')) return
+  v.el.classList.add('reprend')
+  const r = await window.berger.demander<{ texte?: string; erreur?: string }>(
+    'berger:agent-reprendre',
+    { adresse }
+  )
+  v.el.classList.remove('reprend')
+  if (r.erreur || r.texte === undefined) return montrerErreur(v, r.erreur ?? 'Rien à reprendre.')
+  const repris = serrer(r.texte)
+  const revenus = v.attentes.filter((a) =>
+    a.texte ? repris.includes(serrer(a.texte)) : a.chemins.some((c) => repris.includes(serrer(c)))
+  )
+  for (const a of revenus) {
+    v.attentes.splice(v.attentes.indexOf(a), 1)
+    a.el.remove()
+  }
+  const brouillon: Brouillon = revenus.length
+    ? {
+        texte: revenus
+          .map((a) => a.texte)
+          .filter(Boolean)
+          .join('\n'),
+        chemins: revenus.flatMap((a) => a.chemins)
+      }
+    : { texte: r.texte, chemins: [] }
+  poserBrouillon(v, {
+    texte: [brouillon.texte, v.saisie.value].filter(Boolean).join('\n'),
+    chemins: ajouterSansDoublon(brouillon.chemins, v.joints.chemins())
+  })
+  v.saisie.focus()
 }
 
 function poserBrouillon(v: Vue, b: Brouillon): void {
@@ -608,6 +642,20 @@ function creer(adresse: string): Vue {
   saisie.addEventListener('input', () => v.commandes.maj())
   saisie.addEventListener('keydown', (ev) => {
     if (v.commandes.touche(ev)) return
+    // ↑ dans un champ vide : les messages en attente reviennent pour être repris.
+    if (
+      ev.key === 'ArrowUp' &&
+      !ev.shiftKey &&
+      !ev.metaKey &&
+      !ev.altKey &&
+      !saisie.value &&
+      !v.joints.chemins().length &&
+      v.attentes.length
+    ) {
+      ev.preventDefault()
+      void reprendreFile(v, adresse)
+      return
+    }
     if (
       (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') &&
       !ev.shiftKey &&

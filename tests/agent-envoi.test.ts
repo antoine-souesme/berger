@@ -1,5 +1,11 @@
 import { expect, test, vi } from 'vitest'
-import { arreterTour, envoyerMessage, lancerClaude, repondreChoix } from '../src/main/agent-envoi'
+import {
+  arreterTour,
+  envoyerMessage,
+  lancerClaude,
+  repondreChoix,
+  reprendreFile
+} from '../src/main/agent-envoi'
 import { lireChoix } from '../src/shared/conversation'
 
 // Un core simulé : rend les réponses données et note les appels.
@@ -196,4 +202,37 @@ test('repondreChoix : des cases, « → » passe à la suite', async () => {
   await expect(
     repondreChoix(c.requete, SESSION, 't1', lireChoix(text)!, '9', c.ouvrir)
   ).rejects.toThrow('Choix inconnu')
+})
+
+const TRAIT = '─'.repeat(60)
+const avecChamp = (...l: string[]): { text: string } => ({
+  text: [TRAIT, ...l, TRAIT, '  ⏵⏵ auto mode on'].join('\n')
+})
+
+function coreFile(etat: string) {
+  const touches: string[] = []
+  let champ = ['❯ Press up to edit queued messages']
+  const requete = (async (methode: string, params: { keys?: string[] }) => {
+    if (methode === 'terminal.get') return { foreground: { pid: 7 }, status: { state: etat } }
+    if (methode === 'terminal.read') return avecChamp(...champ)
+    if (methode === 'terminal.keys') {
+      touches.push(...params.keys!)
+      if (params.keys![0] === 'up') champ = ['❯ Réponds A', '  Réponds B']
+      else champ = ['❯ ']
+    }
+    return {}
+  }) as unknown as <T>(m: string, p: object) => Promise<T>
+  return { requete, touches, ouvrir: async () => ({ requete, fermer: () => {} }) }
+}
+
+test('reprendreFile : les messages reviennent et le champ de Claude est vidé', async () => {
+  const c = coreFile('working')
+  expect(await reprendreFile(c.requete, SESSION, 't1', c.ouvrir)).toBe('Réponds A\nRéponds B')
+  expect(c.touches).toEqual(['up', 'ctrl+u', 'backspace', 'ctrl+u', 'backspace'])
+})
+
+test('reprendreFile : Claude a fini, ↑ n’est jamais tapé', async () => {
+  const c = coreFile('idle')
+  await expect(reprendreFile(c.requete, SESSION, 't1', c.ouvrir)).rejects.toThrow('déjà parti')
+  expect(c.touches).toEqual([])
 })

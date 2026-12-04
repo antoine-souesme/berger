@@ -387,6 +387,20 @@ async function file(x: Outils): Promise<void> {
   x.note(`bulles en attente : ${JSON.stringify(await x.textes('.agent-moi.en-attente'))}`)
   x.note(`écran : ${JSON.stringify(x.ecran().split('\n').slice(-24).join('\n'))}`)
   await x.capture('file')
+  // ↑ dans le champ vide : la file revient dans le champ, et ne part plus.
+  await x.panneau(
+    `P.querySelector('.vue-agent textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }))`
+  )
+  await x.attendre('file reprise', `P.querySelector('.vue-agent textarea').value`, 10_000)
+  x.note(
+    `champ repris : ${JSON.stringify(await x.panneau(`P.querySelector('.vue-agent textarea').value`))}`
+  )
+  x.note(`bulles restantes : ${JSON.stringify(await x.textes('.agent-moi.en-attente'))}`)
+  x.note(`champ de Claude : ${JSON.stringify(x.ecran().split('\n').slice(-6).join('\n'))}`)
+  await x.capture('file-reprise')
+  await x.panneau(
+    `(() => { const c = P.querySelector('.vue-agent textarea'); c.value = ''; c.dispatchEvent(new Event('input', { bubbles: true })) })()`
+  )
   await x.attendre(
     'file vidée',
     `!P.querySelector('.agent-moi.en-attente') && P.querySelector('.vue-agent [title="Arrêter"]')?.hidden`,

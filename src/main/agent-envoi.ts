@@ -1,6 +1,7 @@
 // Ce que la vue agent écrit dans un terminal : jamais à l'aveugle.
 import { lancementEnCours, shellLibre } from '../shared/comptes'
 import { lireChoix, memeChoix, sansCurseur, type Choix } from '../shared/conversation'
+import { lireChampClaude } from '../shared/ecran-agent'
 
 export type Requete = <T>(methode: string, params: object) => Promise<T>
 export type Session = { dossier: string; id: string }
@@ -84,6 +85,17 @@ export async function arreterTour(
 // ils ont été envoyés : une vérification plus lente ne laisse pas doubler.
 const files = new Map<string, Promise<unknown>>()
 
+function aLaSuite<T>(adresse: string, faire: () => Promise<T>): Promise<T> {
+  const avant = files.get(adresse) ?? Promise.resolve()
+  const envoi = avant.catch(() => {}).then(faire)
+  const suite = envoi.catch(() => {})
+  files.set(adresse, suite)
+  void suite.then(() => {
+    if (files.get(adresse) === suite) files.delete(adresse)
+  })
+  return envoi
+}
+
 export function envoyerMessage(
   requete: Requete,
   sessionDe: SessionDe,
@@ -91,16 +103,52 @@ export function envoyerMessage(
   texte: string,
   ouvrir: OuvrirEnvoi
 ): Promise<void> {
-  const avant = files.get(adresse) ?? Promise.resolve()
-  const envoi = avant
-    .catch(() => {})
-    .then(() => taperMessage(requete, sessionDe, adresse, texte, ouvrir))
-  const suite = envoi.catch(() => {})
-  files.set(adresse, suite)
-  void suite.then(() => {
-    if (files.get(adresse) === suite) files.delete(adresse)
+  return aLaSuite(adresse, () => taperMessage(requete, sessionDe, adresse, texte, ouvrir))
+}
+
+// Les messages en file chez Claude reviennent dans son champ par ↑, puis le
+// champ est vidé : rendus ici, ils ne partiront plus. Rend leur texte.
+export function reprendreFile(
+  requete: Requete,
+  sessionDe: SessionDe,
+  adresse: string,
+  ouvrir: OuvrirEnvoi
+): Promise<string> {
+  return aLaSuite(adresse, async () => {
+    const parti = new Error('Ce message est déjà parti.')
+    const lire = async (): Promise<{ texte: string; file: boolean } | null> => {
+      const { text } = await requete<{ text: string }>('terminal.read', {
+        terminal: adresse,
+        lines: 0
+      })
+      return lireChampClaude(text)
+    }
+    // Claude a fini : la file part toute seule, ↑ rappellerait un ancien message.
+    const verifier = async (): Promise<void> => {
+      if ((await etatDeClaude(requete, sessionDe, adresse)) !== 'working') throw parti
+    }
+    await verifier()
+    if (!(await lire())?.file) throw parti
+    await ecrire(ouvrir, verifier, 'terminal.keys', { terminal: adresse, keys: ['up'] })
+    let repris = ''
+    for (const fin = Date.now() + 1500; Date.now() < fin && !repris;) {
+      await new Promise((ok) => setTimeout(ok, 100))
+      repris = (await lire())?.texte ?? ''
+    }
+    if (!repris) throw parti
+    // Chaque ligne est effacée, puis jointe à la précédente.
+    for (let essai = 0; essai < 3; essai++) {
+      const champ = await lire()
+      if (champ && !champ.texte) return repris
+      const n = (champ?.texte ?? '').split('\n').length
+      await ecrire(ouvrir, async () => {}, 'terminal.keys', {
+        terminal: adresse,
+        keys: Array.from({ length: n }, () => ['ctrl+u', 'backspace']).flat()
+      })
+      await new Promise((ok) => setTimeout(ok, 150))
+    }
+    throw new Error('Le message est revenu dans le champ du terminal : efface-le là-bas.')
   })
-  return envoi
 }
 
 async function taperMessage(
