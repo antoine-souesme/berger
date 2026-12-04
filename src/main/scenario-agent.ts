@@ -374,8 +374,17 @@ async function ouvrir(x: Outils): Promise<void> {
   await x.attendre('carte de confiance', `P.querySelector('.agent-option')`, 20_000)
   x.note(`carte : ${JSON.stringify(await x.textes('.agent-choix'))}`)
   await x.capture('01-confiance')
-  await x.cliquer('.agent-option', 1)
-  await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 15_000)
+  // Cliquée trop tôt, Claude ne voit pas la touche : recliquée tant que la carte reste.
+  for (let essai = 0; ; essai++) {
+    await x.cliquer('.agent-option', 1)
+    try {
+      await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 6000)
+      break
+    } catch (e) {
+      x.note(`carte encore là : ${JSON.stringify(await x.textes('.agent-note'))}`)
+      if (essai >= 2) throw e
+    }
+  }
   await x.pause(3000)
 }
 
@@ -947,8 +956,16 @@ async function comptes(x: Outils): Promise<void> {
     await x.cliquer('.agent-comptes button', i)
     await x.attendre(`${nom} lancé`, `P.querySelector('.programme')?.textContent === 'Claude Code'`)
     await x.attendre('carte de confiance', `P.querySelector('.agent-choix')`, 20_000)
-    x.touches('down', 'enter')
-    await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 20_000)
+    // Tapées trop tôt, Claude ne les voit pas : retapées tant que la carte reste.
+    for (let essai = 0; ; essai++) {
+      x.touches('down', 'enter')
+      try {
+        await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 6000)
+        break
+      } catch (e) {
+        if (essai >= 2) throw e
+      }
+    }
     await x.pause(2500)
     await x.capture(`22-${nom.slice(3)}`)
     x.touches('ctrl+d', 'ctrl+d')
