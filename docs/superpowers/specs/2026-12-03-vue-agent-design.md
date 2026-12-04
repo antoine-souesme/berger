@@ -242,6 +242,10 @@ seulement en gris.
    ne se replie pas, tout reste affiché.
 3. Abandonné le 4 décembre 2026 : les actions gardent exactement leur style
    d'avant (carte encadrée, taille et couleur du texte).
+   Les modifications de fichiers rejoignent les groupes d'actions, à leur place
+   dans l'ordre (demandé le 4 décembre 2026) : « 4 actions · 2 fichiers lus ·
+   1 modification · 1 commande +1 −1 ». Leur diff s'ouvre au clic. La ligne à
+   part « Modifié 3 fichiers +18 −3 » est retirée.
 4. Sous la réponse d'un tour fini (un message d'Antoine suivi plus tard d'un
    autre, ou Claude au repos ; la réponse : les textes qui terminent le tour), au survol : heure, durée du tour, modèle,
    tokens écrits par Claude dans le tour, et « Copier la réponse » (le texte de

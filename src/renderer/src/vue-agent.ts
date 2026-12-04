@@ -295,7 +295,8 @@ function remplirOutil(n: HTMLElement, e: Outil): void {
     n.className = 'agent-outil'
     n.dataset['icone'] = dessin
     const d = document.createElement('details')
-    d.open = !!e.diff || !!e.parMoi
+    // Le diff d'une modification s'ouvre au clic.
+    d.open = !!e.parMoi
     const s = document.createElement('summary')
     s.title = e.nom
     const fin = el('span', 'agent-fin')

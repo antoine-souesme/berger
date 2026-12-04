@@ -1,51 +1,20 @@
 // Règles pures des groupes d'actions de la vue agent : les actions qui se
-// suivent partagent une carte repliée. Une modification de fichier garde la
-// sienne, avec son diff.
+// suivent partagent une carte repliée, modifications de fichiers comprises
+// (leur diff s'ouvre au clic).
 const MODIFICATIONS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 
-export const groupable = (o: { nom: string; diff: unknown; parMoi?: true }): boolean =>
-  !o.diff && !o.parMoi && !MODIFICATIONS.has(o.nom)
+// Une commande lancée par Antoine avec « ! » reste à part.
+export const groupable = (o: { parMoi?: true }): boolean => !o.parMoi
 
-// Les modifications de fichiers qui se suivent partagent une ligne :
-// « Créé poeme.md +11 », « Modifié 3 fichiers +18 −3 ».
+// Une modification de fichier : ses +/− comptent dans l'en-tête du groupe.
 export const estModification = (o: { nom: string; diff: unknown }): boolean =>
   !!o.diff || MODIFICATIONS.has(o.nom)
-
-type Modif = {
-  fichier: string | null
-  resume: string
-  cree?: true
-  diff: { plus: number; moins: number } | null
-}
-
-export function resumeModifs(outils: Modif[]): {
-  verbe: string
-  cible: string
-  plus: number
-  moins: number
-} {
-  const fichiers = new Map<string, boolean>()
-  for (const o of outils) {
-    const f = o.fichier ?? o.resume
-    // Créé puis modifié dans la même suite : il reste créé.
-    fichiers.set(f, (fichiers.get(f) ?? false) || !!o.cree)
-  }
-  const crees = [...fichiers.values()].filter(Boolean).length
-  const verbe = crees === fichiers.size ? 'Créé' : crees ? 'Créé et modifié' : 'Modifié'
-  const seul = fichiers.size === 1 ? [...fichiers.keys()][0] : null
-  return {
-    verbe,
-    cible: seul
-      ? seul.slice(seul.lastIndexOf('/') + 1)
-      : compte(fichiers.size, 'fichier', 'fichiers'),
-    plus: outils.reduce((t, o) => t + (o.diff?.plus ?? 0), 0),
-    moins: outils.reduce((t, o) => t + (o.diff?.moins ?? 0), 0)
-  }
-}
 
 const SORTES: { noms: string[]; un: string; plusieurs: string }[] = [
   { noms: ['Bash'], un: 'commande', plusieurs: 'commandes' },
   { noms: ['Read'], un: 'fichier lu', plusieurs: 'fichiers lus' },
+  { noms: ['Edit', 'MultiEdit', 'NotebookEdit'], un: 'modification', plusieurs: 'modifications' },
+  { noms: ['Write'], un: 'fichier écrit', plusieurs: 'fichiers écrits' },
   { noms: ['Grep', 'Glob'], un: 'recherche', plusieurs: 'recherches' },
   { noms: ['WebSearch', 'WebFetch'], un: 'page web', plusieurs: 'pages web' },
   { noms: ['Agent', 'Task'], un: 'sous-agent', plusieurs: 'sous-agents' }

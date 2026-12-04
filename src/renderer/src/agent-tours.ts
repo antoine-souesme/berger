@@ -19,9 +19,8 @@ function sorteDe(n: HTMLElement): Sorte | null {
   if (c.contains('agent-moi')) return n.hidden ? null : 'moi'
   if (c.contains('agent-texte')) return 'texte'
   if (c.contains('agent-note')) return 'note'
-  if (c.contains('agent-outil') || c.contains('agent-groupe') || c.contains('agent-modifs'))
+  if (c.contains('agent-outil') || c.contains('agent-groupe') || c.contains('agent-reflexion'))
     return 'travail'
-  if (c.contains('agent-reflexion')) return 'travail'
   return null
 }
 

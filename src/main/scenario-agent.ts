@@ -1007,23 +1007,33 @@ async function groupes(x: Outils): Promise<void> {
 async function lisibilite(x: Outils): Promise<void> {
   for (const f of ['un', 'deux']) writeFileSync(join(x.dossier, `${f}.txt`), `${f}\n`)
   await x.ecrire(
-    'Avec l’outil Read, lis un.txt puis deux.txt. Puis lance avec l’outil Bash la commande `ls fichier-absent`. Ensuite réponds avec un titre « Bilan », une liste de deux points, un tableau de deux lignes (fichier, contenu), une citation courte, et le mot `un` en code dans une phrase.'
+    'Avec l’outil Read, lis un.txt puis deux.txt. Puis avec l’outil Edit remplace « deux » par « trois » dans deux.txt. Puis lance avec l’outil Bash la commande `ls fichier-absent`. Ensuite réponds avec un titre « Bilan », une liste de deux points, un tableau de deux lignes (fichier, contenu), une citation courte, et le mot `un` en code dans une phrase.'
   )
   await x.attendre('au travail', `P.querySelector('.vue-agent.au-travail')`, 30_000)
   x.note(
     `champ au travail : ${JSON.stringify(await x.panneau(`P.querySelector('.agent-saisie textarea').placeholder`))}`
   )
-  await x.attendre(
-    'réponse avec tableau',
-    `[...P.querySelectorAll('.agent-texte')].some((t) => t.querySelector('table'))`,
-    180_000
-  )
+  // La modification demande l'autorisation : la première option l'accorde.
+  for (let i = 0; i < 360; i++) {
+    if (
+      await x.panneau<boolean>(
+        `[...P.querySelectorAll('.agent-texte')].some((t) => t.querySelector('table'))`
+      )
+    )
+      break
+    if (await x.panneau<boolean>(`!!P.querySelector('.agent-option:enabled')`)) {
+      await x.capture('lisibilite-demande')
+      await x.cliquer('.agent-option')
+    }
+    await x.pause(500)
+  }
   await x.repos()
   await x.pause(800)
   const releve = (): Promise<string> =>
     x.panneau<string>(`JSON.stringify({
       pied: P.querySelector('.agent-pied-reponse .agent-pied-infos')?.innerText,
       reflexions: [...P.querySelectorAll('.agent-reflexion')].map((r) => r.innerText),
+      groupes: [...P.querySelectorAll('.agent-groupe > details > summary')].map((g) => g.innerText),
       echec: [...P.querySelectorAll('.agent-outil')].filter((o) => o.querySelector('.sortie-echec')).map((o) => [o.querySelector('summary').innerText, o.querySelector('details').open]),
       largeur: P.querySelector('.agent-texte')?.getBoundingClientRect().width
     })`)
@@ -1120,9 +1130,9 @@ async function diffs(x: Outils): Promise<void> {
   )
   await accepter(1)
   await x.repos()
-  // Les modifications sont repliées sous leur ligne : dépliées pour lire les diffs.
-  await x.panneau(`P.querySelectorAll('.agent-modifs > details').forEach((d) => (d.open = true))`)
-  x.note(`ligne : ${JSON.stringify(await x.textes('.agent-modifs > details > summary'))}`)
+  // Les modifications sont repliées dans leur groupe : dépliées pour lire les diffs.
+  await x.panneau(`P.querySelectorAll('.agent-fil details').forEach((d) => (d.open = true))`)
+  x.note(`groupe : ${JSON.stringify(await x.textes('.agent-groupe > details > summary'))}`)
   x.note(`numéros : ${JSON.stringify(await x.textes('.agent-ligne .numero'))}`)
   x.note(`lignes : ${JSON.stringify(await x.textes('.agent-ligne .code'))}`)
   x.note(
@@ -1133,10 +1143,8 @@ async function diffs(x: Outils): Promise<void> {
   )
   await accepter(2)
   await x.repos()
-  await x.panneau(`P.querySelectorAll('.agent-modifs > details').forEach((d) => (d.open = true))`)
-  x.note(
-    `lignes de modification : ${JSON.stringify(await x.textes('.agent-modifs > details > summary'))}`
-  )
+  await x.panneau(`P.querySelectorAll('.agent-fil details').forEach((d) => (d.open = true))`)
+  x.note(`groupes : ${JSON.stringify(await x.textes('.agent-groupe > details > summary'))}`)
   x.note(`reste : ${JSON.stringify(await x.textes('.agent-reste'))}`)
   await x.pause(800)
   await x.capture('71-diffs')

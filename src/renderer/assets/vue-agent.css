@@ -266,53 +266,6 @@
 .agent-fin {
   display: grid;
 }
-/* Les modifications de fichiers : une ligne sans carte, « Modifié 3 fichiers
-   +18 −3 › », qui déplie les diffs. */
-.agent-modifs > details > summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: fit-content;
-  max-width: 100%;
-  padding: 2px 0;
-  cursor: pointer;
-  list-style: none;
-}
-.agent-modifs > details > summary::-webkit-details-marker {
-  display: none;
-}
-.agent-modifs-verbe {
-  flex-shrink: 0;
-  color: var(--gris-clair);
-}
-.agent-modifs-cible {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--vif);
-}
-.agent-modifs .agent-comptes-diff {
-  font-size: inherit;
-}
-.agent-modifs > details > summary > .chevron {
-  flex-shrink: 0;
-  transition: transform 150ms ease-out;
-}
-.agent-modifs > details[open] > summary > .chevron {
-  transform: rotate(90deg);
-}
-.agent-modifs > details > summary:hover .agent-modifs-cible {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.agent-modifs .agent-groupe-liste {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 8px 0 0;
-  border: 0;
-}
 .agent-fin {
   width: 14px;
   height: 14px;
@@ -1608,7 +1561,6 @@
 /* 1. Les réponses : titres sobres, gras adouci, listes aérées, tableaux
    encadrés qui défilent dans leur cadre, citations et code sur fond léger. */
 .agent-texte :is(h1, h2, h3, h4, h5, h6) {
-  margin: 1.1em 0 0.4em;
   padding: 0;
   border: 0;
   font-weight: 600;
@@ -1626,18 +1578,9 @@
 .agent-texte :is(h4, h5, h6) {
   font-size: 1em;
 }
-.agent-texte :is(p, ul, ol, table, blockquote, .agent-code, hr) {
-  margin: 0 0 0.8em;
-}
 .agent-texte :is(strong, b) {
   font-weight: 600;
   color: var(--vif);
-}
-.agent-texte li + li {
-  margin-top: 0.25em;
-}
-.agent-texte li > :is(ul, ol, p) {
-  margin: 0.25em 0 0;
 }
 .agent-texte :not(pre) > code {
   padding: 0.1em 0.35em;
@@ -1675,6 +1618,16 @@
   border-radius: 0 6px 6px 0;
   background: color-mix(in srgb, var(--vif) 4%, transparent);
   color: var(--gris-clair);
+}
+/* L'espace autour reste celui d'un paragraphe ; dedans, le fond serre le texte. */
+.agent-texte blockquote {
+  margin: 1em 0;
+}
+.agent-texte blockquote > * {
+  margin: 0.5em 0;
+}
+.agent-texte blockquote > :first-child {
+  margin-top: 0;
 }
 .agent-texte blockquote > :last-child {
   margin-bottom: 0;
@@ -1723,12 +1676,14 @@
 }
 
 /* 4. Le pied d'une réponse, au survol. */
+/* Sans hauteur, dans l'espace sous la réponse : le fil garde ses espacements. */
 .agent-pied-reponse {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
-  margin-top: -14px;
-  padding: 2px 0;
+  height: 0;
+  margin-top: -20px;
+  overflow: visible;
   color: var(--gris-clair);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
