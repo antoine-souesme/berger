@@ -80,7 +80,30 @@ export async function arreterTour(
 
 // Claude a pu se fermer : ne jamais taper un message dans un shell. Un état qui
 // a seulement changé (Claude vient de finir) est revérifié depuis le début.
-export async function envoyerMessage(
+// Les messages d'un même terminal partent l'un après l'autre, dans l'ordre où
+// ils ont été envoyés : une vérification plus lente ne laisse pas doubler.
+const files = new Map<string, Promise<unknown>>()
+
+export function envoyerMessage(
+  requete: Requete,
+  sessionDe: SessionDe,
+  adresse: string,
+  texte: string,
+  ouvrir: OuvrirEnvoi
+): Promise<void> {
+  const avant = files.get(adresse) ?? Promise.resolve()
+  const envoi = avant
+    .catch(() => {})
+    .then(() => taperMessage(requete, sessionDe, adresse, texte, ouvrir))
+  const suite = envoi.catch(() => {})
+  files.set(adresse, suite)
+  void suite.then(() => {
+    if (files.get(adresse) === suite) files.delete(adresse)
+  })
+  return envoi
+}
+
+async function taperMessage(
   requete: Requete,
   sessionDe: SessionDe,
   adresse: string,

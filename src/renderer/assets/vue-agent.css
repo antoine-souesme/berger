@@ -353,12 +353,14 @@
   gap: 6px;
   margin: 0 12px 12px;
   padding: 7px 8px;
-  border: 1px solid var(--bord);
+  /* Un gris discret au repos, plus clair quand on écrit. */
+  border: 1px solid color-mix(in srgb, var(--gris) 45%, var(--fond));
   border-radius: 10px;
   background: var(--fond);
+  transition: border-color 0.2s ease;
 }
 .agent-saisie:focus-within {
-  border-color: var(--clavier);
+  border-color: var(--gris-clair);
 }
 .agent-champ {
   flex: 1;
@@ -747,11 +749,22 @@
   align-items: center;
   gap: 8px;
   margin: 0 16px 8px;
+  max-height: 24px;
+  overflow: hidden;
   color: var(--gris-clair);
   font-size: 12px;
+  /* Elle s'ouvre et se ferme en douceur : la conversation glisse sans sauter. */
+  transition:
+    max-height 0.25s ease,
+    margin 0.25s ease,
+    opacity 0.25s ease,
+    visibility 0.25s;
 }
-.agent-travail[hidden] {
-  display: none;
+.agent-travail.fermee {
+  max-height: 0;
+  margin-bottom: 0;
+  opacity: 0;
+  visibility: hidden;
 }
 .agent-travail .duree {
   color: var(--gris);

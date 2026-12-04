@@ -211,6 +211,7 @@ export async function jouerAgent(o: {
       if (etapes.includes('ajouts')) await ajouts(outils)
       if (etapes.includes('depots')) await depots(outils)
       if (etapes.includes('fichiers')) await fichiers(outils)
+      if (etapes.includes('file')) await file(outils)
       // En dernier : Claude s'y ferme.
       if (etapes.includes('base')) await base(outils)
     }
@@ -374,9 +375,44 @@ async function ouvrir(x: Outils): Promise<void> {
   await x.pause(3000)
 }
 
+// Trois messages envoyés pendant que Claude travaille : ils arrivent dans
+// l'ordre où ils ont été tapés.
+async function file(x: Outils): Promise<void> {
+  await x.ecrire('Écris les nombres de 1 à 400 en toutes lettres, un par ligne, sans outil.')
+  await x.attendre('au travail', `P.querySelector('.vue-agent.au-travail')`)
+  for (const m of ['Réponds A', 'Réponds B', 'Réponds C']) {
+    await x.ecrire(m)
+    await x.pause(400)
+  }
+  x.note(`bulles en attente : ${JSON.stringify(await x.textes('.agent-moi.en-attente'))}`)
+  x.note(`écran : ${JSON.stringify(x.ecran().split('\n').slice(-24).join('\n'))}`)
+  await x.capture('file')
+  await x.attendre(
+    'file vidée',
+    `!P.querySelector('.agent-moi.en-attente') && P.querySelector('.vue-agent [title="Arrêter"]')?.hidden`,
+    120_000
+  )
+  x.note(`messages : ${JSON.stringify(await x.textes('.agent-moi'))}`)
+}
+
 // Un message, une autorisation, le même message dans le terminal, puis Claude
 // se ferme : la vue redevient le terminal et un message ne part pas dans le shell.
 async function base(x: Outils): Promise<void> {
+  // Après l'envoi, la bulle ne doit pas sauter : sa position image par image.
+  await x.panneau(`(() => {
+    const pos = (window.__positions = [])
+    const debut = performance.now()
+    // Jusqu'à la réponse, qui fait monter la bulle normalement.
+    const pas = () => {
+      if (P.querySelector('.agent-texte')) return
+      const b = [...P.querySelectorAll('.agent-moi')].at(-1)
+      const f = P.querySelector('.agent-fil')
+      const t = P.querySelector('.agent-travail')
+      pos.push(b ? [b, Math.round(b.getBoundingClientRect().bottom), b.className + ',' + getComputedStyle(b).transform + ',' + P.querySelector('.vue-agent').classList.contains('en-pause') + ',' + (t.classList.contains('fermee') ? 'c' : 'o') + Math.round(t.getBoundingClientRect().height) + '/' + f.clientHeight + '/' + Math.round(f.scrollTop) + '/' + f.scrollHeight] : [null, 0, ''])
+      if (performance.now() - debut < 6000) requestAnimationFrame(pas)
+    }
+    requestAnimationFrame(pas)
+  })()`)
   await x.ecrire('Réponds seulement OK')
   await x.pause(300)
   await x.capture('02-en-attente')
@@ -384,6 +420,21 @@ async function base(x: Outils): Promise<void> {
   await x.panneau(`P.querySelector('.agent-moi.en-attente').dataset.essai = '1'`)
   await x.attendre('réponse', `P.querySelector('.agent-texte')`)
   await x.repos()
+  x.note(
+    `transition travail : ${await x.panneau(`(() => { const t = P.querySelector('.agent-travail'); const c = getComputedStyle(t); return c.transition + ' | ' + c.maxHeight + ' | ' + c.display + ' | ' + matchMedia('(prefers-reduced-motion: reduce)').matches + ' | ' + P.querySelector('.vue-agent').className })()`)}`
+  )
+  x.note(
+    `plus grand saut de la bulle : ${await x.panneau(`(() => {
+      const p = window.__positions
+      let m = 0
+      for (let i = 1; i < p.length; i++)
+        if (p[i][0] && p[i][0] === p[i - 1][0]) m = Math.max(m, Math.abs(p[i][1] - p[i - 1][1]))
+      const d = []
+      for (let i = 1; i < p.length; i++)
+        if (p[i][1] !== p[i - 1][1] || p[i][2] !== p[i - 1][2]) d.push(i + ':' + (p[i][1] - p[i - 1][1]) + (p[i][0] === p[i - 1][0] ? '' : 'n') + '[' + p[i - 1][2] + '>' + p[i][2] + ']')
+      return m + ' px sur ' + p.length + ' images ; ' + d.join(' ')
+    })()`)}`
+  )
   x.note(
     `bulle gardée : ${await x.panneau(
       `[...P.querySelectorAll('.agent-moi')].map((n) => (n.dataset.essai ?? '-') + n.className).join(' ')`
@@ -831,7 +882,7 @@ async function animations(x: Outils, donnees: string): Promise<void> {
     x.panneau(`window.dispatchEvent(new Event('${quoi}'))`)
   const lire = async (quoi: string): Promise<void> =>
     x.note(
-      `animations ${quoi} : ${await x.panneau(`JSON.stringify({ classe: P.querySelector('.vue-agent').className, ligne: P.querySelector('.agent-travail').hidden ? null : P.querySelector('.agent-travail').innerText, bord: getComputedStyle(P.querySelector('.agent-saisie')).borderColor, jeu: [...new Set(P.getAnimations({ subtree: true }).map((a) => (a.animationName ?? a.transitionProperty) + ':' + a.playState))] })`)}`
+      `animations ${quoi} : ${await x.panneau(`JSON.stringify({ classe: P.querySelector('.vue-agent').className, ligne: P.querySelector('.agent-travail').classList.contains('fermee') ? null : P.querySelector('.agent-travail').innerText, bord: getComputedStyle(P.querySelector('.agent-saisie')).borderColor, jeu: [...new Set(P.getAnimations({ subtree: true }).map((a) => (a.animationName ?? a.transitionProperty) + ':' + a.playState))] })`)}`
     )
   await devant('focus')
   await x.ecrire('Lance avec Bash la commande exacte : sleep 8 && touch fin.txt')

@@ -38,6 +38,23 @@ test('envoyerMessage : le core ne tape que si l’état est toujours celui qu’
   expect(c.appels.at(-1)).toEqual(['terminal.send', { terminal: 't1', text: 'Salut', if: 'idle' }])
 })
 
+test('envoyerMessage : des messages envoyés coup sur coup partent dans l’ordre', async () => {
+  const envoyes: string[] = []
+  let lectures = 0
+  const requete = (async (methode: string, params: { text?: string }) => {
+    // Le premier message attend plus longtemps sa vérification que le second.
+    if (methode === 'terminal.get') {
+      if (lectures++ === 0) await new Promise((ok) => setTimeout(ok, 30))
+      return { foreground: { pid: 7 }, status: { state: 'working' } }
+    }
+    if (methode === 'terminal.send') envoyes.push(params.text!)
+    return {}
+  }) as unknown as <T>(m: string, p: object) => Promise<T>
+  const ouvrir = async () => ({ requete, fermer: () => {} })
+  await Promise.all(['A', 'B', 'C'].map((t) => envoyerMessage(requete, SESSION, 't1', t, ouvrir)))
+  expect(envoyes).toEqual(['A', 'B', 'C'])
+})
+
 test('envoyerMessage : un état inconnu n’est jamais tapé à l’aveugle', async () => {
   const c = core({ 'terminal.get': { foreground: { pid: 7 }, status: null } })
   await expect(

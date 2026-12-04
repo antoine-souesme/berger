@@ -501,7 +501,7 @@ function poserBrouillon(v: Vue, b: Brouillon): void {
 // La ligne « Réfléchit · 12 s », avec ses trois points.
 function creerTravail(): Vue['travail'] {
   const ligne = el('div', 'agent-travail')
-  ligne.hidden = true
+  ligne.classList.add('fermee')
   const points = el('span', 'agent-points')
   points.append(el('span'), el('span'), el('span'))
   const action = el('span')
@@ -512,13 +512,28 @@ function creerTravail(): Vue['travail'] {
 
 // L'agent travaille : la lueur, l'action en cours et la durée du tour (une
 // autorisation donnée au milieu ne la remet pas à zéro).
+// Pendant que la ligne de travail s'ouvre ou se ferme, la conversation reste
+// collée en bas au lieu d'être recouverte.
+function suivreLeBas(v: Vue): void {
+  const fin = performance.now() + 300
+  const pas = (): void => {
+    descendre(v)
+    if (performance.now() < fin) requestAnimationFrame(pas)
+  }
+  requestAnimationFrame(pas)
+}
+
 function majTravail(v: Vue, adresse: string): void {
   const t = etat().vue.terminaux[adresse]
   const travaille = t?.agent === 'travail'
   if (travaille) v.debutTour ??= t.depuis ?? Date.now()
   else if (t?.agent !== 'attente') v.debutTour = null
   v.arreter.hidden = !travaille
-  v.travail.el.hidden = !travaille
+  // Pas l'attribut hidden : il la ferait disparaître d'un coup.
+  if (v.travail.el.classList.contains('fermee') === travaille) {
+    v.travail.el.classList.toggle('fermee', !travaille)
+    suivreLeBas(v)
+  }
   v.el.classList.toggle('au-travail', travaille)
   if (!travaille) return
   v.travail.action.textContent = activite([...v.elements.values()])
