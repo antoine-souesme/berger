@@ -29,6 +29,7 @@ test('défauts', () => {
     vueAgent: {
       vueParDefaut: 'terminal',
       animations: true,
+      largeurLimitee: false,
       police: null,
       taille: 13,
       graisse: 400,
@@ -144,10 +145,17 @@ test('vue agent : valeurs invalides = défaut, autres gardées', () => {
   expect(v({ interligne: 3 }).interligne).toBe(1.55)
   expect(v({ vueParDefaut: 'x' }).vueParDefaut).toBe('terminal')
   expect(
-    v({ vueParDefaut: 'agent', animations: false, police: ' ', tailleCode: 14 })
+    v({
+      vueParDefaut: 'agent',
+      animations: false,
+      largeurLimitee: true,
+      police: ' ',
+      tailleCode: 14
+    })
   ).toMatchObject({
     vueParDefaut: 'agent',
     animations: false,
+    largeurLimitee: true,
     police: null,
     tailleCode: 14
   })

@@ -447,6 +447,11 @@ function pageVueAgent(e: EtatReglages): HTMLElement[] {
       bascule(r.animations, (v) => changerCle('animations', v))
     ),
     ligne(
+      'Largeur limitée',
+      'La conversation tient dans 760 px, centrée',
+      bascule(r.largeurLimitee, (v) => changerCle('largeurLimitee', v))
+    ),
+    ligne(
       'Police',
       'Le texte de la conversation',
       police('police', "Celle de l'interface"),

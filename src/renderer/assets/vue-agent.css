@@ -1543,18 +1543,22 @@
   font-weight: 400;
 }
 
-/* Lisibilité (spec, point 13). La conversation tient dans 760 px, centrée. */
-.vue-agent {
-  --marge-agent: max(12px, calc((100% - 760px) / 2));
-}
+/* Lisibilité (spec, point 13). Réglage « Largeur limitée » : la conversation
+   tient dans 760 px, centrée. */
 .agent-fil {
   position: relative;
+}
+.vue-agent.largeur-limitee {
+  --marge-agent: max(12px, calc((100% - 760px) / 2));
+}
+.largeur-limitee > .agent-fil {
   padding-inline: max(20px, calc((100% - 760px) / 2));
 }
-:is(.agent-choix, .agent-saisie, .agent-joints, .agent-sous-agents, .agent-fonds) {
+.largeur-limitee > :is(.agent-saisie, .agent-joints, .agent-sous-agents, .agent-fonds),
+.largeur-limitee > .agent-pied > .agent-choix {
   margin-inline: var(--marge-agent);
 }
-:is(.agent-jauges, .agent-travail) {
+.largeur-limitee > :is(.agent-jauges, .agent-travail) {
   margin-inline: calc(var(--marge-agent) + 4px);
 }
 

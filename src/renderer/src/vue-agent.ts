@@ -957,6 +957,10 @@ const majAnimations = (v: Vue): void => {
     'sans-animations',
     !(reglagesActuels()?.reglages.vueAgent.animations ?? true)
   )
+  v.el.classList.toggle(
+    'largeur-limitee',
+    reglagesActuels()?.reglages.vueAgent.largeurLimitee ?? false
+  )
 }
 
 function creer(adresse: string): Vue {

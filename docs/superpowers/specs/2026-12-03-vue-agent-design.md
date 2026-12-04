@@ -236,8 +236,10 @@ seulement en gris.
 
 1. Réponses : titres plus sobres (sans trait dessous), gras adouci, listes
    aérées, tableaux encadrés qui défilent dans leur cadre, citations sur fond
-   léger, code dans le texte sur fond léger. La conversation (fil, champ et ce
-   qui l'entoure) tient dans 760 px de large, centrée.
+   léger, code dans le texte sur fond léger. Réglage « Largeur limitée » de la
+   rubrique « Vue agent » (`vueAgent.largeurLimitee`, éteint au départ, demandé
+   le 4 décembre 2026) : la conversation (fil, champ et ce qui l'entoure) tient
+   dans 760 px de large, centrée.
 2. Abandonné le 4 décembre 2026 (essayé, pas aimé) : le travail d'un tour fini
    ne se replie pas, tout reste affiché.
 3. Abandonné le 4 décembre 2026 : les actions gardent exactement leur style

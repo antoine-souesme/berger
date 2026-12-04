@@ -1039,6 +1039,18 @@ async function lisibilite(x: Outils): Promise<void> {
     })`)
   x.note(`fini : ${await releve()}`)
   await x.capture('lisibilite-fini')
+  // Le réglage « Largeur limitée », allumé puis remis (dossier de données à part).
+  const reglages = join(process.env['BERGER_DONNEES'] ?? '', 'reglages.json')
+  const largeur = (): Promise<number> =>
+    x.panneau<number>(`Math.round(P.querySelector('.agent-texte').getBoundingClientRect().width)`)
+  const libre = await largeur()
+  writeFileSync(reglages, JSON.stringify({ vueAgent: { largeurLimitee: true } }))
+  await x.pause(1200)
+  const limitee = await largeur()
+  await x.capture('lisibilite-largeur-limitee')
+  writeFileSync(reglages, '{}')
+  await x.pause(1200)
+  x.note(`largeur : libre ${libre}, limitée ${limitee}, remise ${await largeur()}`)
   await x.panneau(
     `(() => { const t = [...P.querySelectorAll('.agent-texte')].at(-1); t.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); return 1 })()`
   )
