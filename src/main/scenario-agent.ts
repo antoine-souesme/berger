@@ -214,6 +214,7 @@ export async function jouerAgent(o: {
       if (etapes.includes('file')) await file(outils)
       if (etapes.includes('groupes')) await groupes(outils)
       if (etapes.includes('compact')) await compact(outils)
+      if (etapes.includes('image-file')) await imageFile(outils)
       // En dernier : Claude s'y ferme.
       if (etapes.includes('base')) await base(outils)
     }
@@ -825,6 +826,43 @@ async function fichiers(x: Outils): Promise<void> {
   await x.repos()
   x.note(`éléments : ${JSON.stringify(await x.textes('.agent-fil > *'))}`)
   await x.capture('11-image-recue')
+}
+
+// Pendant que Claude enchaîne des outils, un message avec image puis un en
+// texte seul : Claude prendrait le texte tout de suite et l'image à la fin.
+// Berger retient le second : ils arrivent dans l'ordre tapé.
+async function imageFile(x: Outils): Promise<void> {
+  for (let i = 1; i <= 6; i++) writeFileSync(join(x.dossier, `f${i}.txt`), `${i}\n`)
+  const octets = await x.panneau<string>(`(() => {
+    const c = document.createElement('canvas')
+    c.width = c.height = 16
+    const g = c.getContext('2d')
+    g.fillStyle = '#00f'
+    g.fillRect(0, 0, 16, 16)
+    return c.toDataURL('image/png').split(',')[1]
+  })()`)
+  const image = join(x.dossier, 'bleu.png')
+  writeFileSync(image, Buffer.from(octets, 'base64'))
+  await x.ecrire(
+    'Avec l’outil Read, lis f1.txt, f2.txt, f3.txt, f4.txt, f5.txt puis f6.txt, un appel à la fois, puis réponds seulement FINI.'
+  )
+  await x.attendre('au travail', `P.querySelector('.vue-agent.au-travail')`)
+  await x.panneau(`(() => {
+    const dt = new DataTransfer()
+    dt.setData('application/x-berger-chemins', ${JSON.stringify(JSON.stringify([image]))})
+    P.querySelector('.vue-agent').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }))
+  })()`)
+  await x.attendre('vignette', `P.querySelector('.agent-joint img')`, 10_000)
+  await x.ecrire('Quelle est la couleur de cette image ? Un seul mot.')
+  await x.pause(500)
+  await x.ecrire('Réponds seulement TEXTE')
+  await x.attendre(
+    'tout reçu',
+    `!P.querySelector('.agent-moi.en-attente') && P.querySelector('.vue-agent [title="Arrêter"]')?.hidden && P.querySelectorAll('.agent-moi').length >= 3`,
+    150_000
+  )
+  await x.repos()
+  x.note(`messages : ${JSON.stringify(await x.textes('.agent-moi'))}`)
 }
 
 // L'écran de départ : bouton inactif avec un texte commencé, puis chaque compte

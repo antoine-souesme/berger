@@ -3,7 +3,7 @@
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import type { Choix, Element } from '../../shared/conversation'
-import { ajouterSansDoublon, messageAvecFichiers } from '../../shared/agent-fichiers'
+import { ajouterSansDoublon, doitAttendre, messageAvecFichiers } from '../../shared/agent-fichiers'
 import { lireChoixVues, vueDe } from '../../shared/vue-panneau'
 import { reglagesActuels, surReglages } from './apparence'
 import { activite, dureeTour } from '../../shared/activite'
@@ -34,7 +34,13 @@ import { copierSelection } from './terminal'
 
 // Un message envoyé que Claude n'a pas encore pris. Ses fichiers : le journal
 // peut les montrer autrement que leurs chemins (`[Image #1]`).
-type Attente = { texte: string; chemins: string[]; fichiers: boolean; el: HTMLElement }
+type Attente = {
+  texte: string
+  chemins: string[]
+  fichiers: boolean
+  retenu: boolean // gardé ici tant qu'une image envoyée avant n'est pas prise
+  el: HTMLElement
+}
 
 type Outil = Extract<Element, { type: 'outil' }>
 
@@ -453,6 +459,7 @@ async function envoyerMessage(v: Vue, adresse: string): Promise<void> {
     texte,
     chemins,
     fichiers: chemins.length > 0,
+    retenu: doitAttendre(v.attentes),
     el: el('div')
   }
   const montre = [noms, texte].filter(Boolean).join('\n')
@@ -463,6 +470,24 @@ async function envoyerMessage(v: Vue, adresse: string): Promise<void> {
   animerArrivee(attente.el)
   v.bas = true
   descendre(v)
+  if (!attente.retenu) await partir(v, adresse, attente)
+}
+
+// Les messages retenus partent, dans l'ordre, dès qu'aucune image envoyée avant
+// eux n'attend plus. Claude au repos : plus rien à doubler, tout part.
+function envoyerRetenus(v: Vue, adresse: string): void {
+  if (v.el.classList.contains('reprend')) return
+  const travaille = etat().vue.terminaux[adresse]?.agent === 'travail'
+  for (const [i, a] of v.attentes.entries()) {
+    if (!a.retenu) continue
+    if (travaille && doitAttendre(v.attentes.slice(0, i))) return
+    a.retenu = false
+    void partir(v, adresse, a)
+  }
+}
+
+async function partir(v: Vue, adresse: string, attente: Attente): Promise<void> {
+  const { texte, chemins } = attente
   const r = await window.berger.demander<{ erreur?: string }>('berger:agent-envoyer', {
     adresse,
     texte: messageAvecFichiers(texte, chemins)
@@ -495,15 +520,25 @@ async function envoyerMessage(v: Vue, adresse: string): Promise<void> {
 async function reprendreFile(v: Vue, adresse: string): Promise<void> {
   if (v.el.classList.contains('reprend')) return
   v.el.classList.add('reprend')
-  const r = await window.berger.demander<{ texte?: string; erreur?: string }>(
-    'berger:agent-reprendre',
-    { adresse }
-  )
+  // Les messages retenus ici reviennent aussi : ils ne sont pas chez Claude.
+  const chezClaude = v.attentes.some((a) => !a.retenu)
+  const r = chezClaude
+    ? await window.berger.demander<{ texte?: string; erreur?: string }>('berger:agent-reprendre', {
+        adresse
+      })
+    : { texte: '' }
   v.el.classList.remove('reprend')
-  if (r.erreur || r.texte === undefined) return montrerErreur(v, r.erreur ?? 'Rien à reprendre.')
-  const repris = serrer(r.texte)
-  const revenus = v.attentes.filter((a) =>
-    a.texte ? repris.includes(serrer(a.texte)) : a.chemins.some((c) => repris.includes(serrer(c)))
+  const retenus = v.attentes.some((a) => a.retenu)
+  if ((r.erreur || r.texte === undefined) && !retenus)
+    return montrerErreur(v, r.erreur ?? 'Rien à reprendre.')
+  const repris = serrer(r.texte ?? '')
+  const revenus = v.attentes.filter(
+    (a) =>
+      a.retenu ||
+      (repris &&
+        (a.texte
+          ? repris.includes(serrer(a.texte))
+          : a.chemins.some((c) => repris.includes(serrer(c)))))
   )
   for (const a of revenus) {
     v.attentes.splice(v.attentes.indexOf(a), 1)
@@ -517,7 +552,7 @@ async function reprendreFile(v: Vue, adresse: string): Promise<void> {
           .join('\n'),
         chemins: revenus.flatMap((a) => a.chemins)
       }
-    : { texte: r.texte, chemins: [] }
+    : { texte: r.texte ?? '', chemins: [] }
   poserBrouillon(v, {
     texte: [brouillon.texte, v.saisie.value].filter(Boolean).join('\n'),
     chemins: ajouterSansDoublon(brouillon.chemins, v.joints.chemins())
@@ -571,6 +606,7 @@ function majTravail(v: Vue, adresse: string): void {
   }
   v.el.classList.toggle('au-travail', travaille)
   suivreGroupesActifs(v.fil, travaille)
+  envoyerRetenus(v, adresse)
   if (!travaille) return
   // Pendant /compact, le journal ne dit rien avant la fin.
   v.travail.action.textContent = v.attentes.some((a) => /^\/compact\b/.test(a.texte))
