@@ -340,6 +340,7 @@ export function relancerClaude(
   adresse: string,
   commande: (s: Session) => string,
   ouvrir: OuvrirEnvoi,
+  suggestion: string | null = null, // grisée dans le champ, vue par la fenêtre
   attente = 10_000
 ): Promise<void> {
   return aLaSuite(adresse, async () => {
@@ -356,11 +357,23 @@ export function relancerClaude(
         throw new Error('Claude doit être au repos pour être relancé.')
       return etat
     }
+    // Vide, ou seulement la suggestion grisée de Claude (`/exit` la remplace).
+    const verifierChamp = async (aussi?: string): Promise<void> => {
+      const champ = await lireChamp(requete, adresse)
+      const texte = champ?.texte.replace(/\s+/g, ' ').trim() ?? ''
+      const libre = champ && !champ.file && (!texte || texte === suggestion || texte === aussi)
+      if (!libre) throw new Error('Le champ du terminal n’est pas vide : efface-le là-bas.')
+    }
     const etat = await verifier()
-    const champ = await lireChamp(requete, adresse)
-    if (!champ || champ.texte || champ.file)
-      throw new Error('Le champ du terminal n’est pas vide : efface-le là-bas.')
-    await ecrire(ouvrir, verifier, 'terminal.send', {
+    await verifierChamp()
+    // Tant que le core attend pour taper, tout est revérifié ; Claude déjà
+    // fermé par `/exit` (le shell est revenu) n'est pas un échec.
+    const pendant = async (): Promise<void> => {
+      if (await shellPret(requete, adresse)) return
+      await verifier()
+      await verifierChamp('/exit')
+    }
+    await ecrire(ouvrir, pendant, 'terminal.send', {
       terminal: adresse,
       text: '/exit',
       // Le core ne revérifie que `idle` ; `done` l'est par `verifier`.

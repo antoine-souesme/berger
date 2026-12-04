@@ -400,14 +400,15 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
     })
   )
   // La commande est refaite ici, à partir de la session : la fenêtre ne donne que l'adresse.
-  ipcMain.handle('berger:agent-relancer', (_e, { adresse }) =>
+  ipcMain.handle('berger:agent-relancer', (_e, { adresse, suggestion }) =>
     repondre(() =>
       relancerClaude(
         requete,
         sessionDe,
         adresse,
         (s) => commandeReprise({ nom: '', dossier: s.dossier }, homedir(), s.id),
-        ouvrirEnvoi
+        ouvrirEnvoi,
+        typeof suggestion === 'string' ? suggestion : null
       )
     )
   )

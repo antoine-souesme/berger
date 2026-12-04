@@ -96,8 +96,8 @@ const brouillons = new Map<string, Brouillon>()
 const defilements = new Map<string, number>()
 const ELEMENTS_MAX = 400
 // Claude Code relancé par Berger : la vue reste, sans écran de départ, jusqu'au
-// retour de la session (`vue` : la session a disparu, le relancement est en route).
-const relances = new Map<string, { vue: boolean; delai: number }>()
+// retour de la session (`tape` : la reprise est tapée, l'ancien Claude est parti).
+const relances = new Map<string, { tape: boolean; delai: number }>()
 const RETOUR_MAX = 30_000
 
 // Un panneau où Claude Code tourne, ou un shell (écran de départ).
@@ -354,13 +354,12 @@ function recevoir(
     miseAJour?: string | null
   }
 ): void {
-  // Pendant une relance, la session absente n'efface rien : elle revient.
+  // Pendant une relance, rien n'est montré tant que la reprise n'est pas tapée
+  // (l'ancien Claude, un instant sans session, ne la termine pas) ; ensuite, la
+  // session absente n'efface rien : elle revient, et termine la relance.
   const relance = relances.get(adresse)
-  if (relance && !m.session) {
-    relance.vue = true
-    return
-  }
-  if (relance?.vue) finirRelance(v, adresse)
+  if (relance && (!relance.tape || !m.session)) return
+  if (relance) finirRelance(v, adresse)
   v.jetons = m.jetons ?? 0
   if (m.remise || JSON.stringify(m.sousAgents) !== v.derniersSous) {
     v.derniersSous = JSON.stringify(m.sousAgents)
@@ -387,7 +386,9 @@ function recevoir(
   if (m.remise) {
     v.noeuds.clear()
     v.elements.clear()
-    v.fil.replaceChildren(v.entete, ...v.attentes.map((a) => a.el))
+    // Une erreur tout juste montrée (relance manquée) reste jusqu'à son effacement.
+    const erreurs = [...v.fil.querySelectorAll(':scope > .agent-note.erreur')]
+    v.fil.replaceChildren(v.entete, ...v.attentes.map((a) => a.el), ...erreurs)
     if (!m.session) v.fil.prepend(el('div', 'agent-note', 'Session de Claude Code introuvable'))
   }
   // À la reprise, seuls les derniers messages peuvent être ceux qui attendent.
@@ -582,19 +583,28 @@ function montrerErreur(v: Vue, texte: string): void {
 // Relance Claude Code dans son terminal, même session (une mise à jour est prise).
 export async function relancer(v: Vue, adresse: string): Promise<void> {
   if (relances.has(adresse)) return
-  const suivi = { vue: false, delai: 0 }
+  const suivi = { tape: false, delai: 0 }
+  const suggestion = v.suggestion
   relances.set(adresse, suivi)
   v.el.classList.add('relance')
   majTravail(v, adresse)
   const r = await window.berger.demander<{ erreur?: string }>('berger:agent-relancer', {
-    adresse
+    adresse,
+    suggestion
   })
   const ici = vues.get(adresse) ?? v
   if (relances.get(adresse) !== suivi) return
+  // Les relevés ignorés pendant l'attente sont redemandés en entier.
+  const relire = (): void => {
+    if (vues.get(adresse) === ici) window.berger.envoyer('berger:agent-suivre', { adresse })
+  }
   if (r.erreur) {
     finirRelance(ici, adresse)
+    relire()
     return montrerErreur(ici, r.erreur)
   }
+  suivi.tape = true
+  relire()
   suivi.delai = window.setTimeout(() => {
     if (relances.get(adresse) !== suivi) return
     const la = vues.get(adresse) ?? ici
@@ -998,6 +1008,7 @@ function creer(adresse: string): Vue {
   attentesDe.set(adresse, v.attentes)
   fil.append(v.entete, ...v.attentes.map((a) => a.el))
   vues.set(adresse, v)
+  v.el.classList.toggle('relance', relances.has(adresse))
   majAnimations(v)
   window.berger.envoyer('berger:agent-suivre', { adresse })
   return v
