@@ -15,8 +15,11 @@ const el = (balise: string, classe: string, texte = ''): HTMLElement => {
 
 function sorteDe(n: HTMLElement): Sorte | null {
   const c = n.classList
-  if (c.contains('en-attente') || c.contains('agent-pied-reponse')) return null
+  if (c.contains('agent-pied-reponse')) return null
+  // Un message envoyé, même pas encore pris, ouvre un tour : le précédent est
+  // fini, son pied reste (sinon le fil saute à l'envoi).
   if (c.contains('agent-moi')) return n.hidden ? null : 'moi'
+  if (c.contains('en-attente')) return null
   if (c.contains('agent-texte')) return 'texte'
   if (c.contains('agent-note')) return 'note'
   if (c.contains('agent-outil') || c.contains('agent-groupe') || c.contains('agent-reflexion'))

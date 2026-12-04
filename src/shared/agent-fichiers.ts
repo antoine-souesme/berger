@@ -13,7 +13,9 @@ export function ajouterSansDoublon(liste: string[], nouveaux: string[]): string[
 // Le message du journal est-il celui qui attend ? Les blancs ont pu changer, et
 // une image jointe devient `[Image #1]` (ou rien) dans le journal. Un message
 // fait de fichiers seuls n'est reconnu qu'à ses fichiers, jamais à n'importe quoi.
-const serrer = (t: string): string => t.replace(/\s+/g, '')
+// Les accents aussi : un nom de fichier de macOS les écrit en deux morceaux
+// (« e » puis l'accent), Claude Code les réécrit en un seul caractère.
+const serrer = (t: string): string => t.normalize('NFC').replace(/\s+/g, '')
 export function messageArrive(
   a: { texte: string; chemins: string[] },
   recu: string,
