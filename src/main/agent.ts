@@ -184,13 +184,21 @@ const ouvrirEnvoi: OuvrirEnvoi = async () => {
 
 // Contexte et limites de la session, écrits par la ligne d'état de Claude Code
 // (`scripts/ligne-etat.sh`). La clé change avec le fichier, et chaque minute (l'âge).
-async function etatDe(id: string): Promise<{ cle: string; jauges: Jauges | null }> {
-  const chemin = join(homedir(), '.cache', 'berger', 'etat', `${id}.json`)
+// Les réglages du compte puis du projet donnent le seuil du résumé automatique.
+async function etatDe(s: SessionLue): Promise<{ cle: string; jauges: Jauges | null }> {
+  const chemin = join(homedir(), '.cache', 'berger', 'etat', `${s.id}.json`)
   try {
     const { mtimeMs } = await stat(chemin)
-    const jauges = lireJauges(await readFile(chemin, 'utf8'), mtimeMs, Date.now())
+    const fichiers = [join(s.dossier, 'settings.json')]
+    if (s.travail)
+      fichiers.push(
+        join(s.travail, '.claude', 'settings.json'),
+        join(s.travail, '.claude', 'settings.local.json')
+      )
+    const reglages = await Promise.all(fichiers.map((f) => readFile(f, 'utf8').catch(() => '')))
+    const jauges = lireJauges(await readFile(chemin, 'utf8'), mtimeMs, Date.now(), reglages)
     if (jauges.dossier) jauges.dossier = dossierAffiche(jauges.dossier, homedir())
-    return { cle: `${id}/${mtimeMs}/${Math.floor(Date.now() / 60_000)}`, jauges }
+    return { cle: `${s.id}/${mtimeMs}/${Math.floor(Date.now() / 60_000)}`, jauges }
   } catch {
     return { cle: '', jauges: null }
   }
@@ -274,7 +282,7 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
     const choix = bloque ? lu : null
     // Caché par une question ou une liste : le dernier vu reste.
     const mode = session ? (lireMode(ecran) ?? (remise ? null : s.mode)) : null
-    const { cle: etat, jauges } = session ? await etatDe(session.id) : { cle: '', jauges: null }
+    const { cle: etat, jauges } = session ? await etatDe(session) : { cle: '', jauges: null }
     const sousAgents = s.fichier ? await sousAgentsDe(s.fichier) : []
     const cleSous = JSON.stringify(sousAgents)
     const fonds = session ? commandesEnCours(s.journal.fonds, session.debut) : []

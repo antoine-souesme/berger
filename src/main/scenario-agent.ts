@@ -14,7 +14,7 @@ import { spawnSync } from 'child_process'
 import type { BrowserWindow } from 'electron'
 import { terminauxDeLArbre } from '../shared/spaces'
 
-// BERGER_SCENARIO=agent BERGER_DONNEES=<dossier à part> BERGER_SCENARIO_ETAPES=blanc|base,…
+// BERGER_SCENARIO=agent BERGER_DONNEES=<dossier à part> BERGER_SCENARIO_ETAPES=blanc|base,…  (infos : une commande inconnue devient une note)
 //   La vue agent, dans un space créé puis fermé et un dossier `berger-essai…`.
 //   Le dossier de données à part ouvre un workspace vide : aucun terminal
 //   d'Antoine n'est affiché (refusé sinon). `blanc` vérifie l'adresse et
@@ -209,6 +209,7 @@ export async function jouerAgent(o: {
       else await ouvrir(outils)
       if (etapes.includes('animations')) await animations(outils, process.env['BERGER_DONNEES'])
       if (etapes.includes('jauges')) await jauges(outils)
+      if (etapes.includes('infos')) await infos(outils)
       if (etapes.includes('commandes')) await commandes(outils)
       if (etapes.includes('sous-agents')) await sousAgents(outils)
       if (etapes.includes('fonds')) await fonds(outils)
@@ -1257,6 +1258,9 @@ async function jauges(x: Outils): Promise<void> {
       `jauges ${quoi} : ${JSON.stringify(await x.panneau(`[...P.querySelectorAll('.agent-jauge')].map((e) => [e.innerText, e.title, e.className])`))}`
     )
   await lire('réelles')
+  x.note(
+    `jauges trait du seuil : ${JSON.stringify(await x.panneau(`[...P.querySelectorAll('.agent-barre .seuil')].map((e) => e.style.left)`))}`
+  )
   await x.capture('30-jauges')
   const racine = join(homedir(), '.cache', 'berger', 'etat')
   const fichier = readdirSync(racine)
@@ -1265,7 +1269,14 @@ async function jauges(x: Outils): Promise<void> {
     .find((f) => readFileSync(f, 'utf8').includes(x.dossier))
   if (!fichier) throw new Error('fichier d’état de la session introuvable')
   const brut = JSON.parse(readFileSync(fichier, 'utf8'))
-  brut.context_window = { ...brut.context_window, used_percentage: 72 }
+  // Depuis 2.1.336, la jauge se calcule sur les jetons et la taille du contexte.
+  const taille = brut.context_window?.context_window_size ?? 1_000_000
+  brut.context_window = {
+    ...brut.context_window,
+    context_window_size: taille,
+    total_input_tokens: Math.round(taille * 0.72),
+    used_percentage: 72
+  }
   writeFileSync(fichier, JSON.stringify(brut))
   const avant = Date.now() / 1000 - 12 * 60
   utimesSync(fichier, avant, avant)
@@ -1275,6 +1286,18 @@ async function jauges(x: Outils): Promise<void> {
   writeFileSync(fichier, '{"abîmé')
   await x.pause(2500)
   await lire('abîmées')
+}
+
+// Un message d'information de Claude Code (ici, une commande inconnue) : une note.
+async function infos(x: Outils): Promise<void> {
+  await x.ecrire('/bergerinconnue')
+  await x.attendre(
+    'note d’information',
+    `[...P.querySelectorAll('.agent-note')].some((n) => n.textContent.includes('bergerinconnue'))`,
+    20_000
+  )
+  x.note(`infos : ${JSON.stringify(await x.textes('.agent-note'))}`)
+  await x.capture('infos')
 }
 
 // Une commande en arrière-plan : sa ligne, sa sortie relue en direct, son arrêt

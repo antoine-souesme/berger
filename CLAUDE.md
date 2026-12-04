@@ -74,7 +74,7 @@ avec leur `README.md`).
   `BERGER_SCENARIO_DOSSIER=<dossier berger-essai…>` (contenant `src/a.ts`) et
   `BERGER_SCENARIO_SPACE=<spbergertest…>` joue les réglages (fichier écrit à la main, mal formé,
   chaque thème de l'application et de l'éditeur, raccourci modifié dans la fenêtre puis à la main ;
-  refuse un dossier de données autre que `Berger-dev`, remet `reglages.json` à la fin) ; `BERGER_SCENARIO=agent` avec `BERGER_DONNEES=<dossier à part>` (son `workspaces.json` ouvre un workspace vide et range tous les spaces existants dans un autre : refuse de continuer si un terminal est affiché) et `BERGER_SCENARIO_ETAPES=` `blanc`, `bascule`, `copie`, `comptes`, `reglages`, ou une liste de `animations,jauges,commandes,sous-agents,fonds,frappe,diffs,ajouts,depots,fichiers,file,groupes,compact,image-file,touches,bash,deroule,suit,artefact,suggestion,question,relance,reprise,permissions,base` joue la vue agent dans un space qu'il crée et ferme (`blanc` vérifie l'adresse sans rien taper, à jouer d'abord ; `relance`, avec
+  refuse un dossier de données autre que `Berger-dev`, remet `reglages.json` à la fin) ; `BERGER_SCENARIO=agent` avec `BERGER_DONNEES=<dossier à part>` (son `workspaces.json` ouvre un workspace vide et range tous les spaces existants dans un autre : refuse de continuer si un terminal est affiché) et `BERGER_SCENARIO_ETAPES=` `blanc`, `bascule`, `copie`, `comptes`, `reglages`, ou une liste de `animations,jauges,infos,commandes,sous-agents,fonds,frappe,diffs,ajouts,depots,fichiers,file,groupes,compact,image-file,touches,bash,deroule,suit,artefact,suggestion,question,relance,reprise,permissions,base` joue la vue agent dans un space qu'il crée et ferme (`blanc` vérifie l'adresse sans rien taper, à jouer d'abord ; `relance`, avec
   `BERGER_VERSION_CLAUDE=99.0.0` qui fait croire à une version installée plus récente, clique la
   pastille de mise à jour puis tape `/restart` et vérifie que la conversation reste ; `reprise` crée deux conversations (`/clear` entre les deux) et reprend la première par `/resume` ; `permissions` ajoute et retire une règle dans `.claude/settings.local.json` du dossier d'essai, puis vérifie qu'un fichier mal formé n'est pas réécrit ; l'adresse vient du document et chaque envoi est vérifié ; consomme un peu des limites de Claude) ; `BERGER_SCENARIO=reprise` (étapes 1 puis 2, avec un space de
   test et un dossier `berger-essai…`) vérifie ce qui revient au relancement ; voir
@@ -89,3 +89,5 @@ avec leur `README.md`).
   lui fait croire qu'il a cette version (« Mettre à jour » est alors simulé), `BERGER_REGLAGES=<rubrique>`
   ouvre les réglages sur une rubrique. Après une montée de version : skill `maj-herdr-core`
   (compare `hc schema` avec `docs/notes/hc-schema.json` par `node scripts/diff-schema-hc.mjs`).
+- Nouvelle version de Claude Code : skill `maj-claude-code` (notes de version depuis la dernière
+  vérifiée, `docs/notes/claude-code-verifiee.txt`, par `node scripts/notes-claude.mjs`).

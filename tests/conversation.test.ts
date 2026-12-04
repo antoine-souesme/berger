@@ -404,3 +404,29 @@ test('artefactLie : le dernier artefact publié, son titre gardé à la republic
   )
   expect(artefactLie(suivi)?.titre).toBe('Maquette')
 })
+
+test('messages d’information de Claude Code : montrés en note, sauf le résumé déjà noté', () => {
+  const m = new Map<string, Element>()
+  const info = (uuid: string, content: unknown, level = 'notice'): string =>
+    l({ type: 'system', subtype: 'informational', level, uuid, content })
+  lireEntrees(m, [
+    info('a', 'Automatic compaction gave up: the conversation is still too long'),
+    info('b', 'Unknown command: /cleart. Did you mean /clear?', 'warning'),
+    info(
+      'c',
+      'Compacted while idle, before the prompt cache expired · turn off with "idleCompaction": false in settings.json'
+    ),
+    info('d', '  '),
+    info('e', 42)
+  ])
+  // La commande inconnue n'est pas écrite au journal : elle est posée avant sa note.
+  expect([...m.values()]).toEqual([
+    {
+      id: 'a',
+      type: 'note',
+      texte: 'Automatic compaction gave up: the conversation is still too long'
+    },
+    { id: 'b-commande', type: 'moi', texte: '/cleart', images: 0, commande: '/cleart' },
+    { id: 'b', type: 'note', texte: 'Unknown command: /cleart. Did you mean /clear?' }
+  ])
+})

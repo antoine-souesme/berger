@@ -19,7 +19,8 @@ function jauge(nom: string, j: Jauge | null, rougeAuDela: number | null): HTMLEl
     j.remise === null
       ? ''
       : ` · remise à zéro ${new Date(j.remise).toLocaleString('fr-FR', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`
-  g.title = `${nom} : ${pct} %${remise}`
+  const seuil = j.seuil === undefined ? '' : ` · résumé automatique à ${Math.round(j.seuil)} %`
+  g.title = `${nom} : ${pct} %${seuil}${remise}`
   const libelle = document.createElement('span')
   libelle.textContent = nom
   const barre = document.createElement('span')
@@ -27,6 +28,13 @@ function jauge(nom: string, j: Jauge | null, rougeAuDela: number | null): HTMLEl
   const plein = document.createElement('span')
   plein.style.width = `${Math.min(100, pct)}%`
   barre.append(plein)
+  // Le seuil du résumé automatique : un trait en travers de la barre.
+  if (j.seuil !== undefined) {
+    const trait = document.createElement('i')
+    trait.className = 'seuil'
+    trait.style.left = `${j.seuil}%`
+    barre.append(trait)
+  }
   const valeur = document.createElement('span')
   valeur.textContent = `${pct} %` + (vieille ? ` · ${texteAge(j.age)}` : '')
   g.append(libelle, barre, valeur)

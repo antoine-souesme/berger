@@ -1,5 +1,5 @@
 // Règles pures de l'écran de Claude Code : son mode, et ses listes du modèle et
-// de l'effort (vues dans la version 2.1.335).
+// de l'effort (vues dans la version 2.1.335 ; le mode revu en 2.1.336).
 export type Mode = 'manuel' | 'modifications' | 'plan' | 'auto' | 'sans-limite'
 
 export const MODES: { id: Mode; libelle: string; ecran: RegExp }[] = [
