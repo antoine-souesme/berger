@@ -8,11 +8,11 @@ export function dureeTour(ms: number): string {
   return min < 60 ? `${min} min ${s % 60} s` : `${Math.floor(min / 60)} h ${min % 60} min`
 }
 
-// « 15 jetons », « 1,2 k jetons » ; rien avant le premier.
+// « 15 tokens », « 1,2 k tokens » ; rien avant le premier.
 export function texteJetons(n: number): string {
   if (n <= 0) return ''
-  if (n < 1000) return `${n} jeton${n > 1 ? 's' : ''}`
-  return `${(n / 1000).toFixed(1).replace('.', ',').replace(/,0$/, '')} k jetons`
+  if (n < 1000) return `${n} token${n > 1 ? 's' : ''}`
+  return `${(n / 1000).toFixed(1).replace('.', ',').replace(/,0$/, '')} k tokens`
 }
 
 const ACTIONS: Record<string, string> = {

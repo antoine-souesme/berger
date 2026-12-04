@@ -44,8 +44,8 @@ test('dureeTour', () => {
 
 test('texteJetons', () => {
   expect(texteJetons(0)).toBe('')
-  expect(texteJetons(1)).toBe('1 jeton')
-  expect(texteJetons(15)).toBe('15 jetons')
-  expect(texteJetons(1234)).toBe('1,2 k jetons')
-  expect(texteJetons(2000)).toBe('2 k jetons')
+  expect(texteJetons(1)).toBe('1 token')
+  expect(texteJetons(15)).toBe('15 tokens')
+  expect(texteJetons(1234)).toBe('1,2 k tokens')
+  expect(texteJetons(2000)).toBe('2 k tokens')
 })

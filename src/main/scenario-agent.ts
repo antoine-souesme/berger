@@ -438,7 +438,7 @@ async function suggestion(x: Outils): Promise<void> {
   // Claude peut demander l'autorisation, ou lancer la commande tout de suite.
   await x.attendre(
     'autorisation ou jetons',
-    `P.querySelector('.agent-option') || /jeton/.test(P.querySelector('.agent-travail .duree')?.textContent ?? '')`,
+    `P.querySelector('.agent-option') || /token/.test(P.querySelector('.agent-travail .duree')?.textContent ?? '')`,
     60_000
   )
   if (await x.panneau<boolean>(`!!P.querySelector('.agent-option')`))
@@ -446,7 +446,7 @@ async function suggestion(x: Outils): Promise<void> {
   await x
     .attendre(
       'jetons',
-      `/jeton/.test(P.querySelector('.agent-travail .duree')?.textContent ?? '')`,
+      `/token/.test(P.querySelector('.agent-travail .duree')?.textContent ?? '')`,
       60_000
     )
     .catch(() => x.note('jetons pas vus'))
