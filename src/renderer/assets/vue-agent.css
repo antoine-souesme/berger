@@ -934,6 +934,7 @@
 .agent-sous-agent .type,
 .agent-sous-agent .modele,
 .agent-sous-agent .duree,
+.agent-sous-agent .attente,
 .agent-fond .duree {
   color: var(--gris);
   flex-shrink: 0;

@@ -70,6 +70,10 @@ remplacement du terminal, un changement du reste de l'interface de Berger.
 
 - Sous le champ, une ligne repliable « n sous-agents au travail » ; chacun montre
   son type, sa description et sa durée. Ceux qui ont fini ne sont plus montrés.
+- Un sous-agent qui a fini de parler mais dont une commande en arrière-plan tourne
+  encore reste dans la liste, avec une horloge et « attend n commandes » (comme
+  « waiting on n shells » de Claude Code, demandé le 4 décembre 2026). Une
+  commande tourne tant qu'un processus garde son fichier de sortie ouvert (`lsof`).
 - Un clic ouvre sa conversation dans le panneau, en lecture seule, avec une
   flèche de retour.
 - Les terminaux lancés par `hc run` restent dans la liste des agents de Berger.

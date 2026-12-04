@@ -34,7 +34,7 @@ import { lireMode, type Mode } from '../shared/ecran-agent'
 import { listerCommandes } from './commandes'
 import { INTEGREES } from '../shared/commandes'
 import { commandeLancement, commandeReprise, comptesDe, type Compte } from '../shared/comptes'
-import { lireSousAgent, type SousAgent } from '../shared/sous-agents'
+import { enAttente, lireSousAgent, type SousAgent } from '../shared/sous-agents'
 import { commandesEnCours, lirePs, shellAArreter, type CommandeFond } from '../shared/arriere-plan'
 import { lireJauges, type Jauges } from '../shared/jauges'
 import { dossierAffiche } from '../shared/libelles'
@@ -208,7 +208,38 @@ async function etatDe(s: SessionLue): Promise<{ cle: string; jauges: Jauges | nu
 const dossierSousAgents = (journal: string): string =>
   join(journal.replace(/\.jsonl$/, ''), 'subagents')
 
-async function sousAgentsDe(journal: string): Promise<SousAgent[]> {
+// Les commandes en arrière-plan pas encore notifiées d'un sous-agent, relues
+// quand son journal change.
+const fondsDesSous = new Map<string, { cle: string; sorties: string[] }>()
+async function sortiesNonFinies(chemin: string, cle: string): Promise<string[]> {
+  const deja = fondsDesSous.get(chemin)
+  if (deja?.cle === cle) return deja.sorties
+  const suivi: SuiviJournal = { dernier: 0 }
+  const lignes = (await readFile(chemin, 'utf8').catch(() => '')).split('\n')
+  lireEntrees(new Map(), lignes, { sousAgent: true, suivi })
+  const sorties = Object.values(suivi.fonds ?? {})
+    .map((c) => c.sortie)
+    .filter((f) => /\/tasks\/[\w-]+\.output$/.test(f))
+  fondsDesSous.set(chemin, { cle, sorties })
+  return sorties
+}
+
+// Les fichiers de sortie qu'un processus garde ouverts : leur commande tourne encore.
+async function sortiesOuvertes(fichiers: string[]): Promise<Set<string>> {
+  if (!fichiers.length) return new Set()
+  const { stdout } = await executer('/usr/sbin/lsof', ['-Fn', '--', ...fichiers]).catch(
+    (e: { stdout?: string }) => ({ stdout: e.stdout ?? '' })
+  )
+  return new Set(
+    stdout
+      .split('\n')
+      .filter((l) => l.startsWith('n'))
+      .map((l) => l.slice(1))
+  )
+}
+
+// `depuis` : démarrage du processus de Claude ; un sous-agent fini avant n'attend rien.
+async function sousAgentsDe(journal: string, depuis: number | null): Promise<SousAgent[]> {
   const dossier = dossierSousAgents(journal)
   const noms = await readdir(dossier).catch(() => [] as string[])
   const liste = await Promise.all(
@@ -219,19 +250,30 @@ async function sousAgentsDe(journal: string): Promise<SousAgent[]> {
       try {
         const { birthtimeMs, mtimeMs } = await stat(meta)
         // Le .meta.json est réécrit : le journal, lui, garde sa naissance.
-        const fil = await stat(join(dossier, `agent-${id}.jsonl`)).catch(() => null)
-        return lireSousAgent(
+        const chemin = join(dossier, `agent-${id}.jsonl`)
+        const fil = await stat(chemin).catch(() => null)
+        const s = lireSousAgent(
           id,
           await readFile(meta, 'utf8'),
           Math.min(birthtimeMs, fil?.birthtimeMs ?? birthtimeMs),
           fil?.mtimeMs ?? mtimeMs
         )
+        const recent = !!fil && depuis !== null && fil.mtimeMs >= depuis
+        const sorties =
+          s?.etat === 'fini' && recent
+            ? await sortiesNonFinies(chemin, `${fil.mtimeMs}/${fil.size}`)
+            : []
+        return s ? { s, sorties } : null
       } catch {
         return null
       }
     })
   )
-  return liste.filter((s) => s !== null).sort((a, b) => a.debut - b.debut)
+  const lus = liste.filter((x) => x !== null)
+  const ouvertes = await sortiesOuvertes(lus.flatMap((x) => x.sorties))
+  return lus
+    .map(({ s, sorties }) => enAttente(s, sorties.filter((f) => ouvertes.has(f)).length))
+    .sort((a, b) => a.debut - b.debut)
 }
 
 export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
@@ -283,7 +325,7 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
     // Caché par une question ou une liste : le dernier vu reste.
     const mode = session ? (lireMode(ecran) ?? (remise ? null : s.mode)) : null
     const { cle: etat, jauges } = session ? await etatDe(session) : { cle: '', jauges: null }
-    const sousAgents = s.fichier ? await sousAgentsDe(s.fichier) : []
+    const sousAgents = s.fichier ? await sousAgentsDe(s.fichier, session?.debut ?? null) : []
     const cleSous = JSON.stringify(sousAgents)
     const fonds = session ? commandesEnCours(s.journal.fonds, session.debut) : []
     const cleFonds = JSON.stringify(fonds)
