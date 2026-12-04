@@ -382,13 +382,14 @@
   margin: 0 12px 12px;
   padding: 7px 8px;
   /* Un gris discret au repos, plus clair quand on écrit. */
-  border: 1px solid color-mix(in srgb, var(--gris) 45%, var(--fond));
+  /* Les gris du thème tirent sur le jaune : le blanc du texte, fondu au fond. */
+  border: 1px solid color-mix(in srgb, var(--vif) 16%, var(--fond));
   border-radius: 10px;
   background: var(--fond);
   transition: border-color 0.2s ease;
 }
 .agent-saisie:focus-within {
-  border-color: var(--gris-clair);
+  border-color: color-mix(in srgb, var(--vif) 38%, var(--fond));
 }
 .agent-champ {
   flex: 1;
