@@ -199,6 +199,7 @@ function remplirMoi(n: HTMLElement, texte: string, commande: string | null): voi
     return
   }
   n.classList.add('lance')
+  n.classList.toggle('bash', commande === '!')
   n.replaceChildren(el('span', 'agent-commande', commande), texte.slice(commande.length))
 }
 
@@ -232,7 +233,7 @@ function remplirOutil(n: HTMLElement, e: Outil): void {
     n.className = 'agent-outil'
     n.dataset['icone'] = dessin
     const d = document.createElement('details')
-    d.open = !!e.diff
+    d.open = !!e.diff || !!e.parMoi
     const s = document.createElement('summary')
     s.title = e.nom
     const fin = el('span', 'agent-fin')

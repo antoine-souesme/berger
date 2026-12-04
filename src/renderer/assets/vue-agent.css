@@ -129,6 +129,10 @@
 .agent-moi.lance .agent-commande {
   font-weight: 600;
 }
+.agent-moi.bash {
+  font-family: var(--agent-police-code);
+  font-size: var(--agent-taille-code);
+}
 .agent-commandes {
   position: absolute;
   left: 0;

@@ -17,6 +17,7 @@ export type Element =
       diff: Diff | null
       resultat: string | null
       erreur: boolean
+      parMoi?: true // lancée par Antoine avec « ! » : montrée dépliée, jamais groupée
     }
 
 export const TAILLE_MAX = 8000
@@ -55,12 +56,24 @@ export function texteTape(brut: string): string | null {
   if (/^\s*<(local-command|task-notification|bash-std|user-prompt-submit-hook)/.test(brut))
     return null
   const bash = /<bash-input>([\s\S]*?)<\/bash-input>/.exec(brut)
-  if (bash) return `! ${bash[1]}`
+  if (bash) return `! ${bash[1].trim()}`
   const t = brut
     .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '')
     .replace(/<\/?pasted_content[^>]*>/g, '')
     .trim()
   return t || null
+}
+
+// `<bash-stdout>…</bash-stdout><bash-stderr>…</bash-stderr>` : ce qu'a écrit
+// une commande lancée par « ! », sans les couleurs du terminal.
+function sortieBash(brut: string): { texte: string; erreur: boolean } | null {
+  const sortie = /<bash-stdout>([\s\S]*?)<\/bash-stdout>/.exec(brut)
+  if (!sortie) return null
+  const erreurs = /<bash-stderr>([\s\S]*?)<\/bash-stderr>/.exec(brut)?.[1] ?? ''
+  // eslint-disable-next-line no-control-regex
+  const net = (t: string): string => t.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').trim()
+  const texte = [net(sortie[1]), net(erreurs)].filter(Boolean).join('\n')
+  return { texte: texte || '(rien)', erreur: !!net(erreurs) && !net(sortie[1]) }
 }
 
 // La commande lancée (`/clear`), montrée à part du texte ; null pour un message.
@@ -91,13 +104,14 @@ export function lireEntrees(
     changes.set(e.id, e)
   }
   let resume: string | null = null
+  let commandeBash: string | null = null
   const noterResume = (): void => {
     if (resume) poser({ id: resume, type: 'note', texte: 'Conversation résumée' })
     resume = null
   }
   const poserMoi = (id: string, brut: string, images: number): void => {
     const texte = texteTape(brut)
-    const commande = commandeLancee(brut)
+    const commande = commandeLancee(brut) ?? (/<bash-input>/.test(brut) ? '!' : null)
     if (texte !== null || images) poser({ id, type: 'moi', texte: texte ?? '', images, commande })
     if (commande === '/compact') noterResume()
   }
@@ -142,6 +156,25 @@ export function lireEntrees(
         }
       if (e['isMeta'] === true || e['isCompactSummary'] === true) continue
       const [textes, images] = texteEtImages(contenu)
+      // La sortie d'une commande lancée par « ! » : montrée comme une commande de Claude.
+      const sortie = sortieBash(textes)
+      if (sortie) {
+        poser({
+          id,
+          type: 'outil',
+          nom: 'Bash',
+          resume: commandeBash ?? '',
+          fichier: null,
+          detail: '',
+          diff: null,
+          resultat: couper(sortie.texte),
+          erreur: sortie.erreur,
+          parMoi: true
+        })
+        continue
+      }
+      const bash = /<bash-input>([\s\S]*?)<\/bash-input>/.exec(textes)
+      if (bash) commandeBash = bash[1].trim()
       if (textes || images) poserMoi(id, textes, images)
     } else if (e['type'] === 'assistant' && Array.isArray(contenu)) {
       contenu.filter(estObj).forEach((b, i) => {

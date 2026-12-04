@@ -71,3 +71,7 @@ test('commandeEnTete : seulement une commande connue', () => {
   expect(commandeEnTete('/tmp est plein', noms)).toBe(null)
   expect(commandeEnTete('dis /clear', noms)).toBe(null)
 })
+
+test('commandeEnTete : « ! » lance une commande du terminal', () => {
+  expect(commandeEnTete('! ls -la', new Set())).toBe('!')
+})

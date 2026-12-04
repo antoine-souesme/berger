@@ -216,6 +216,7 @@ export async function jouerAgent(o: {
       if (etapes.includes('compact')) await compact(outils)
       if (etapes.includes('image-file')) await imageFile(outils)
       if (etapes.includes('touches')) await touches(outils)
+      if (etapes.includes('bash')) await bash(outils)
       // En dernier : Claude s'y ferme.
       if (etapes.includes('base')) await base(outils)
     }
@@ -420,6 +421,20 @@ async function file(x: Outils): Promise<void> {
     120_000
   )
   x.note(`messages : ${JSON.stringify(await x.textes('.agent-moi'))}`)
+}
+
+// « ! commande » : la commande passe par le mode bash de Claude, et sa sortie
+// se montre dans la conversation.
+async function bash(x: Outils): Promise<void> {
+  await x.ecrire('! echo BONJOUR-BASH; ls')
+  await x.attendre(
+    'sortie de la commande',
+    `[...P.querySelectorAll('.agent-fil > *')].some((e) => e.textContent.includes('BONJOUR-BASH') && !e.classList.contains('agent-moi'))`,
+    30_000
+  )
+  await x.repos()
+  x.note(`éléments : ${JSON.stringify(await x.textes('.agent-fil > *'))}`)
+  await x.capture('bash')
 }
 
 // ⌃↵ pendant un long tour : Claude le coupe et prend le message tout de suite.

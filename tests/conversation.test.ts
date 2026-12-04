@@ -224,3 +224,25 @@ test('résumé automatique, sans commande : la note est montrée', () => {
   lireEntrees(m, [l({ type: 'system', subtype: 'compact_boundary', uuid: 'b' })])
   expect([...m.values()]).toMatchObject([{ type: 'note', texte: 'Conversation résumée' }])
 })
+
+test('lireEntrees : une commande lancée par « ! » et sa sortie', () => {
+  const elements = new Map()
+  const ligne = (uuid: string, content: string): string =>
+    JSON.stringify({ type: 'user', uuid, message: { role: 'user', content } })
+  lireEntrees(elements, [
+    ligne('a', '<bash-input> ls -la</bash-input>'),
+    ligne(
+      'b',
+      '<bash-stdout>a.txt\n\u001b[1mb.txt\u001b[0m</bash-stdout><bash-stderr></bash-stderr>'
+    )
+  ])
+  expect(elements.get('a')).toMatchObject({ type: 'moi', texte: '! ls -la', commande: '!' })
+  expect(elements.get('b')).toMatchObject({
+    type: 'outil',
+    nom: 'Bash',
+    resume: 'ls -la',
+    resultat: 'a.txt\nb.txt',
+    erreur: false,
+    parMoi: true
+  })
+})

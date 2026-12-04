@@ -3,8 +3,8 @@
 // sienne, avec son diff.
 const MODIFICATIONS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
 
-export const groupable = (o: { nom: string; diff: unknown }): boolean =>
-  !o.diff && !MODIFICATIONS.has(o.nom)
+export const groupable = (o: { nom: string; diff: unknown; parMoi?: true }): boolean =>
+  !o.diff && !o.parMoi && !MODIFICATIONS.has(o.nom)
 
 const SORTES: { noms: string[]; un: string; plusieurs: string }[] = [
   { noms: ['Bash'], un: 'commande', plusieurs: 'commandes' },

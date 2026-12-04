@@ -96,7 +96,9 @@ export function chercher(liste: Commande[], debut: string): Commande[] {
 }
 
 // La commande au début d'un message, si elle est connue.
+// « ! » en tête : une commande du terminal, lancée par le mode bash de Claude.
 export function commandeEnTete(texte: string, noms: ReadonlySet<string>): string | null {
+  if (texte.startsWith('!')) return '!'
   const m = /^\/(\S+)/.exec(texte)
   return m && noms.has(m[1]) ? m[0] : null
 }
