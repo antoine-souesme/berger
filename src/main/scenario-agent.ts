@@ -1009,6 +1009,10 @@ async function lisibilite(x: Outils): Promise<void> {
   await x.ecrire(
     'Avec l’outil Read, lis un.txt puis deux.txt. Puis lance avec l’outil Bash la commande `ls fichier-absent`. Ensuite réponds avec un titre « Bilan », une liste de deux points, un tableau de deux lignes (fichier, contenu), une citation courte, et le mot `un` en code dans une phrase.'
   )
+  await x.attendre('au travail', `P.querySelector('.vue-agent.au-travail')`, 30_000)
+  x.note(
+    `champ au travail : ${JSON.stringify(await x.panneau(`P.querySelector('.agent-saisie textarea').placeholder`))}`
+  )
   await x.attendre(
     'réponse avec tableau',
     `[...P.querySelectorAll('.agent-texte')].some((t) => t.querySelector('table'))`,

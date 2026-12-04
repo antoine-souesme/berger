@@ -927,14 +927,9 @@ function majTravail(v: Vue, adresse: string): void {
   // Pas l'attribut hidden : elle garde sa place et s'efface en douceur.
   v.travail.el.classList.toggle('fermee', !travaille)
   v.el.classList.toggle('au-travail', travaille)
-  // Au repos, la suggestion de Claude (→ la reprend) ; au travail, les
-  // raccourcis du moment. Rappelés dans le champ vide.
+  // Au repos, la suggestion de Claude (→ la reprend), grisée dans le champ vide.
   v.suggestion = travaille || v.attentes.length || v.choix ? null : suggestionTerminal(adresse)
-  v.saisie.placeholder = travaille
-    ? '⌃↵ pour envoyer tout de suite · Échap pour arrêter'
-    : v.suggestion
-      ? `${v.suggestion}  →`
-      : ''
+  v.saisie.placeholder = v.suggestion ? `${v.suggestion}  →` : ''
   suivreGroupesActifs(v.fil, travaille)
   if (v.travaille !== travaille) majTours(v, adresse)
   envoyerRetenus(adresse)
