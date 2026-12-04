@@ -943,25 +943,6 @@
 .agent-travail .duree {
   color: var(--gris);
 }
-/* Un reflet passe sur l'action, de gauche à droite. */
-.agent-travail .action {
-  color: color-mix(in srgb, var(--gris-clair) 40%, white);
-  mask-image: linear-gradient(90deg, #0009 40%, #000 50%, #0009 60%);
-  mask-size: 250% 100%;
-  animation: agent-reflet-texte 2.2s linear infinite;
-}
-@keyframes agent-reflet-texte {
-  from {
-    mask-position: 100% 0;
-  }
-  to {
-    mask-position: 0 0;
-  }
-}
-.sans-animations .agent-travail .action {
-  color: inherit;
-  mask-image: none;
-}
 .agent-points {
   display: flex;
   gap: 3px;
