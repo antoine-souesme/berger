@@ -48,10 +48,10 @@ function creerGroupe(): HTMLElement {
   const chevron = icone('chevron-right', 'var(--gris)', 12)
   chevron.classList.add('chevron')
   s.append(
-    chevron,
     icone('wrench', 'var(--gris-clair)'),
     el('span', 'agent-groupe-nombre'),
     el('span', 'agent-resume'),
+    chevron,
     el('span', 'agent-fin')
   )
   d.append(s, el('div', 'agent-groupe-liste'))
@@ -70,7 +70,9 @@ function creerModifs(): HTMLElement {
   const s = document.createElement('summary')
   const chevron = icone('chevron-right', 'var(--gris)', 12)
   chevron.classList.add('chevron')
+  // L'icône d'abord, sur le trait des étapes.
   s.append(
+    icone('pencil', 'var(--gris-clair)'),
     el('span', 'agent-modifs-verbe'),
     el('span', 'agent-modifs-cible'),
     el('span', 'agent-comptes-diff'),
@@ -163,7 +165,7 @@ export function majGroupe(g: HTMLElement, elements: Map<string, Element>): void 
   if (g.dataset['icone'] !== dessin) {
     g.dataset['icone'] = dessin
     // Comme une action seule, l'icône est enfant du résumé : elle s'anime pareil.
-    s.children[1].replaceWith(icone(dessin, 'var(--gris-clair)'))
+    s.children[0].replaceWith(icone(dessin, 'var(--gris-clair)'))
   }
   // La marque n'est refaite que si l'état change : la roue ne repart pas.
   const etat = enCours ? 'cours' : echecs.length ? 'echec' : 'fini'

@@ -14,7 +14,7 @@ import { spawnSync } from 'child_process'
 import type { BrowserWindow } from 'electron'
 import { terminauxDeLArbre } from '../shared/spaces'
 
-// BERGER_SCENARIO=agent BERGER_DONNEES=<dossier à part> BERGER_SCENARIO_ETAPES=blanc|base,…  (infos : une commande inconnue devient une note)
+// BERGER_SCENARIO=agent BERGER_DONNEES=<dossier à part> BERGER_SCENARIO_ETAPES=blanc|base|lisibilite,…  (infos : une commande inconnue devient une note)
 //   La vue agent, dans un space créé puis fermé et un dossier `berger-essai…`.
 //   Le dossier de données à part ouvre un workspace vide : aucun terminal
 //   d'Antoine n'est affiché (refusé sinon). `blanc` vérifie l'adresse et
@@ -220,6 +220,7 @@ export async function jouerAgent(o: {
       if (etapes.includes('fichiers')) await fichiers(outils)
       if (etapes.includes('file')) await file(outils)
       if (etapes.includes('groupes')) await groupes(outils)
+      if (etapes.includes('lisibilite')) await lisibilite(outils)
       if (etapes.includes('compact')) await compact(outils)
       if (etapes.includes('image-file')) await imageFile(outils)
       if (etapes.includes('touches')) await touches(outils)
@@ -999,6 +1000,68 @@ async function groupes(x: Outils): Promise<void> {
   await x.pause(400)
   x.note(`ouvert : ${await x.panneau(`P.querySelector('.agent-groupe details').open`)}`)
   await x.capture('groupe-deplie')
+}
+
+// Lisibilité (spec, point 13) : tour fini replié, pied de la réponse, réponse
+// mise en forme, commande échouée ouverte, réflexion, message épinglé.
+async function lisibilite(x: Outils): Promise<void> {
+  for (const f of ['un', 'deux']) writeFileSync(join(x.dossier, `${f}.txt`), `${f}\n`)
+  await x.ecrire(
+    'Avec l’outil Read, lis un.txt puis deux.txt. Puis lance avec l’outil Bash la commande `ls fichier-absent`. Ensuite réponds avec un titre « Bilan », une liste de deux points, un tableau de deux lignes (fichier, contenu), une citation courte, et le mot `un` en code dans une phrase.'
+  )
+  await x.attendre(
+    'réponse avec tableau',
+    `[...P.querySelectorAll('.agent-texte')].some((t) => t.querySelector('table'))`,
+    180_000
+  )
+  await x.repos()
+  await x.pause(800)
+  const releve = (): Promise<string> =>
+    x.panneau<string>(`JSON.stringify({
+      tour: P.querySelector('.agent-tour')?.innerText,
+      replies: P.querySelectorAll('.agent-fil > .tour-replie').length,
+      pied: P.querySelector('.agent-pied-reponse .agent-pied-infos')?.innerText,
+      reflexions: [...P.querySelectorAll('.agent-reflexion')].map((r) => r.innerText),
+      echec: [...P.querySelectorAll('.agent-outil')].filter((o) => o.querySelector('.sortie-echec')).map((o) => [o.querySelector('summary').innerText, o.querySelector('details').open]),
+      largeur: P.querySelector('.agent-texte')?.getBoundingClientRect().width,
+      traits: [...P.querySelectorAll('.agent-fil > *')].filter((n) => getComputedStyle(n, '::before').content !== 'none').length
+    })`)
+  x.note(`replié : ${await releve()}`)
+  await x.capture('lisibilite-replie')
+  await x.cliquer('.agent-tour')
+  await x.pause(400)
+  x.note(`ouvert : ${await releve()}`)
+  await x.capture('lisibilite-ouvert')
+  await x.panneau(
+    `(() => { const t = [...P.querySelectorAll('.agent-texte')].at(-1); t.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); return 1 })()`
+  )
+  await x.pause(300)
+  x.note(
+    `survol : ${await x.panneau(`P.querySelector('.agent-pied-reponse')?.classList.contains('survol')`)}`
+  )
+  await x.capture('lisibilite-pied')
+  // Un deuxième tour, puis le fil remonté : le premier message s'épingle.
+  await x.ecrire('Réponds seulement OK')
+  await x.attendre(
+    'deuxième réponse',
+    `[...P.querySelectorAll('.agent-texte')].some((t) => t.innerText.trim() === 'OK')`,
+    120_000
+  )
+  await x.repos()
+  await x.panneau(
+    `(() => { const f = P.querySelector('.agent-fil'); const m = P.querySelector('.agent-fil > .agent-moi'); f.scrollTop = m.offsetTop + m.offsetHeight + 30; return 1 })()`
+  )
+  await x.pause(500)
+  x.note(
+    `épinglé : ${await x.panneau(`JSON.stringify({ visible: !P.querySelector('.agent-epingle').hidden, texte: P.querySelector('.agent-epingle-texte')?.innerText })`)}`
+  )
+  await x.capture('lisibilite-epingle')
+  const avant = await x.panneau<number>(`P.querySelector('.agent-fil').scrollTop`)
+  await x.cliquer('.agent-epingle-barre .agent-icone', 1)
+  await x.pause(900)
+  x.note(
+    `message suivant : ${avant} → ${await x.panneau(`P.querySelector('.agent-fil').scrollTop`)}`
+  )
 }
 
 // /compact résume la conversation : la vue le montre, puis repart.

@@ -41,6 +41,8 @@ export function creerRecherche(fil: HTMLElement, rendreClavier: () => void): Rec
     CSS.highlights.set(ICI, new Highlight(...(r ? [r] : [])))
     if (!r || !aller) return
     const n = r.startContainer.parentElement!
+    // Un tour replié qui le cache s'ouvre (la vue écoute).
+    n.dispatchEvent(new Event('agent-montrer', { bubbles: true }))
     // Les plis qui le cachent s'ouvrent (un groupe, puis l'outil), sauf celui
     // dont le texte est le titre.
     for (let d = n.closest('details'); d; d = d.parentElement?.closest('details') ?? null) {

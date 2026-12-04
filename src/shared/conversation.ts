@@ -4,23 +4,32 @@
 import { diffCreation, diffTextes, lirePatch, type Diff } from './diff-agent'
 import { lancement, tacheFinie, type CommandeFond } from './arriere-plan'
 
+// `moment` : l'heure de l'entrée du journal (absente s'il ne la donne pas).
+// `msg` et `jetons` : la réponse de Claude d'où vient l'élément, et les tokens
+// qu'elle avait écrits à ce moment (une réponse s'étale sur plusieurs lignes).
+type Commun = { id: string; moment?: number }
+type DeClaude = { msg?: string; jetons?: number }
+
 export type Element =
-  | { id: string; type: 'moi'; texte: string; images: number; commande: string | null }
-  | { id: string; type: 'texte'; texte: string }
-  | { id: string; type: 'note'; texte: string }
-  | {
-      id: string
-      type: 'outil'
-      nom: string
-      resume: string
-      detail: string
-      fichier: string | null // à ouvrir dans l'éditeur
-      diff: Diff | null
-      resultat: string | null
-      erreur: boolean
-      parMoi?: true // lancée par Antoine avec « ! » : montrée dépliée, jamais groupée
-      cree?: true // le fichier n'existait pas
-    }
+  | (Commun & { type: 'moi'; texte: string; images: number; commande: string | null })
+  | (Commun & DeClaude & { type: 'texte'; texte: string; modele?: string })
+  | (Commun & { type: 'note'; texte: string })
+  // La réflexion de Claude : son texte (souvent vide dans le journal) et sa durée.
+  | (Commun & DeClaude & { type: 'reflexion'; texte: string; duree: number })
+  | (Commun &
+      DeClaude & {
+        type: 'outil'
+        nom: string
+        resume: string
+        detail: string
+        fichier: string | null // à ouvrir dans l'éditeur
+        diff: Diff | null
+        resultat: string | null
+        erreur: boolean
+        parMoi?: true // lancée par Antoine avec « ! » : montrée dépliée, jamais groupée
+        cree?: true // le fichier n'existait pas
+        fin?: number // l'heure du résultat
+      })
 
 export const TAILLE_MAX = 8000
 const couper = (t: string): string => (t.length > TAILLE_MAX ? t.slice(0, TAILLE_MAX) + '\n…' : t)
@@ -108,6 +117,9 @@ export type SuiviJournal = {
   artefact?: string
   // Les commandes lancées en arrière-plan qui ne sont pas finies, par numéro.
   fonds?: Record<string, CommandeFond>
+  // Le dernier élément posé est un outil : une réflexion vide qui le suit n'est
+  // pas montrée (elle couperait le groupe d'actions).
+  apresOutil?: boolean
 }
 
 export const jetonsDuTour = (suivi: SuiviJournal): number =>
@@ -172,9 +184,13 @@ export function lireEntrees(
 ): Element[] {
   const suivi = option.suivi ?? { dernier: 0 }
   const changes = new Map<string, Element>()
+  // L'heure de l'entrée en cours, donnée aux éléments qui naissent.
+  let heure = 0
   const poser = (e: Element): void => {
-    elements.set(e.id, e)
-    changes.set(e.id, e)
+    const neuf =
+      !elements.has(e.id) && heure && e.moment === undefined ? { ...e, moment: heure } : e
+    elements.set(e.id, neuf)
+    changes.set(e.id, neuf)
   }
   // Une note restée d'une lecture précédente ne patiente qu'une lecture de plus.
   let resume = suivi.resume ?? null
@@ -212,6 +228,7 @@ export function lireEntrees(
     const avant = suivi.dernier
     const moment = Date.parse(chaine(e['timestamp']))
     if (moment) suivi.dernier = moment
+    heure = moment || 0
     if (e['type'] === 'attachment') {
       // Un message envoyé pendant que l'agent travaillait.
       const a = e['attachment']
@@ -265,6 +282,7 @@ export function lireEntrees(
           if (o?.type === 'outil')
             poser({
               ...o,
+              ...(moment ? { fin: moment } : {}),
               // La modification faite, à sa place dans le fichier.
               diff: diffFait(e['toolUseResult']) ?? o.diff,
               ...(estObj(e['toolUseResult']) && e['toolUseResult']['type'] === 'create'
@@ -298,19 +316,40 @@ export function lireEntrees(
       if (!option.sousAgent && (texteTape(textes) !== null || images)) suivi.jetons = {}
       const bash = /<bash-input>([\s\S]*?)<\/bash-input>/.exec(textes)
       if (bash) commandeBash = bash[1].trim()
-      if (textes || images) poserMoi(id, textes, images)
+      if (textes || images) {
+        poserMoi(id, textes, images)
+        suivi.apresOutil = false
+      }
     } else if (e['type'] === 'assistant' && Array.isArray(contenu)) {
       const usage = message['usage']
       const sortie = estObj(usage) ? usage['output_tokens'] : null
-      if (typeof sortie === 'number' && sortie > 0) {
-        const cle = chaine(message['id']) || id
+      const cle = chaine(message['id']) || id
+      if (typeof sortie === 'number' && sortie > 0)
         suivi.jetons = { ...suivi.jetons, [cle]: Math.max(suivi.jetons?.[cle] ?? 0, sortie) }
+      const deClaude: DeClaude = {
+        msg: cle,
+        ...(typeof sortie === 'number' && sortie > 0 ? { jetons: sortie } : {})
       }
+      const modele = chaine(message['model'])
       contenu.filter(estObj).forEach((b, i) => {
         if (b['type'] === 'text') {
           const texte = chaine(b['text'])
-          if (texte.trim()) poser({ id: `${id}:${i}`, type: 'texte', texte })
+          if (!texte.trim()) return
+          poser({
+            id: `${id}:${i}`,
+            type: 'texte',
+            texte,
+            ...deClaude,
+            ...(modele && !modele.startsWith('<') ? { modele } : {})
+          })
+          suivi.apresOutil = false
+        } else if (b['type'] === 'thinking' || b['type'] === 'redacted_thinking') {
+          const texte = chaine(b['thinking']).trim()
+          if (!texte && suivi.apresOutil) return
+          const duree = avant && moment ? Math.max(0, moment - avant) : 0
+          poser({ id: `${id}:${i}`, type: 'reflexion', texte, duree, ...deClaude })
         } else if (b['type'] === 'tool_use') {
+          suivi.apresOutil = true
           const entree = estObj(b['input']) ? b['input'] : {}
           const nom = chaine(b['name'])
           const diff =
@@ -330,7 +369,8 @@ export function lireEntrees(
             ),
             diff,
             resultat: null,
-            erreur: false
+            erreur: false,
+            ...deClaude
           })
         }
       })
