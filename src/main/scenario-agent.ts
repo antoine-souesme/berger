@@ -546,8 +546,12 @@ async function deroule(x: Outils): Promise<void> {
 // Une longue réponse arrive fenêtre cachée : revenue, la conversation est en bas.
 async function suit(x: Outils): Promise<void> {
   const ecart = (): Promise<number> =>
-    x.panneau(`(() => { const f = P.querySelector('.agent-fil'); return Math.round(f.scrollHeight - f.scrollTop - f.clientHeight) })()`)
-  await x.ecrire('Écris sans outil une liste à puces Markdown de 40 fruits, un par ligne, sans autre texte.')
+    x.panneau(
+      `(() => { const f = P.querySelector('.agent-fil'); return Math.round(f.scrollHeight - f.scrollTop - f.clientHeight) })()`
+    )
+  await x.ecrire(
+    'Écris sans outil une liste à puces Markdown de 40 fruits, un par ligne, sans autre texte.'
+  )
   await x.pause(1500)
   x.cacher(true)
   await x.attendre('réponse', `P.querySelector('.agent-texte')`, 90_000)
