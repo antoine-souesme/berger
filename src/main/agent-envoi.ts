@@ -330,3 +330,60 @@ export async function lancerClaude(
   }
   await ecrire(ouvrir, verifier, 'terminal.send', { terminal: adresse, text: commande })
 }
+
+// Relance Claude Code dans le même terminal en gardant la session (une mise à
+// jour installée est alors prise) : `/exit` tapé dans Claude au repos, champ
+// vide ; puis, une fois le shell revenu à son invite, la commande de reprise.
+export function relancerClaude(
+  requete: Requete,
+  sessionDe: SessionDe,
+  adresse: string,
+  commande: (s: Session) => string,
+  ouvrir: OuvrirEnvoi,
+  suggestion: string | null = null, // grisée dans le champ, vue par la fenêtre
+  attente = 10_000
+): Promise<void> {
+  return aLaSuite(adresse, async () => {
+    const t = await requete<{ foreground?: { pid: number } | null }>('terminal.get', {
+      terminal: adresse
+    })
+    const session = t.foreground ? await sessionDe(t.foreground.pid) : null
+    if (!session) throw new Error('Claude Code ne tourne plus dans ce terminal.')
+    const aLaReprise = commande(session)
+    // Au repos : `idle`, ou `done` juste après un tour.
+    const verifier = async (): Promise<string> => {
+      const etat = await etatDeClaude(requete, sessionDe, adresse)
+      if (etat !== 'idle' && etat !== 'done')
+        throw new Error('Claude doit être au repos pour être relancé.')
+      return etat
+    }
+    // Vide, ou seulement la suggestion grisée de Claude (`/exit` la remplace).
+    const verifierChamp = async (aussi?: string): Promise<void> => {
+      const champ = await lireChamp(requete, adresse)
+      const texte = champ?.texte.replace(/\s+/g, ' ').trim() ?? ''
+      const libre = champ && !champ.file && (!texte || texte === suggestion || texte === aussi)
+      if (!libre) throw new Error('Le champ du terminal n’est pas vide : efface-le là-bas.')
+    }
+    const etat = await verifier()
+    await verifierChamp()
+    // Tant que le core attend pour taper, tout est revérifié ; Claude déjà
+    // fermé par `/exit` (le shell est revenu) n'est pas un échec.
+    const pendant = async (): Promise<void> => {
+      if (await shellPret(requete, adresse)) return
+      await verifier()
+      await verifierChamp('/exit')
+    }
+    await ecrire(ouvrir, pendant, 'terminal.send', {
+      terminal: adresse,
+      text: '/exit',
+      // Le core ne revérifie que `idle` ; `done` l'est par `verifier`.
+      ...(etat === 'idle' ? { if: 'idle' } : {})
+    })
+    for (const fin = Date.now() + attente; !(await shellPret(requete, adresse));) {
+      if (Date.now() >= fin)
+        throw new Error('Claude Code ne s’est pas fermé : regarde le terminal.')
+      await new Promise((ok) => setTimeout(ok, 200))
+    }
+    await lancerClaude(requete, adresse, aLaReprise, ouvrir)
+  })
+}

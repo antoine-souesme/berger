@@ -95,6 +95,10 @@ const brouillons = new Map<string, Brouillon>()
 // Le défilement des vues fermées (retour sur l'onglet) ; absent : en bas.
 const defilements = new Map<string, number>()
 const ELEMENTS_MAX = 400
+// Claude Code relancé par Berger : la vue reste, sans écran de départ, jusqu'au
+// retour de la session (`tape` : la reprise est tapée, l'ancien Claude est parti).
+const relances = new Map<string, { tape: boolean; delai: number }>()
+const RETOUR_MAX = 30_000
 
 // Un panneau où Claude Code tourne, ou un shell (écran de départ).
 export const peutVueAgent = (adresse: string): boolean => {
@@ -104,6 +108,8 @@ export const peutVueAgent = (adresse: string): boolean => {
 export const enVueAgent = (adresse: string): boolean => {
   const t = etat().vue.terminaux[adresse]
   const defaut = reglagesActuels()?.reglages.vueAgent.vueParDefaut ?? 'terminal'
+  // Pendant une relance, le shell qui revient un instant ne fait pas quitter la vue.
+  if (relances.has(adresse) && t?.vivant) return true
   return peutVueAgent(adresse) && vueDe(choisies[adresse], defaut, !!t?.estShell) === 'agent'
 }
 
@@ -345,8 +351,15 @@ function recevoir(
     sousAgents: SousAgent[]
     jetons?: number
     artefact?: Artefact | null
+    miseAJour?: string | null
   }
 ): void {
+  // Pendant une relance, rien n'est montré tant que la reprise n'est pas tapée
+  // (l'ancien Claude, un instant sans session, ne la termine pas) ; ensuite, la
+  // session absente n'efface rien : elle revient, et termine la relance.
+  const relance = relances.get(adresse)
+  if (relance && (!relance.tape || !m.session)) return
+  if (relance) finirRelance(v, adresse)
   v.jetons = m.jetons ?? 0
   if (m.remise || JSON.stringify(m.sousAgents) !== v.derniersSous) {
     v.derniersSous = JSON.stringify(m.sousAgents)
@@ -365,13 +378,17 @@ function recevoir(
           if (r.erreur) montrerErreur(v, r.erreur)
         })
     },
+    m.miseAJour ?? null,
+    () => void relancer(v, adresse),
     m.artefact ?? null
   )
   majEntete(v.entete, m.session ? m.jauges : null)
   if (m.remise) {
     v.noeuds.clear()
     v.elements.clear()
-    v.fil.replaceChildren(v.entete, ...v.attentes.map((a) => a.el))
+    // Une erreur tout juste montrée (relance manquée) reste jusqu'à son effacement.
+    const erreurs = [...v.fil.querySelectorAll(':scope > .agent-note.erreur')]
+    v.fil.replaceChildren(v.entete, ...v.attentes.map((a) => a.el), ...erreurs)
     if (!m.session) v.fil.prepend(el('div', 'agent-note', 'Session de Claude Code introuvable'))
   }
   // À la reprise, seuls les derniers messages peuvent être ceux qui attendent.
@@ -563,10 +580,58 @@ function montrerErreur(v: Vue, texte: string): void {
   setTimeout(() => n.remove(), 8000)
 }
 
+// Relance Claude Code dans son terminal, même session (une mise à jour est prise).
+export async function relancer(v: Vue, adresse: string): Promise<void> {
+  if (relances.has(adresse)) return
+  const suivi = { tape: false, delai: 0 }
+  const suggestion = v.suggestion
+  relances.set(adresse, suivi)
+  v.el.classList.add('relance')
+  majTravail(v, adresse)
+  const r = await window.berger.demander<{ erreur?: string }>('berger:agent-relancer', {
+    adresse,
+    suggestion
+  })
+  const ici = vues.get(adresse) ?? v
+  if (relances.get(adresse) !== suivi) return
+  // Les relevés ignorés pendant l'attente sont redemandés en entier.
+  const relire = (): void => {
+    if (vues.get(adresse) === ici) window.berger.envoyer('berger:agent-suivre', { adresse })
+  }
+  if (r.erreur) {
+    finirRelance(ici, adresse)
+    relire()
+    return montrerErreur(ici, r.erreur)
+  }
+  suivi.tape = true
+  relire()
+  suivi.delai = window.setTimeout(() => {
+    if (relances.get(adresse) !== suivi) return
+    const la = vues.get(adresse) ?? ici
+    finirRelance(la, adresse)
+    montrerErreur(la, 'Claude Code n’est pas revenu : regarde le terminal.')
+  }, RETOUR_MAX)
+}
+
+function finirRelance(v: Vue, adresse: string): void {
+  clearTimeout(relances.get(adresse)?.delai)
+  relances.delete(adresse)
+  v.el.classList.remove('relance')
+  poserDepart(v, adresse)
+  majTravail(v, adresse)
+  redessiner()
+}
+
 async function envoyerMessage(v: Vue, adresse: string, force = false): Promise<void> {
   const texte = v.saisie.value.trim()
   const chemins = v.joints.chemins()
   if (!texte && !chemins.length) return
+  // Claude Code est relancé par Berger, sur tous les comptes.
+  if (!chemins.length && (texte === '/restart' || texte === '/update')) {
+    v.saisie.value = ''
+    v.commandes.maj()
+    return relancer(v, adresse)
+  }
   v.saisie.value = ''
   v.joints.poser([])
   v.commandes.maj()
@@ -742,6 +807,13 @@ function creerTravail(): Vue['travail'] {
 // L'agent travaille : la lueur, l'action en cours et la durée du tour (une
 // autorisation donnée au milieu ne la remet pas à zéro).
 function majTravail(v: Vue, adresse: string): void {
+  if (relances.has(adresse)) {
+    v.travail.el.classList.remove('fermee')
+    v.el.classList.remove('au-travail')
+    v.travail.action.textContent = 'Relance de Claude Code…'
+    v.travail.duree.textContent = ''
+    return
+  }
   const t = etat().vue.terminaux[adresse]
   const travaille = t?.agent === 'travail'
   if (travaille) {
@@ -936,6 +1008,7 @@ function creer(adresse: string): Vue {
   attentesDe.set(adresse, v.attentes)
   fil.append(v.entete, ...v.attentes.map((a) => a.el))
   vues.set(adresse, v)
+  v.el.classList.toggle('relance', relances.has(adresse))
   majAnimations(v)
   window.berger.envoyer('berger:agent-suivre', { adresse })
   return v
@@ -947,7 +1020,8 @@ window.berger.ecouter('berger:agent', (m) => {
 })
 
 function poserDepart(v: Vue, adresse: string): void {
-  const voulu = !!etat().vue.terminaux[adresse]?.estShell
+  // Pendant une relance, le shell n'est qu'un passage : pas d'écran de départ.
+  const voulu = !!etat().vue.terminaux[adresse]?.estShell && !relances.has(adresse)
   v.el.classList.toggle('en-depart', voulu)
   if (voulu === !!v.depart) return
   if (v.depart) {

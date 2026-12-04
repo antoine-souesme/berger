@@ -21,3 +21,11 @@ Une entrée par point, la plus récente en haut.
 
 ---
 
+
+### Relance de Claude Code : options de lancement perdues
+
+- **Bloc** : `mission`.
+- **Origine** : plan `2026-12-04-maj-claude-code.md`, tâche 3.
+- **Ce qui est différé** : la relance tape `claude --resume <session>` (avec le compte) ; les options du lancement d'origine (`--permission-mode`, `--model`…) ne sont pas reprises. Vu dans le scénario : le mode « Manuel » revient en « Auto » après relance.
+- **Pourquoi** : la spec ne demande que la même session et le même compte.
+- **Ce qu'il faudrait faire** : relire `foreground.argv` du terminal avant `/exit` et reprendre les options sûres (mode, modèle) dans `commandeReprise`.

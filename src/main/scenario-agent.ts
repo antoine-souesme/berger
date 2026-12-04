@@ -39,6 +39,7 @@ type Outils = {
   repos: () => Promise<void>
   panneau: <T>(code: string) => Promise<T>
   note: (t: string) => void
+  fiche: () => { foreground?: { pid: number } | null }
   pause: (ms: number) => Promise<void>
   ouvrirReglages: () => void
   cacher: (oui: boolean) => void
@@ -167,6 +168,7 @@ export async function jouerAgent(o: {
         hc('keys', t, ...noms)
       },
       ecran: () => hc('read', '--lines', '0', t),
+      fiche: () => JSON.parse(hc('get', t, '--json')),
       repos: () =>
         attendre(
           'tour fini',
@@ -225,6 +227,7 @@ export async function jouerAgent(o: {
       if (etapes.includes('artefact')) await artefact(outils)
       if (etapes.includes('suggestion')) await suggestion(outils)
       if (etapes.includes('question')) await question(outils)
+      if (etapes.includes('relance')) await relance(outils)
       // En dernier : Claude s'y ferme.
       if (etapes.includes('base')) await base(outils)
     }
@@ -1377,4 +1380,72 @@ async function animations(x: Outils, donnees: string): Promise<void> {
   await lire('coupées')
   await x.capture('66-coupees')
   await x.repos()
+}
+
+// La session de Claude Code au premier plan du terminal de test (`sessions/<pid>.json`).
+function sessionAuPremierPlan(x: Outils): string | null {
+  const pid = x.fiche().foreground?.pid
+  if (!pid) return null
+  for (const n of readdirSync(homedir()).filter((n) => /^\.claude(-[\w-]+)?$/.test(n)))
+    try {
+      return JSON.parse(readFileSync(join(homedir(), n, 'sessions', `${pid}.json`), 'utf8'))
+        .sessionId
+    } catch {
+      // Pas ce compte.
+    }
+  return null
+}
+
+// Avec BERGER_VERSION_CLAUDE=99.0.0 : la pastille de mise à jour se montre ; un
+// clic, puis `/restart` tapé, relancent Claude Code dans le terminal de test
+// sans perdre la conversation (ni écran de départ, ni « session introuvable »).
+async function relance(x: Outils): Promise<void> {
+  await x.ecrire('Réponds seulement OK, sans outil.')
+  await x.attendre('réponse', `P.querySelector('.agent-texte')`)
+  await x.repos()
+  await x.attendre('pastille', `P.querySelector('.agent-maj')`, 15_000)
+  const texte = (await x.textes('.agent-maj'))[0]
+  x.note(`pastille : ${texte}`)
+  if (process.env['BERGER_VERSION_CLAUDE'] === '99.0.0' && texte !== 'Mise à jour 99.0.0')
+    throw new Error(`pastille inattendue : ${texte}`)
+  await x.capture('60-pastille')
+  const fil = (): Promise<number> => x.panneau(`P.querySelectorAll('.agent-fil > *').length`)
+  for (const [nom, faire] of [
+    ['pastille', () => x.cliquer('.agent-maj')],
+    ['/restart', () => x.ecrire('/restart')]
+  ] as const) {
+    const avant = await fil()
+    const id = sessionAuPremierPlan(x)
+    x.note(`${nom} : avant, ${avant} éléments, session ${id}`)
+    await faire()
+    await x.attendre('relance commencée', `P.querySelector('.vue-agent.relance')`, 5000)
+    // Pendant : ni écran de départ ni « session introuvable ».
+    let vus = 0
+    for (const fin = Date.now() + 60_000; Date.now() < fin; await x.pause(250)) {
+      const etat = await x.panneau<{ relance: boolean; depart: boolean; perdue: boolean }>(
+        `({ relance: !!P.querySelector('.vue-agent.relance'), depart: !!P.querySelector('.agent-depart'), perdue: [...P.querySelectorAll('.agent-note')].some((n) => n.textContent.includes('introuvable')) })`
+      )
+      if (etat.depart || etat.perdue) {
+        await x.capture(`pas-vu-relance-propre`)
+        throw new Error(`pendant la relance : ${JSON.stringify(etat)}`)
+      }
+      if (vus++ === 8) await x.capture(`61-pendant-${nom.replace('/', '')}`)
+      if (!etat.relance) break
+    }
+    await x.attendre('relance finie', `!P.querySelector('.vue-agent.relance')`, 1000)
+    await x.attendre(
+      'Claude Code revenu',
+      `P.querySelector('.programme')?.textContent === 'Claude Code'`,
+      10_000
+    )
+    await x.pause(1500)
+    const apres = await fil()
+    const erreurs = await x.textes('.agent-note.erreur')
+    x.note(
+      `${nom} : après, ${apres} éléments, session ${sessionAuPremierPlan(x)}, erreurs ${JSON.stringify(erreurs)}`
+    )
+    if (erreurs.length) throw new Error(`erreur : ${erreurs.join(' | ')}`)
+    if (apres < avant) throw new Error(`fil raccourci : ${avant} → ${apres}`)
+    await x.capture(`62-apres-${nom.replace('/', '')}`)
+  }
 }

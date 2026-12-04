@@ -4,6 +4,7 @@ import {
   envoyerMessage,
   forcerFile,
   lancerClaude,
+  relancerClaude,
   repondreChoix,
   reprendreFile
 } from '../src/main/agent-envoi'
@@ -269,4 +270,82 @@ test('arreterTour : le message coupé est rendu et le champ de Claude vidé', as
   const ouvrir = async () => ({ requete, fermer: () => {} })
   expect(await arreterTour(requete, SESSION, 't1', ouvrir)).toBe('Écris la liste\nen entier')
   expect(touches).toEqual(['ctrl+u', 'backspace', 'ctrl+u', 'backspace'])
+})
+
+// Claude au repos dans le terminal 1 ; `/exit` le ferme (ou pas) et rend le shell.
+function coreRelance(etat: string, champ: string[], seFerme = true, brouillonPendant = false) {
+  const envoyes: string[] = []
+  let ferme = false
+  let coupee = false
+  const requete = (async (methode: string, params: { text?: string }) => {
+    if (methode === 'terminal.get')
+      return ferme
+        ? { pid: 1, foreground: { pid: 1 }, status: { state: 'idle' } }
+        : { pid: 1, foreground: { pid: 7, argv: ['claude'] }, status: { state: etat } }
+    if (methode === 'terminal.read') return ferme ? { text: '➜  x' } : avecChamp(...champ)
+    if (methode === 'terminal.send') {
+      // Le core attend le calme ; pendant ce temps, quelqu'un écrit dans le champ.
+      if (brouillonPendant) {
+        champ = ['❯ quelqu’un écrit']
+        await new Promise((ok) => setTimeout(ok, 400))
+        if (coupee) throw new Error('connexion fermée')
+      }
+      envoyes.push(params.text!)
+      if (params.text === '/exit' && seFerme) ferme = true
+    }
+    return {}
+  }) as unknown as <T>(m: string, p: object) => Promise<T>
+  const ouvrir = async () => ({ requete, fermer: () => void (coupee = true) })
+  const commande = (s: { id: string }): string => `claude --resume ${s.id}`
+  return { requete, envoyes, ouvrir, commande }
+}
+
+test('relancerClaude : Claude au travail, rien n’est tapé', async () => {
+  const c = coreRelance('working', ['❯ '])
+  await expect(relancerClaude(c.requete, SESSION, 't1', c.commande, c.ouvrir)).rejects.toThrow(
+    'Claude doit être au repos pour être relancé.'
+  )
+  expect(c.envoyes).toEqual([])
+})
+
+test('relancerClaude : un brouillon dans le champ, rien n’est tapé', async () => {
+  const c = coreRelance('idle', ['❯ à moitié écrit'])
+  await expect(relancerClaude(c.requete, SESSION, 't1', c.commande, c.ouvrir)).rejects.toThrow(
+    'Le champ du terminal n’est pas vide : efface-le là-bas.'
+  )
+  expect(c.envoyes).toEqual([])
+})
+
+test('relancerClaude : /exit, puis la reprise de la même session une fois le shell revenu', async () => {
+  const c = coreRelance('idle', ['❯ '])
+  await relancerClaude(c.requete, SESSION, 't1', c.commande, c.ouvrir)
+  expect(c.envoyes).toEqual(['/exit', 'claude --resume s'])
+})
+
+test('relancerClaude : Claude ne se ferme pas, rien d’autre n’est tapé', async () => {
+  const c = coreRelance('idle', ['❯ '], false)
+  await expect(
+    relancerClaude(c.requete, SESSION, 't1', c.commande, c.ouvrir, null, 300)
+  ).rejects.toThrow('Claude Code ne s’est pas fermé : regarde le terminal.')
+  expect(c.envoyes).toEqual(['/exit'])
+})
+
+test('relancerClaude : après un tour (« done »), Claude est au repos aussi', async () => {
+  const c = coreRelance('done', ['❯ '])
+  await relancerClaude(c.requete, SESSION, 't1', c.commande, c.ouvrir)
+  expect(c.envoyes).toEqual(['/exit', 'claude --resume s'])
+})
+
+test('relancerClaude : la suggestion grisée de Claude n’empêche pas la relance', async () => {
+  const c = coreRelance('done', ['❯ Lance les tests'])
+  await relancerClaude(c.requete, SESSION, 't1', c.commande, c.ouvrir, 'Lance les tests')
+  expect(c.envoyes).toEqual(['/exit', 'claude --resume s'])
+})
+
+test('relancerClaude : un texte écrit pendant l’attente du core annule /exit', async () => {
+  const c = coreRelance('idle', ['❯ '], true, true)
+  await expect(relancerClaude(c.requete, SESSION, 't1', c.commande, c.ouvrir)).rejects.toThrow(
+    'Le champ du terminal n’est pas vide : efface-le là-bas.'
+  )
+  expect(c.envoyes).toEqual([])
 })

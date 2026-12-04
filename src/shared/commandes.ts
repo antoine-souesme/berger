@@ -5,7 +5,8 @@ export type Commande = { nom: string; description: string }
 // Les commandes intégrées proposées (les skills et les plugins s'y ajoutent).
 export const INTEGREES: Commande[] = [
   { nom: 'clear', description: 'Vider la conversation et repartir de zéro' },
-  { nom: 'compact', description: 'Résumer la conversation pour libérer du contexte' }
+  { nom: 'compact', description: 'Résumer la conversation pour libérer du contexte' },
+  { nom: 'restart', description: 'Relancer Claude Code et garder la session' }
 ]
 
 const sansGuillemets = (t: string): string => {

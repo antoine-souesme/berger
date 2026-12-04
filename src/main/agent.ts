@@ -1,7 +1,7 @@
 // La vue agent : suit le journal de la session de Claude Code qui tourne dans
 // un terminal, et lui parle par herdr-core (le terminal reste la seule session).
 import { ipcMain } from 'electron'
-import { open, readFile, readdir, stat } from 'fs/promises'
+import { open, readFile, readdir, readlink, stat } from 'fs/promises'
 import { homedir } from 'os'
 import { join } from 'path'
 import type { Coeur } from './coeur'
@@ -9,6 +9,7 @@ import { Hc } from './hc'
 import {
   arreterTour,
   lancerClaude,
+  relancerClaude,
   shellPret,
   envoyerMessage,
   reprendreFile,
@@ -21,10 +22,11 @@ import { reglerAgent } from './agent-reglage'
 import { lireMode, type Mode } from '../shared/ecran-agent'
 import { listerCommandes } from './commandes'
 import { INTEGREES } from '../shared/commandes'
-import { commandeLancement, comptesDe, type Compte } from '../shared/comptes'
+import { commandeLancement, commandeReprise, comptesDe, type Compte } from '../shared/comptes'
 import { lireSousAgent, type SousAgent } from '../shared/sous-agents'
 import { lireJauges, type Jauges } from '../shared/jauges'
 import { dossierAffiche } from '../shared/libelles'
+import { miseAJourDispo, versionDuLien } from '../shared/maj-claude'
 import {
   artefactLie,
   jetonsDuTour,
@@ -52,10 +54,12 @@ type Suivi = {
   premier: boolean
   jetons: number // les derniers envoyés
   artefact: string // le dernier envoyé (JSON)
+  miseAJour: string | null // la dernière envoyée
 }
 type Envoi = {
   jetons: number // écrits par Claude depuis le dernier message tapé
   artefact: Artefact | null // lié à la conversation
+  miseAJour: string | null // version de Claude Code à laquelle passer en relançant
   sousAgents: SousAgent[]
   jauges: Jauges | null
   mode: Mode | null
@@ -67,7 +71,7 @@ type Envoi = {
   choix: Choix | null
 }
 
-type SessionLue = Session & { travail: string | null }
+type SessionLue = Session & { travail: string | null; version: string | null }
 
 const RYTHME = 600
 const ELEMENTS_MAX = 400
@@ -104,6 +108,7 @@ async function sessionDe(pid: number): Promise<SessionLue | null> {
           dossier,
           id: s.sessionId,
           travail: typeof s.cwd === 'string' ? s.cwd : null,
+          version: typeof s.version === 'string' ? s.version : null,
           date: mtimeMs
         })
     } catch {
@@ -111,6 +116,18 @@ async function sessionDe(pid: number): Promise<SessionLue | null> {
     }
   }
   return trouvees.sort((a, b) => b.date - a.date)[0] ?? null
+}
+
+// La dernière version installée : cible du lien `~/.local/bin/claude`. Rien n'est
+// demandé au réseau. `BERGER_VERSION_CLAUDE` la remplace, pour vérifier.
+async function versionInstallee(): Promise<string | null> {
+  const forcee = process.env['BERGER_VERSION_CLAUDE']
+  if (forcee) return forcee
+  try {
+    return versionDuLien(await readlink(join(homedir(), '.local', 'bin', 'claude')))
+  } catch {
+    return null
+  }
 }
 
 // Le journal est rangé par dossier de départ : on le cherche par son nom.
@@ -237,12 +254,14 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
     const { cle: etat, jauges } = session ? await etatDe(session.id) : { cle: '', jauges: null }
     const sousAgents = s.fichier ? await sousAgentsDe(s.fichier) : []
     const cleSous = JSON.stringify(sousAgents)
+    const miseAJour = session ? miseAJourDispo(session.version, await versionInstallee()) : null
     if (suivis.get(adresse) !== s) return
     if (
       !remise &&
       cleSous === s.sousAgents &&
       jetons === s.jetons &&
       cleArtefact === s.artefact &&
+      miseAJour === s.miseAJour &&
       etat === s.etat &&
       !elements.length &&
       bloque === s.bloque &&
@@ -258,12 +277,14 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       sousAgents: cleSous,
       premier: false,
       jetons,
-      artefact: cleArtefact
+      artefact: cleArtefact,
+      miseAJour
     })
     envoyer({
       adresse,
       jetons,
       artefact,
+      miseAJour,
       jauges,
       mode,
       sousAgents,
@@ -306,7 +327,8 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       sousAgents: '[]',
       premier: true,
       jetons: 0,
-      artefact: 'null'
+      artefact: 'null',
+      miseAJour: null
     }
     suivis.set(adresse, s)
     void boucle(adresse, s)
@@ -376,6 +398,19 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       if (!c) throw new Error('Compte inconnu.')
       await lancerClaude(requete, adresse, commandeLancement(c, homedir()), ouvrirEnvoi)
     })
+  )
+  // La commande est refaite ici, à partir de la session : la fenêtre ne donne que l'adresse.
+  ipcMain.handle('berger:agent-relancer', (_e, { adresse, suggestion }) =>
+    repondre(() =>
+      relancerClaude(
+        requete,
+        sessionDe,
+        adresse,
+        (s) => commandeReprise({ nom: '', dossier: s.dossier }, homedir(), s.id),
+        ouvrirEnvoi,
+        typeof suggestion === 'string' ? suggestion : null
+      )
+    )
   )
   ipcMain.handle('berger:agent-regler', (_e, { adresse, quoi, valeur }) =>
     repondre(() => reglerAgent(requete, sessionDe, adresse, { quoi, valeur }, ouvrirEnvoi))
