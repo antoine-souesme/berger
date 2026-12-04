@@ -330,3 +330,43 @@ export async function lancerClaude(
   }
   await ecrire(ouvrir, verifier, 'terminal.send', { terminal: adresse, text: commande })
 }
+
+// Relance Claude Code dans le même terminal en gardant la session (une mise à
+// jour installée est alors prise) : `/exit` tapé dans Claude au repos, champ
+// vide ; puis, une fois le shell revenu à son invite, la commande de reprise.
+export function relancerClaude(
+  requete: Requete,
+  sessionDe: SessionDe,
+  adresse: string,
+  commande: (s: Session) => string,
+  ouvrir: OuvrirEnvoi,
+  attente = 10_000
+): Promise<void> {
+  return aLaSuite(adresse, async () => {
+    const t = await requete<{ foreground?: { pid: number } | null }>('terminal.get', {
+      terminal: adresse
+    })
+    const session = t.foreground ? await sessionDe(t.foreground.pid) : null
+    if (!session) throw new Error('Claude Code ne tourne plus dans ce terminal.')
+    const aLaReprise = commande(session)
+    const verifier = async (): Promise<void> => {
+      if ((await etatDeClaude(requete, sessionDe, adresse)) !== 'idle')
+        throw new Error('Claude doit être au repos pour être relancé.')
+    }
+    await verifier()
+    const champ = await lireChamp(requete, adresse)
+    if (!champ || champ.texte || champ.file)
+      throw new Error('Le champ du terminal n’est pas vide : efface-le là-bas.')
+    await ecrire(ouvrir, verifier, 'terminal.send', {
+      terminal: adresse,
+      text: '/exit',
+      if: 'idle'
+    })
+    for (const fin = Date.now() + attente; !(await shellPret(requete, adresse));) {
+      if (Date.now() >= fin)
+        throw new Error('Claude Code ne s’est pas fermé : regarde le terminal.')
+      await new Promise((ok) => setTimeout(ok, 200))
+    }
+    await lancerClaude(requete, adresse, aLaReprise, ouvrir)
+  })
+}

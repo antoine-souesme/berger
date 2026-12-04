@@ -9,6 +9,7 @@ import { Hc } from './hc'
 import {
   arreterTour,
   lancerClaude,
+  relancerClaude,
   shellPret,
   envoyerMessage,
   reprendreFile,
@@ -21,7 +22,7 @@ import { reglerAgent } from './agent-reglage'
 import { lireMode, type Mode } from '../shared/ecran-agent'
 import { listerCommandes } from './commandes'
 import { INTEGREES } from '../shared/commandes'
-import { commandeLancement, comptesDe, type Compte } from '../shared/comptes'
+import { commandeLancement, commandeReprise, comptesDe, type Compte } from '../shared/comptes'
 import { lireSousAgent, type SousAgent } from '../shared/sous-agents'
 import { lireJauges, type Jauges } from '../shared/jauges'
 import { dossierAffiche } from '../shared/libelles'
@@ -397,6 +398,18 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       if (!c) throw new Error('Compte inconnu.')
       await lancerClaude(requete, adresse, commandeLancement(c, homedir()), ouvrirEnvoi)
     })
+  )
+  // La commande est refaite ici, à partir de la session : la fenêtre ne donne que l'adresse.
+  ipcMain.handle('berger:agent-relancer', (_e, { adresse }) =>
+    repondre(() =>
+      relancerClaude(
+        requete,
+        sessionDe,
+        adresse,
+        (s) => commandeReprise({ nom: '', dossier: s.dossier }, homedir(), s.id),
+        ouvrirEnvoi
+      )
+    )
   )
   ipcMain.handle('berger:agent-regler', (_e, { adresse, quoi, valeur }) =>
     repondre(() => reglerAgent(requete, sessionDe, adresse, { quoi, valeur }, ouvrirEnvoi))
