@@ -447,6 +447,19 @@
   border: 1px solid var(--rouge);
   border-radius: 8px;
 }
+.agent-choix-etiquette {
+  align-self: flex-start;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--actif);
+  color: var(--gris-clair);
+  font-size: 0.85em;
+}
+.agent-choix-question {
+  margin: 2px 0 4px;
+  color: var(--vif);
+  white-space: pre-wrap;
+}
 .agent-option {
   display: flex;
   gap: 10px;

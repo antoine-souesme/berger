@@ -445,7 +445,17 @@ function carteChoix(v: Vue, adresse: string, choix: Choix | null): HTMLElement {
     )
     return c
   }
-  c.append(el('pre', '', choix.texte))
+  // Une question de Claude commence par son étiquette (« ☐ Couleur ») : elle
+  // devient une pastille, et la question s'écrit dans la police de la vue.
+  // Le reste (une autorisation, sa commande) garde la police de code.
+  const tete = /^\s*[☐☒□■✔✓]\s+(.+)\n+/.exec(choix.texte)
+  if (tete) {
+    c.classList.add('question')
+    c.append(
+      el('span', 'agent-choix-etiquette', tete[1].trim()),
+      el('div', 'agent-choix-question', choix.texte.slice(tete[0].length).trim())
+    )
+  } else c.append(el('pre', '', choix.texte))
   const suite: Choix['options'] = choix.cases ? [{ touche: 'right', libelle: 'Suivant' }] : []
   for (const o of [...choix.options, ...suite]) {
     const b = el('button', 'agent-option') as HTMLButtonElement
