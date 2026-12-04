@@ -3,7 +3,12 @@
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import type { Choix, Element } from '../../shared/conversation'
-import { ajouterSansDoublon, doitAttendre, messageAvecFichiers } from '../../shared/agent-fichiers'
+import {
+  ajouterSansDoublon,
+  decouperMessage,
+  doitAttendre,
+  messageAvecFichiers
+} from '../../shared/agent-fichiers'
 import { lireChoixVues, vueDe } from '../../shared/vue-panneau'
 import { reglagesActuels, surReglages } from './apparence'
 import { activite, dureeTour } from '../../shared/activite'
@@ -19,7 +24,7 @@ import { rappel } from '../../shared/mentions'
 import type { Mode } from '../../shared/ecran-agent'
 import { comptesDiff, creerDiff } from './agent-diff'
 import { creerRecherche, type RechercheAgent } from './agent-recherche'
-import { creerJoints, type Joints } from './agent-fichiers'
+import { creerJoints, pastilleFichier, type Joints } from './agent-fichiers'
 import {
   dessinOutil,
   majGroupeDe,
@@ -174,7 +179,23 @@ function poserCopie(pre: HTMLElement): void {
 function remplirMoi(n: HTMLElement, texte: string, commande: string | null): void {
   n.className = 'agent-moi'
   if (!commande || !texte.startsWith(commande)) {
-    n.textContent = texte
+    // Les fichiers joints en vignettes au-dessus, les autres chemins dans le texte.
+    const { fichiers, morceaux } = decouperMessage(texte)
+    n.replaceChildren()
+    if (fichiers.length) {
+      const liste = el('div', 'agent-moi-fichiers')
+      liste.append(...fichiers.map((c) => pastilleFichier(c)))
+      n.append(liste)
+    }
+    for (const m of morceaux) {
+      if (typeof m === 'string') n.append(m)
+      else {
+        const lien = el('button', 'agent-moi-chemin', m.chemin.slice(m.chemin.lastIndexOf('/') + 1))
+        lien.title = m.chemin
+        lien.addEventListener('click', () => ouvrirChemins([m.chemin]))
+        n.append(lien)
+      }
+    }
     return
   }
   n.classList.add('lance')
@@ -454,7 +475,6 @@ async function envoyerMessage(v: Vue, adresse: string, force = false): Promise<v
   v.saisie.value = ''
   v.joints.poser([])
   v.commandes.maj()
-  const noms = chemins.map((c) => c.slice(c.lastIndexOf('/') + 1)).join(', ')
   const attente: Attente = {
     texte,
     chemins,
@@ -462,7 +482,7 @@ async function envoyerMessage(v: Vue, adresse: string, force = false): Promise<v
     retenu: !force && doitAttendre(v.attentes),
     el: el('div')
   }
-  const montre = [noms, texte].filter(Boolean).join('\n')
+  const montre = messageAvecFichiers(texte, chemins)
   remplirMoi(attente.el, montre, commandeEnTete(montre, v.commandes.noms()))
   attente.el.classList.add('en-attente')
   v.attentes.push(attente)

@@ -77,6 +77,46 @@
 .agent-moi.en-attente {
   opacity: 0.55;
 }
+/* Fichiers joints d'un message envoyé : vignettes cliquables au-dessus du texte. */
+.agent-moi-fichiers {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  white-space: normal;
+}
+.agent-moi-fichiers:not(:last-child) {
+  margin-bottom: 8px;
+}
+.agent-moi .agent-joint {
+  background: color-mix(in srgb, var(--fond) 35%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  padding-right: 8px;
+  cursor: pointer;
+}
+.agent-moi .agent-joint.image {
+  padding: 0;
+}
+.agent-moi .agent-joint:hover {
+  border-color: color-mix(in srgb, var(--vif) 30%, var(--fond));
+}
+/* Un chemin dans le texte : son nom seul, souligné, ouvert au clic. */
+.agent-moi-chemin {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--vif) 35%, transparent);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.agent-moi-chemin:hover {
+  text-decoration-color: currentColor;
+}
 .agent-commande {
   color: var(--clavier);
   font-family: var(--agent-police-code);

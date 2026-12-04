@@ -18,3 +18,53 @@ export const estImage = (chemin: string): boolean =>
 // image encore en attente attend qu'elle soit prise, sinon il la doublerait.
 export const doitAttendre = (avant: { chemins: string[] }[]): boolean =>
   avant.some((a) => a.chemins.some(estImage))
+
+// Un message envoyé, découpé pour l'affichage : les chemins absolus en tête
+// (les fichiers joints) à part, puis le texte où les autres chemins sont
+// repérés. Un chemin s'arrête à la première espace non échappée ; la
+// ponctuation qui le suit n'en fait pas partie. Il faut au moins deux `/`
+// pour ne pas prendre une commande comme `/compact`.
+export type Morceau = string | { chemin: string }
+
+const CHEMIN = /(^|\s)(\/(?:\\.|[^\s\\])+)/g
+
+function lireChemin(brut: string): { chemin: string; reste: string } | null {
+  const fin = brut.match(/(?<!\\)[.,;:!?)\]]+$/)
+  const garde = fin ? brut.slice(0, -fin[0].length) : brut
+  const chemin = garde.replace(/\\(.)/g, '$1')
+  if (chemin.split('/').length < 3 || chemin.endsWith('/')) return null
+  return { chemin, reste: fin?.[0] ?? '' }
+}
+
+export function decouperMessage(texte: string): { fichiers: string[]; morceaux: Morceau[] } {
+  const morceaux: Morceau[] = []
+  let dernier = 0
+  for (const m of texte.matchAll(CHEMIN)) {
+    const lu = lireChemin(m[2])
+    if (!lu) continue
+    const debut = m.index + m[1].length
+    if (debut > dernier) morceaux.push(texte.slice(dernier, debut))
+    morceaux.push({ chemin: lu.chemin })
+    if (lu.reste) morceaux.push(lu.reste)
+    dernier = debut + m[2].length
+  }
+  if (dernier < texte.length) morceaux.push(texte.slice(dernier))
+  // Les chemins de tête, séparés par des espaces, sont les fichiers joints.
+  const fichiers: string[] = []
+  while (morceaux.length) {
+    const m = morceaux[0]
+    if (typeof m !== 'string') fichiers.push(m.chemin)
+    else if (m.trim()) break
+    morceaux.shift()
+  }
+  if (typeof morceaux[0] === 'string') morceaux[0] = morceaux[0].trimStart()
+  // Les textes voisins sont rejoints.
+  const joints: Morceau[] = []
+  for (const m of morceaux) {
+    const avant = joints.at(-1)
+    if (m === '') continue
+    if (typeof m === 'string' && typeof avant === 'string') joints[joints.length - 1] = avant + m
+    else joints.push(m)
+  }
+  return { fichiers, morceaux: joints }
+}
