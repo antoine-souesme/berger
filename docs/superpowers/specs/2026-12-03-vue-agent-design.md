@@ -211,7 +211,12 @@ arrière-plan et qui tournent encore.
 - Un clic ouvre sa sortie, relue en direct, dans le panneau, en lecture seule,
   avec une flèche de retour (comme un sous-agent). La fin de la sortie seulement
   (choix : 64 Ko).
-- Pas de bouton pour l'arrêter : Berger ne connaît pas le processus.
+- Un bouton carré arrête la commande, dans sa ligne et sur l'écran de sa sortie
+  (demandé le 4 décembre 2026). Berger cherche les processus qui ont son fichier
+  de sortie ouvert (`lsof`) et n'arrête que celui qui est un enfant direct du
+  Claude du terminal et chef de son groupe, avec tout son groupe. Sans
+  confirmation (choix). Claude Code note la fin, et la ligne s'en va ; un refus
+  s'affiche en rouge quelques secondes.
 - Source (vérifiée) : dans le journal, le résultat d'un `Bash` lancé en
   arrière-plan porte `toolUseResult.backgroundTaskId` et `backgroundOutputPath` ;
   la fin arrive en `<task-notification>` (`<task-id>`, `<status>`), en

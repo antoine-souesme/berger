@@ -1277,10 +1277,11 @@ async function jauges(x: Outils): Promise<void> {
   await lire('abîmées')
 }
 
-// Une commande en arrière-plan : sa ligne, sa sortie relue en direct, sa fin, le retour.
+// Une commande en arrière-plan : sa ligne, sa sortie relue en direct, son arrêt
+// par le bouton, le retour.
 async function fonds(x: Outils): Promise<void> {
   await x.ecrire(
-    'Lance avec Bash, en arrière-plan (run_in_background), la commande « for i in 1 2 3 4 5 6 7 8 9 10 11 12; do echo ligne $i; sleep 1; done », avec la description « Compte jusqu’à 12 », puis réponds LANCÉ sans attendre sa fin.'
+    'Lance avec Bash, en arrière-plan (run_in_background), la commande « for i in $(seq 1 120); do echo ligne $i; sleep 1; done », avec la description « Compte jusqu’à 120 », puis réponds LANCÉ sans attendre sa fin.'
   )
   for (let i = 0; i < 2; i++) {
     await x.attendre(
@@ -1303,8 +1304,9 @@ async function fonds(x: Outils): Promise<void> {
     `/ligne \\d/.test(P.querySelector('.agent-fond-sortie')?.textContent ?? '')`
   )
   await x.capture('46-sortie')
-  // Elle reste ouverte quand la commande finit ; sa ligne, elle, s'en va.
-  await x.attendre('commande finie', `P.querySelector('.agent-fonds')?.hidden`, 60_000)
+  // Arrêtée : la sortie reste ouverte ; sa ligne, elle, s'en va.
+  await x.cliquer('.agent-fond-tete .arreter-fond')
+  await x.attendre('commande arrêtée', `P.querySelector('.agent-fonds')?.hidden`, 20_000)
   x.note(`fin : ${JSON.stringify(await x.textes('.agent-fond-tete, .agent-fond-sortie'))}`)
   await x.capture('47-finie')
   await x.cliquer('.agent-fond-tete button')
