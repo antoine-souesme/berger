@@ -92,9 +92,14 @@ function resumeOutil(e: Obj): string {
   return ''
 }
 
-// Ce qui est gardé d'une lecture à l'autre du même journal : le moment de la
-// dernière entrée lue.
-export type SuiviJournal = { dernier: number }
+// Ce qui est gardé d'une lecture à l'autre du même journal (lu par morceaux) :
+// le moment de la dernière entrée lue, la dernière commande « ! » tapée (sa
+// sortie arrive plus tard) et la note d'un `/compact` qui attend sa commande.
+export type SuiviJournal = {
+  dernier: number
+  bash?: string | null
+  resume?: { id: string; texte: string } | null
+}
 
 // Une pause plus longue avant un résumé automatique : Claude l'a fait parce que
 // son cache allait expirer (une heure), pas parce que le contexte était plein.
@@ -120,8 +125,10 @@ export function lireEntrees(
     elements.set(e.id, e)
     changes.set(e.id, e)
   }
-  let resume: { id: string; texte: string } | null = null
-  let commandeBash: string | null = null
+  // Une note restée d'une lecture précédente ne patiente qu'une lecture de plus.
+  let resume = suivi.resume ?? null
+  const resumeAncien = resume
+  let commandeBash = suivi.bash ?? null
   const noterResume = (): void => {
     if (resume) poser({ id: resume.id, type: 'note', texte: resume.texte })
     resume = null
@@ -236,7 +243,9 @@ export function lireEntrees(
       })
     }
   }
-  noterResume()
+  if (resume === resumeAncien || !option.suivi) noterResume()
+  suivi.resume = resume
+  suivi.bash = commandeBash
   return [...changes.values()]
 }
 

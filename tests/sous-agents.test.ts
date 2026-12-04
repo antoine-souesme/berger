@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { lireSousAgent } from '../src/shared/sous-agents'
+import { lireSousAgent, nomModele } from '../src/shared/sous-agents'
 import { lireEntrees, type Element } from '../src/shared/conversation'
 
 const meta = (o: object): string =>
@@ -10,6 +10,7 @@ test('lireSousAgent : fini, arrêté, au travail', () => {
     id: 'a1',
     type: 'Explore',
     description: 'Cherche',
+    modele: null,
     etat: 'fini',
     debut: 10,
     fin: 50
@@ -35,4 +36,13 @@ test('lireEntrees : la conversation d’un sous-agent, seulement avec l’option
   expect(lireEntrees(new Map<string, Element>(), l, { sousAgent: true })).toMatchObject([
     { type: 'moi', texte: 'Cherche' }
   ])
+})
+
+test('nomModele : le modèle d’un sous-agent, lisible', () => {
+  expect(nomModele('claude-opus-5-5')).toBe('Opus 5.5')
+  expect(nomModele('claude-haiku-4-5-20251001')).toBe('Haiku 4.5')
+  expect(nomModele('claude-sonnet-5-5[1m]')).toBe('Sonnet 5.5')
+  expect(nomModele('claude-fable-5')).toBe('Fable 5')
+  expect(nomModele('')).toBeNull()
+  expect(lireSousAgent('a1', meta({ model: 'claude-opus-5-5' }), 1, 2)?.modele).toBe('Opus 5.5')
 })

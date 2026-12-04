@@ -4,7 +4,9 @@ import {
   decouperMessage,
   doitAttendre,
   estImage,
-  messageAvecFichiers
+  messageArrive,
+  messageAvecFichiers,
+  messageRepris
 } from '../src/shared/agent-fichiers'
 
 test('messageAvecFichiers : chemins échappés, puis le texte', () => {
@@ -49,4 +51,24 @@ test('decouperMessage : un message fait d’un seul chemin', () => {
     fichiers: ['/var/folders/T/image.png'],
     morceaux: ['et ça ?']
   })
+})
+
+test('messageArrive : un message de fichiers seuls ne prend pas n’importe quel message', () => {
+  const image = { texte: '', chemins: ['/Users/a/photo écran.png'] }
+  expect(messageArrive(image, 'Réponds seulement OK', 0)).toBe(false)
+  expect(messageArrive(image, '', 0)).toBe(false)
+  expect(messageArrive(image, '[Image #1]', 1)).toBe(true)
+  expect(messageArrive(image, '', 1)).toBe(true)
+  expect(messageArrive(image, '/Users/a/photo\\ écran.png', 0)).toBe(true)
+  expect(messageArrive({ texte: 'salut', chemins: [] }, ' salut ', 0)).toBe(true)
+  expect(messageArrive({ texte: 'lis', chemins: ['/a/b.md'] }, '/a/b.md lis', 0)).toBe(true)
+  expect(messageArrive({ texte: '', chemins: [] }, '', 0)).toBe(false)
+})
+
+test('messageRepris : un chemin avec espace ou parenthèse, échappé dans le champ', () => {
+  const a = { texte: '', chemins: ['/Users/a/mon fichier (1).pdf'] }
+  expect(messageRepris(a, '/Users/a/mon\\ fichier\\ \\(1\\).pdf')).toBe(true)
+  expect(messageRepris(a, 'autre chose')).toBe(false)
+  expect(messageRepris(a, '')).toBe(false)
+  expect(messageRepris({ texte: 'salut', chemins: [] }, 'salut\nça va')).toBe(true)
 })

@@ -120,6 +120,7 @@ export function creerSousAgents(
           b.append(
             roue('var(--jaune)'),
             span('type', s.type),
+            ...(s.modele ? [span('modele', s.modele)] : []),
             span('agent-resume', s.description),
             span('duree', duree(s))
           )

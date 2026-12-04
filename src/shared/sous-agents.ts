@@ -3,9 +3,18 @@ export type SousAgent = {
   id: string
   type: string
   description: string
+  modele: string | null // « Opus 5.5 »
   etat: 'travail' | 'fini' | 'arrete'
   debut: number
   fin: number | null
+}
+
+// `claude-opus-5-5`, `claude-haiku-4-5-20251001[1m]` : « Opus 5.5 », « Haiku 4.5 ».
+export function nomModele(id: string): string | null {
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(?:\[.*\])?$/.exec(id.trim())
+  if (!m) return id.trim() || null
+  const nom = m[1][0].toUpperCase() + m[1].slice(1)
+  return m[3] ? `${nom} ${m[2]}.${m[3]}` : `${nom} ${m[2]}`
 }
 
 // `debut` : naissance du fichier ; `modif` : dernière écriture de son journal.
@@ -30,6 +39,7 @@ export function lireSousAgent(
     id,
     type,
     description: texte(m['description']) || type,
+    modele: nomModele(texte(m['model'])),
     etat,
     debut,
     fin: etat === 'travail' ? null : modif

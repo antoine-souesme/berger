@@ -7,7 +7,9 @@ import {
   ajouterSansDoublon,
   decouperMessage,
   doitAttendre,
-  messageAvecFichiers
+  messageAvecFichiers,
+  messageArrive,
+  messageRepris
 } from '../../shared/agent-fichiers'
 import { lireChoixVues, vueDe } from '../../shared/vue-panneau'
 import { reglagesActuels, surReglages } from './apparence'
@@ -43,7 +45,6 @@ import { copierSelection } from './terminal'
 type Attente = {
   texte: string
   chemins: string[]
-  fichiers: boolean
   retenu: boolean // gardé ici tant qu'une image envoyée avant n'est pas prise
   el: HTMLElement
 }
@@ -313,9 +314,6 @@ function animerArrivee(n: HTMLElement): void {
 }
 
 // Le message du journal est-il celui qui attend ? Les blancs ont pu changer.
-const serrer = (t: string): string => t.replace(/\s+/g, '')
-const arrive = (a: Attente, texte: string): boolean =>
-  a.fichiers ? serrer(texte).endsWith(serrer(a.texte)) : serrer(texte) === serrer(a.texte)
 
 function descendre(v: Vue): void {
   if (v.bas) v.fil.scrollTop = v.fil.scrollHeight
@@ -368,7 +366,9 @@ function recevoir(
       // Le message envoyé d'ici est arrivé : sa bulle d'attente devient le
       // message, sans disparaître ni réapparaître.
       const i =
-        e.type === 'moi' && recents.has(e) ? v.attentes.findIndex((a) => arrive(a, e.texte)) : -1
+        e.type === 'moi' && recents.has(e)
+          ? v.attentes.findIndex((a) => messageArrive(a, e.texte, e.images))
+          : -1
       const bulle = i >= 0 ? v.attentes.splice(i, 1)[0].el : null
       neuf = !bulle
       n = bulle ?? document.createElement('div')
@@ -500,7 +500,6 @@ async function envoyerMessage(v: Vue, adresse: string, force = false): Promise<v
   const attente: Attente = {
     texte,
     chemins,
-    fichiers: chemins.length > 0,
     retenu: !force && doitAttendre(v.attentes),
     el: el('div')
   }
@@ -512,37 +511,59 @@ async function envoyerMessage(v: Vue, adresse: string, force = false): Promise<v
   animerArrivee(attente.el)
   v.bas = true
   descendre(v)
-  if (!attente.retenu) await partir(v, adresse, attente)
+  if (!attente.retenu) await partir(adresse, attente)
 }
 
 // Les messages retenus partent, dans l'ordre, dès qu'aucune image envoyée avant
 // eux n'attend plus. Claude au repos : plus rien à doubler, tout part.
-function envoyerRetenus(v: Vue, adresse: string): void {
-  if (v.el.classList.contains('reprend')) return
+// La vue n'est plus affichée : ses messages retenus partent quand même.
+function envoyerRetenus(adresse: string): void {
+  if (vues.get(adresse)?.el.classList.contains('reprend')) return
+  const attentes = attentesDe.get(adresse) ?? []
   const travaille = etat().vue.terminaux[adresse]?.agent === 'travail'
-  for (const [i, a] of v.attentes.entries()) {
+  for (const [i, a] of attentes.entries()) {
     if (!a.retenu) continue
-    if (travaille && doitAttendre(v.attentes.slice(0, i))) return
+    if (travaille && doitAttendre(attentes.slice(0, i))) return
     a.retenu = false
-    void partir(v, adresse, a)
+    void partir(adresse, a)
   }
 }
 
-async function partir(v: Vue, adresse: string, attente: Attente): Promise<void> {
+// Une vue qui n'est plus à l'écran ne relève plus l'état : on veille à sa place
+// tant qu'il lui reste des messages retenus.
+const veilles = new Map<string, number>()
+function veillerRetenus(adresse: string): void {
+  if (veilles.has(adresse)) return
+  const arreter = (): void => {
+    clearInterval(veilles.get(adresse))
+    veilles.delete(adresse)
+  }
+  veilles.set(
+    adresse,
+    window.setInterval(() => {
+      if (vues.has(adresse) || !attentesDe.get(adresse)?.some((a) => a.retenu)) return arreter()
+      envoyerRetenus(adresse)
+    }, 1000)
+  )
+}
+
+async function partir(adresse: string, attente: Attente): Promise<void> {
   const { texte, chemins } = attente
   const r = await window.berger.demander<{ erreur?: string }>('berger:agent-envoyer', {
     adresse,
     texte: messageAvecFichiers(texte, chemins)
   })
   // Le compteur montre le temps depuis ce message, même si Claude travaillait déjà.
-  if (!r.erreur) {
+  const v = vues.get(adresse)
+  if (!r.erreur && v) {
     v.debutTour = null
     v.envoyeA = Date.now()
     majTravail(v, adresse)
   }
   if (r.erreur) {
-    const i = v.attentes.indexOf(attente)
-    if (i >= 0) v.attentes.splice(i, 1)
+    const attentes = attentesDe.get(adresse) ?? []
+    const i = attentes.indexOf(attente)
+    if (i >= 0) attentes.splice(i, 1)
     attente.el.remove()
     // La vue a pu être fermée ou refaite entre-temps.
     const ici = vues.get(adresse)
@@ -567,7 +588,7 @@ function forcer(v: Vue, adresse: string): void {
   for (const a of v.attentes) {
     if (!a.retenu) continue
     a.retenu = false
-    void partir(v, adresse, a)
+    void partir(adresse, a)
   }
   // Les envois partent avant : le terminal les traite dans l'ordre reçu.
   void envoyerMessage(v, adresse, true)
@@ -606,15 +627,7 @@ async function reprendreFile(v: Vue, adresse: string): Promise<void> {
   const retenus = v.attentes.some((a) => a.retenu)
   if ((r.erreur || r.texte === undefined) && !retenus)
     return montrerErreur(v, r.erreur ?? 'Rien à reprendre.')
-  const repris = serrer(r.texte ?? '')
-  const revenus = v.attentes.filter(
-    (a) =>
-      a.retenu ||
-      (repris &&
-        (a.texte
-          ? repris.includes(serrer(a.texte))
-          : a.chemins.some((c) => repris.includes(serrer(c)))))
-  )
+  const revenus = v.attentes.filter((a) => a.retenu || messageRepris(a, r.texte ?? ''))
   for (const a of revenus) {
     v.attentes.splice(v.attentes.indexOf(a), 1)
     a.el.remove()
@@ -680,7 +693,7 @@ function majTravail(v: Vue, adresse: string): void {
   }
   v.el.classList.toggle('au-travail', travaille)
   suivreGroupesActifs(v.fil, travaille)
-  envoyerRetenus(v, adresse)
+  envoyerRetenus(adresse)
   if (!travaille) return
   // Pendant /compact, le journal ne dit rien avant la fin.
   v.travail.action.textContent = v.attentes.some((a) => /^\/compact\b/.test(a.texte))
@@ -892,6 +905,7 @@ export function oublierVuesAgentSauf(adresses: Set<string>): void {
     clearInterval(v.boucle)
     v.el.remove()
     vues.delete(adresse)
+    if (v.attentes.some((a) => a.retenu)) veillerRetenus(adresse)
     window.berger.envoyer('berger:agent-oublier', { adresse })
   }
 }

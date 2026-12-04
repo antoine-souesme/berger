@@ -842,6 +842,7 @@
   background: var(--survol);
 }
 .agent-sous-agent .type,
+.agent-sous-agent .modele,
 .agent-sous-agent .duree {
   color: var(--gris);
   flex-shrink: 0;

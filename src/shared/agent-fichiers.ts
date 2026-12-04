@@ -10,6 +10,31 @@ export function ajouterSansDoublon(liste: string[], nouveaux: string[]): string[
   return [...new Set([...liste, ...nouveaux.filter(Boolean)])]
 }
 
+// Le message du journal est-il celui qui attend ? Les blancs ont pu changer, et
+// une image jointe devient `[Image #1]` (ou rien) dans le journal. Un message
+// fait de fichiers seuls n'est reconnu qu'à ses fichiers, jamais à n'importe quoi.
+const serrer = (t: string): string => t.replace(/\s+/g, '')
+export function messageArrive(
+  a: { texte: string; chemins: string[] },
+  recu: string,
+  images: number
+): boolean {
+  const r = serrer(recu)
+  if (a.texte) return a.chemins.length ? r.endsWith(serrer(a.texte)) : r === serrer(a.texte)
+  if (!a.chemins.length) return false
+  let reste = r.replace(/\[Image#\d+\]/g, '')
+  for (const c of a.chemins) reste = reste.replace(serrer(echapperChemin(c)), '')
+  return !reste && (r !== '' || images > 0)
+}
+
+// Le texte repris du champ de Claude contient-il ce message ? Ses chemins y sont échappés.
+export function messageRepris(a: { texte: string; chemins: string[] }, repris: string): boolean {
+  const r = serrer(repris)
+  if (!r) return false
+  if (a.texte) return r.includes(serrer(a.texte))
+  return a.chemins.some((c) => r.includes(serrer(echapperChemin(c))) || r.includes(serrer(c)))
+}
+
 export const estImage = (chemin: string): boolean =>
   /\.(png|jpe?g|gif|webp|bmp|tiff?|heic)$/i.test(chemin)
 

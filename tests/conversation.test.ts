@@ -271,3 +271,32 @@ test('lireEntrees : une commande lancée par « ! » et sa sortie', () => {
     parMoi: true
   })
 })
+
+test('lu en deux fois : la commande « ! » garde son nom, la note suit /compact', () => {
+  const ligne = (uuid: string, content: string): string =>
+    JSON.stringify({ type: 'user', uuid, message: { role: 'user', content } })
+  const m = new Map<string, Element>()
+  const suivi = { dernier: 0 }
+  lireEntrees(m, [ligne('a', '<bash-input>npm run build</bash-input>')], { suivi })
+  lireEntrees(m, [ligne('b', '<bash-stdout>fini</bash-stdout><bash-stderr></bash-stderr>')], {
+    suivi
+  })
+  expect(m.get('b')).toMatchObject({ resume: 'npm run build' })
+
+  const n = new Map<string, Element>()
+  const suivi2 = { dernier: 0 }
+  lireEntrees(n, [l({ type: 'system', subtype: 'compact_boundary', uuid: 'c' })], {
+    suivi: suivi2
+  })
+  lireEntrees(n, [ligne('d', '<command-name>/compact</command-name>')], { suivi: suivi2 })
+  expect([...n.keys()]).toEqual(['d', 'c'])
+  // Sans la commande, la note paraît à la lecture suivante.
+  const o = new Map<string, Element>()
+  const suivi3 = { dernier: 0 }
+  lireEntrees(o, [l({ type: 'system', subtype: 'compact_boundary', uuid: 'e' })], {
+    suivi: suivi3
+  })
+  expect(o.size).toBe(0)
+  lireEntrees(o, [], { suivi: suivi3 })
+  expect([...o.keys()]).toEqual(['e'])
+})
