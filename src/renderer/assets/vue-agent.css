@@ -653,7 +653,7 @@
   height: 96px;
   min-width: 96px;
   max-width: 180px;
-  object-fit: cover;
+  object-fit: contain;
 }
 .agent-joint button {
   display: grid;

@@ -146,8 +146,19 @@ function brancherDisque(fenetre: () => BrowserWindow | null): void {
   ipcMain.handle('berger:vignette', async (_e, { chemin }: { chemin: string }) => {
     if (!estImage(chemin)) return null
     // Celle du Finder : elle sait lire HEIC, WebP et TIFF.
+    // Elle remplit le cadre demandé quitte à déformer : cadre aux proportions de
+    // l'image quand on les connaît (sinon, HEIC par exemple, un carré).
+    const taille = nativeImage.createFromPath(chemin).getSize()
+    const echelle = VIGNETTE / Math.max(taille.width, taille.height, 1)
+    const cadre =
+      taille.width && taille.height
+        ? {
+            width: Math.max(1, Math.round(taille.width * echelle)),
+            height: Math.max(1, Math.round(taille.height * echelle)),
+          }
+        : { width: VIGNETTE, height: VIGNETTE }
     const image = await nativeImage
-      .createThumbnailFromPath(chemin, { width: VIGNETTE, height: VIGNETTE })
+      .createThumbnailFromPath(chemin, cadre)
       .catch(() => null)
     return image && !image.isEmpty() ? image.toDataURL() : null
   })
