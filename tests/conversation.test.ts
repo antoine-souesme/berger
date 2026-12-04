@@ -225,6 +225,31 @@ test('résumé automatique, sans commande : la note est montrée', () => {
   expect([...m.values()]).toMatchObject([{ type: 'note', texte: 'Conversation résumée' }])
 })
 
+test('résumé automatique : contexte plein, ou cache expiré après une pause', () => {
+  const resume = (uuid: string, timestamp: string): string =>
+    l({
+      type: 'system',
+      subtype: 'compact_boundary',
+      uuid,
+      timestamp,
+      compactMetadata: { trigger: 'auto' }
+    })
+  const moi = (uuid: string, timestamp: string): string =>
+    l({ type: 'user', uuid, timestamp, message: { content: 'Salut' } })
+  const m = new Map<string, Element>()
+  const suivi = { dernier: 0 }
+  lireEntrees(m, [moi('a', '2026-12-04T09:00:00Z'), resume('b', '2026-12-04T09:00:02Z')], { suivi })
+  // Lu plus tard : la pause compte depuis la dernière entrée du lot précédent.
+  lireEntrees(m, [resume('c', '2026-12-04T09:55:02Z')], { suivi })
+  expect(m.get('b')).toMatchObject({
+    texte: 'Conversation résumée automatiquement : le contexte était plein'
+  })
+  expect(m.get('c')).toMatchObject({
+    texte:
+      'Conversation résumée automatiquement : en pause depuis 55 min, le cache de Claude allait expirer'
+  })
+})
+
 test('lireEntrees : une commande lancée par « ! » et sa sortie', () => {
   const elements = new Map()
   const ligne = (uuid: string, content: string): string =>

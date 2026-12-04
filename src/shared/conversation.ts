@@ -91,22 +91,38 @@ function resumeOutil(e: Obj): string {
   return ''
 }
 
+// Ce qui est gardé d'une lecture à l'autre du même journal : le moment de la
+// dernière entrée lue.
+export type SuiviJournal = { dernier: number }
+
+// Une pause plus longue avant un résumé automatique : Claude l'a fait parce que
+// son cache allait expirer (une heure), pas parce que le contexte était plein.
+const PAUSE_CACHE = 30 * 60_000
+
+export function noteResume(meta: unknown, pause: number): string {
+  if (!estObj(meta) || meta['trigger'] !== 'auto') return 'Conversation résumée'
+  if (pause >= PAUSE_CACHE)
+    return `Conversation résumée automatiquement : en pause depuis ${Math.round(pause / 60_000)} min, le cache de Claude allait expirer`
+  return 'Conversation résumée automatiquement : le contexte était plein'
+}
+
 // Lit des lignes du journal et change `elements` en place ; rend ceux qui ont
 // changé (un résultat revient à son outil). `sousAgent` : le journal d'un sous-agent.
 export function lireEntrees(
   elements: Map<string, Element>,
   lignes: string[],
-  option: { sousAgent: boolean } = { sousAgent: false }
+  option: { sousAgent?: boolean; suivi?: SuiviJournal } = {}
 ): Element[] {
+  const suivi = option.suivi ?? { dernier: 0 }
   const changes = new Map<string, Element>()
   const poser = (e: Element): void => {
     elements.set(e.id, e)
     changes.set(e.id, e)
   }
-  let resume: string | null = null
+  let resume: { id: string; texte: string } | null = null
   let commandeBash: string | null = null
   const noterResume = (): void => {
-    if (resume) poser({ id: resume, type: 'note', texte: 'Conversation résumée' })
+    if (resume) poser({ id: resume.id, type: 'note', texte: resume.texte })
     resume = null
   }
   const poserMoi = (id: string, brut: string, images: number): void => {
@@ -125,6 +141,9 @@ export function lireEntrees(
     if (!estObj(e) || (e['isSidechain'] === true && !option.sousAgent)) continue
     const id = chaine(e['uuid'])
     if (!id) continue
+    const avant = suivi.dernier
+    const moment = Date.parse(chaine(e['timestamp']))
+    if (moment) suivi.dernier = moment
     if (e['type'] === 'attachment') {
       // Un message envoyé pendant que l'agent travaillait.
       const a = e['attachment']
@@ -133,8 +152,14 @@ export function lireEntrees(
       continue
     }
     if (e['type'] === 'system') {
-      // Claude l'écrit avant la commande `/compact` : la note attend qu'elle passe.
-      if (e['subtype'] === 'compact_boundary') resume = id
+      // Claude l'écrit avant la commande `/compact` : la note attend qu'elle
+      // passe. Un résumé automatique n'a pas de commande : noté tout de suite.
+      if (e['subtype'] === 'compact_boundary') {
+        noterResume()
+        const meta = e['compactMetadata']
+        resume = { id, texte: noteResume(meta, avant && moment ? moment - avant : 0) }
+        if (estObj(meta) && meta['trigger'] === 'auto') noterResume()
+      }
       continue
     }
     const message = e['message']

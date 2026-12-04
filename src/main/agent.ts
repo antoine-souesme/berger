@@ -24,7 +24,14 @@ import { INTEGREES } from '../shared/commandes'
 import { commandeLancement, comptesDe, type Compte } from '../shared/comptes'
 import { lireSousAgent, type SousAgent } from '../shared/sous-agents'
 import { lireJauges, type Jauges } from '../shared/jauges'
-import { lireChoix, lireEntrees, memeChoix, type Choix, type Element } from '../shared/conversation'
+import {
+  lireChoix,
+  lireEntrees,
+  memeChoix,
+  type Choix,
+  type Element,
+  type SuiviJournal
+} from '../shared/conversation'
 
 type Suivi = {
   sousAgents: string // la dernière liste envoyée
@@ -34,6 +41,7 @@ type Suivi = {
   position: number
   reste: Buffer
   elements: Map<string, Element>
+  journal: SuiviJournal
   choix: Choix | null
   bloque: boolean
   mode: Mode | null
@@ -194,12 +202,20 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
     const cle = session ? `${session.dossier}/${session.id}` : null
     // Autre session (`/clear`, Claude relancé) : on repart de zéro.
     if (cle !== s.session || s.premier) {
-      Object.assign(s, { session: cle, fichier: null, position: 0, reste: Buffer.alloc(0) })
+      Object.assign(s, {
+        session: cle,
+        fichier: null,
+        position: 0,
+        reste: Buffer.alloc(0),
+        journal: { dernier: 0 }
+      })
       s.elements.clear()
       remise = true
     }
     if (session && !s.fichier) s.fichier = await journalDe(session)
-    let elements = s.fichier ? lireEntrees(s.elements, await nouvellesLignes(s)) : []
+    let elements = s.fichier
+      ? lireEntrees(s.elements, await nouvellesLignes(s), { suivi: s.journal })
+      : []
     if (remise) elements = [...s.elements.values()].slice(-ELEMENTS_MAX)
     const bloque = t.status?.state === 'blocked'
     const ecran = session || bloque ? await lireEcran(adresse) : ''
@@ -257,6 +273,7 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       position: 0,
       reste: Buffer.alloc(0),
       elements: new Map(),
+      journal: { dernier: 0 },
       choix: null,
       bloque: false,
       mode: null,
