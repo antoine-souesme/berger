@@ -555,7 +555,10 @@ function majTravail(v: Vue, adresse: string): void {
   }
   v.el.classList.toggle('au-travail', travaille)
   if (!travaille) return
-  v.travail.action.textContent = activite([...v.elements.values()])
+  // Pendant /compact, le journal ne dit rien avant la fin.
+  v.travail.action.textContent = v.attentes.some((a) => /^\/compact\b/.test(a.texte))
+    ? 'Résume la conversation'
+    : activite([...v.elements.values()])
   v.travail.duree.textContent = dureeTour(Date.now() - v.debutTour!)
 }
 

@@ -213,6 +213,7 @@ export async function jouerAgent(o: {
       if (etapes.includes('fichiers')) await fichiers(outils)
       if (etapes.includes('file')) await file(outils)
       if (etapes.includes('groupes')) await groupes(outils)
+      if (etapes.includes('compact')) await compact(outils)
       // En dernier : Claude s'y ferme.
       if (etapes.includes('base')) await base(outils)
     }
@@ -658,6 +659,40 @@ async function groupes(x: Outils): Promise<void> {
   await x.pause(400)
   x.note(`ouvert : ${await x.panneau(`P.querySelector('.agent-groupe details').open`)}`)
   await x.capture('groupe-deplie')
+}
+
+// /compact résume la conversation : la vue le montre, puis repart.
+async function compact(x: Outils): Promise<void> {
+  await x.ecrire('Réponds seulement OK')
+  await x.attendre('réponse', `P.querySelector('.agent-texte')`)
+  await x.repos()
+  await x.ecrire('/compact')
+  await x.pause(1500)
+  x.note(`pendant : ${JSON.stringify(await x.textes('.agent-travail'))}`)
+  for (let i = 0; i < 12; i++) {
+    await x.pause(5000)
+    x.note(`fil ${i} : ${JSON.stringify(await x.textes('.agent-fil > *'))}`.slice(0, 600))
+    x.note(
+      `écran ${i} : ${JSON.stringify(
+        x
+          .ecran()
+          .split('\n')
+          .filter((l) => l.trim())
+          .slice(-8)
+          .join('\n')
+      )}`
+    )
+    if (
+      await x.panneau<boolean>(
+        `!P.querySelector('.agent-moi.en-attente') && !P.querySelector('.vue-agent.au-travail')`
+      )
+    )
+      break
+  }
+  await x.capture('compact')
+  await x.ecrire('Réponds seulement ENCORE')
+  await x.attendre('réponse après résumé', `P.querySelectorAll('.agent-texte').length >= 2`, 60_000)
+  x.note(`fil final : ${JSON.stringify(await x.textes('.agent-fil > *'))}`.slice(0, 800))
 }
 
 async function diffs(x: Outils): Promise<void> {

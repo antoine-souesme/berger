@@ -90,10 +90,16 @@ export function lireEntrees(
     elements.set(e.id, e)
     changes.set(e.id, e)
   }
+  let resume: string | null = null
+  const noterResume = (): void => {
+    if (resume) poser({ id: resume, type: 'note', texte: 'Conversation résumée' })
+    resume = null
+  }
   const poserMoi = (id: string, brut: string, images: number): void => {
     const texte = texteTape(brut)
-    if (texte !== null || images)
-      poser({ id, type: 'moi', texte: texte ?? '', images, commande: commandeLancee(brut) })
+    const commande = commandeLancee(brut)
+    if (texte !== null || images) poser({ id, type: 'moi', texte: texte ?? '', images, commande })
+    if (commande === '/compact') noterResume()
   }
   for (const ligne of lignes) {
     let e: unknown
@@ -113,8 +119,8 @@ export function lireEntrees(
       continue
     }
     if (e['type'] === 'system') {
-      if (e['subtype'] === 'compact_boundary')
-        poser({ id, type: 'note', texte: 'Conversation résumée' })
+      // Claude l'écrit avant la commande `/compact` : la note attend qu'elle passe.
+      if (e['subtype'] === 'compact_boundary') resume = id
       continue
     }
     const message = e['message']
@@ -168,6 +174,7 @@ export function lireEntrees(
       })
     }
   }
+  noterResume()
   return [...changes.values()]
 }
 

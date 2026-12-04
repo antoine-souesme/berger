@@ -831,7 +831,8 @@
   background: conic-gradient(transparent 0 62%, var(--jaune) 92%, transparent 100%);
 }
 .au-travail .agent-lueur {
-  opacity: 1;
+  /* Retirée pour l'instant, à la demande d'Antoine. */
+  display: none;
 }
 .agent-choix {
   position: relative;
@@ -1058,9 +1059,6 @@
   animation: none !important;
   transition: none !important;
 }
-.sans-animations.au-travail .agent-saisie {
-  border-color: var(--jaune);
-}
 .sans-animations .agent-lueur {
   display: none;
 }
@@ -1072,9 +1070,6 @@
   .corps.retour-terminal > .xterm-hote {
     animation: none !important;
     transition: none !important;
-  }
-  .au-travail .agent-saisie {
-    border-color: var(--jaune);
   }
   .agent-lueur {
     display: none;

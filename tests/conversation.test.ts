@@ -185,3 +185,42 @@ test('un message avec image mis en attente : son texte seul, et l’image compt�
   ])
   expect([...m.values()]).toMatchObject([{ type: 'moi', texte: 'Regarde', images: 1 }])
 })
+
+test('/compact : la note du résumé vient après la commande', () => {
+  const m = new Map<string, Element>()
+  lireEntrees(m, [
+    l({ type: 'user', uuid: 'a', message: { content: 'Salut' } }),
+    l({ type: 'system', subtype: 'compact_boundary', uuid: 'b' }),
+    l({
+      type: 'user',
+      uuid: 'c',
+      isCompactSummary: true,
+      message: { content: 'This session is being continued…' }
+    }),
+    l({
+      type: 'user',
+      uuid: 'd',
+      isMeta: true,
+      message: { content: '<local-command-caveat>…</local-command-caveat>' }
+    }),
+    l({
+      type: 'user',
+      uuid: 'e',
+      message: {
+        content:
+          '<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>'
+      }
+    })
+  ])
+  expect([...m.values()].map((e) => (e.type === 'note' ? e.texte : e.type))).toEqual([
+    'moi',
+    'moi',
+    'Conversation résumée'
+  ])
+})
+
+test('résumé automatique, sans commande : la note est montrée', () => {
+  const m = new Map<string, Element>()
+  lireEntrees(m, [l({ type: 'system', subtype: 'compact_boundary', uuid: 'b' })])
+  expect([...m.values()]).toMatchObject([{ type: 'note', texte: 'Conversation résumée' }])
+})
