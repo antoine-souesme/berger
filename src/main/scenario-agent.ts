@@ -219,6 +219,7 @@ export async function jouerAgent(o: {
       if (etapes.includes('bash')) await bash(outils)
       if (etapes.includes('deroule')) await deroule(outils)
       if (etapes.includes('suggestion')) await suggestion(outils)
+      if (etapes.includes('question')) await question(outils)
       // En dernier : Claude s'y ferme.
       if (etapes.includes('base')) await base(outils)
     }
@@ -425,6 +426,40 @@ async function file(x: Outils): Promise<void> {
   x.note(`messages : ${JSON.stringify(await x.textes('.agent-moi'))}`)
 }
 
+// Une question de Claude : titres et descriptions à part, réponse écrite dans la
+// carte, puis « En parler d'abord » qui laisse la main au champ de la vue.
+async function question(x: Outils): Promise<void> {
+  const demander = async (): Promise<void> => {
+    await x.ecrire(
+      'Utilise l’outil AskUserQuestion pour me demander ma couleur préférée, avec trois options et leur description.'
+    )
+    await x.attendre('question', `P.querySelector('.agent-option-detail')`, 60_000)
+  }
+  await demander()
+  x.note(`options : ${JSON.stringify(await x.textes('.agent-option'))}`)
+  await x.capture('question')
+  const libre = `[...P.querySelectorAll('.agent-option')].find((b) => b.textContent.includes('Écrire une réponse'))`
+  await x.panneau(`${libre}.click()`)
+  await x.attendre('champ libre', `P.querySelector('.agent-option-libre')`)
+  await x.panneau(`(() => {
+    const c = P.querySelector('.agent-option-libre')
+    c.value = 'Violet, très joli'
+    c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+  })()`)
+  await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 20_000)
+  await x.repos()
+  x.note(`après la réponse : ${JSON.stringify((await x.textes('.agent-fil > *')).slice(-3))}`)
+  await demander()
+  const discuter = `[...P.querySelectorAll('.agent-option')].find((b) => b.textContent.includes('En parler'))`
+  await x.panneau(`${discuter}.click()`)
+  await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 20_000)
+  await x.pause(800)
+  x.note(
+    `en parler : vue agent ${await x.panneau<boolean>(`!!P.querySelector('.vue-agent')`)}, champ actif ${await x.panneau<boolean>(`document.activeElement === P.querySelector('.agent-saisie textarea')`)}`
+  )
+  await x.repos()
+}
+
 // Pendant le tour : les raccourcis dans le champ, les jetons sur la ligne de
 // travail. Au repos : la suggestion grisée de Claude, reprise par →.
 async function suggestion(x: Outils): Promise<void> {
@@ -593,7 +628,7 @@ async function base(x: Outils): Promise<void> {
       const b = [...P.querySelectorAll('.agent-moi')].at(-1)
       const f = P.querySelector('.agent-fil')
       const t = P.querySelector('.agent-travail')
-      pos.push(b ? [b, Math.round(b.getBoundingClientRect().bottom), b.className + ',' + getComputedStyle(b).transform + ',' + P.querySelector('.vue-agent').classList.contains('en-pause') + ',' + (t.classList.contains('fermee') ? 'c' : 'o') + Math.round(t.getBoundingClientRect().height) + '/' + f.clientHeight + '/' + Math.round(f.scrollTop) + '/' + f.scrollHeight] : [null, 0, ''])
+      pos.push(b ? [b, Math.round(b.getBoundingClientRect().bottom), b.className + ',' + getComputedStyle(b).transform + ',' + ',' + (t.classList.contains('fermee') ? 'c' : 'o') + Math.round(t.getBoundingClientRect().height) + '/' + f.clientHeight + '/' + Math.round(f.scrollTop) + '/' + f.scrollHeight] : [null, 0, ''])
       if (performance.now() - debut < 6000) requestAnimationFrame(pas)
     }
     requestAnimationFrame(pas)

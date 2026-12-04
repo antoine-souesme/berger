@@ -377,7 +377,7 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       (e: Error) => ({ erreur: e.message })
     )
   )
-  ipcMain.handle('berger:agent-choisir', (_e, { adresse, choix, touche }) =>
-    repondre(() => repondreChoix(requete, sessionDe, adresse, choix, touche, ouvrirEnvoi))
+  ipcMain.handle('berger:agent-choisir', (_e, { adresse, choix, touche, texte }) =>
+    repondre(() => repondreChoix(requete, sessionDe, adresse, choix, touche, ouvrirEnvoi, texte))
   )
 }

@@ -156,7 +156,7 @@ test('lireChoix : autorisation réelle, commande entre pointillés et option sur
     ' Do you want to proceed?',
     ' ❯ 1. Yes',
     '   2. Yes, and always allow access to',
-    '      /private/var/berger-essai from this project',
+    '      /private/var/folders/jj/8jn6ns855696s7j811pjxt3c0000gn/T/berger-essai-agent-XQanjO from this project',
     '   3. Yes, and switch to auto mode',
     '   4. No',
     '',
@@ -169,7 +169,8 @@ test('lireChoix : autorisation réelle, commande entre pointillés et option sur
       { touche: '1', libelle: 'Yes' },
       {
         touche: '2',
-        libelle: 'Yes, and always allow access to /private/var/berger-essai from this project'
+        libelle:
+          'Yes, and always allow access to /private/var/folders/jj/8jn6ns855696s7j811pjxt3c0000gn/T/berger-essai-agent-XQanjO from this project'
       },
       { touche: '3', libelle: 'Yes, and switch to auto mode' },
       { touche: '4', libelle: 'No' }
@@ -316,4 +317,31 @@ test('jetonsDuTour : chaque réponse comptée une fois, remis à zéro par un me
   expect(jetonsDuTour(suivi)).toBe(17)
   lireEntrees(m, [l({ type: 'user', uuid: 'd', message: { content: 'Salut' } })], { suivi })
   expect(jetonsDuTour(suivi)).toBe(0)
+})
+
+test('lireChoix : une question avec descriptions et une réponse libre', () => {
+  const ecran = [
+    '─'.repeat(120),
+    ' ☐ Couleur',
+    'Quelle est ta couleur préférée ?',
+    '❯ 1. Bleu',
+    '     Une couleur calme et stable,',
+    '     souvent associée à la confiance.',
+    '  2. Vert',
+    '     Une couleur naturelle.',
+    '  3. Type something.',
+    '─'.repeat(120),
+    '  4. Chat about this',
+    'Enter to select · ↑/↓ to navigate · Esc to cancel'
+  ].join('\n')
+  expect(lireChoix(ecran)?.options).toEqual([
+    {
+      touche: '1',
+      libelle: 'Bleu',
+      detail: 'Une couleur calme et stable, souvent associée à la confiance.'
+    },
+    { touche: '2', libelle: 'Vert', detail: 'Une couleur naturelle.' },
+    { touche: '3', libelle: 'Type something.', libre: true },
+    { touche: '4', libelle: 'Chat about this' }
+  ])
 })

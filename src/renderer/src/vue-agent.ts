@@ -125,15 +125,6 @@ surReglages(() => {
   redessiner()
 })
 
-// Rien ne tourne quand la fenêtre n'est plus au premier plan.
-for (const [quoi, pause] of [
-  ['focus', false],
-  ['blur', true]
-] as const)
-  window.addEventListener(quoi, () => {
-    for (const v of vues.values()) v.el.classList.toggle('en-pause', pause)
-  })
-
 const el = (balise: string, classe = '', texte = ''): HTMLElement => {
   const e = document.createElement(balise)
   if (classe) e.className = classe
@@ -455,7 +446,7 @@ function carteChoix(v: Vue, adresse: string, choix: Choix | null): HTMLElement {
     return c
   }
   c.append(el('pre', '', choix.texte))
-  const suite = choix.cases ? [{ touche: 'right', libelle: 'Suivant', coche: undefined }] : []
+  const suite: Choix['options'] = choix.cases ? [{ touche: 'right', libelle: 'Suivant' }] : []
   for (const o of [...choix.options, ...suite]) {
     const b = el('button', 'agent-option') as HTMLButtonElement
     b.type = 'button'
@@ -469,24 +460,61 @@ function carteChoix(v: Vue, adresse: string, choix: Choix | null): HTMLElement {
     if (o.touche === 'right') b.classList.add('suite')
     // Sans numéros à l'écran, le chiffre ne se tape pas.
     else if (choix.curseur === undefined) b.append(el('kbd', '', o.touche))
-    b.append(el('span', '', o.libelle))
-    b.addEventListener('click', async () => {
+    const discuter = /^chat about this$/i.test(o.libelle)
+    const libelle = o.libre ? 'Écrire une réponse…' : discuter ? 'En parler d’abord' : o.libelle
+    const textes = el('span', 'agent-option-textes')
+    textes.append(el('span', '', libelle))
+    if (o.detail) textes.append(el('span', 'agent-option-detail', o.detail))
+    b.append(textes)
+    const repondre = async (texte?: string): Promise<boolean> => {
       for (const x of c.querySelectorAll('button')) x.disabled = true
       const r = await window.berger.demander<{ erreur?: string }>('berger:agent-choisir', {
         adresse,
         choix,
-        touche: o.touche
+        touche: o.touche,
+        texte
       })
       if (r.erreur) {
         for (const x of c.querySelectorAll('button')) x.disabled = false
         montrerErreur(v, r.erreur)
       } else
         setTimeout(() => c.querySelectorAll('button').forEach((x) => (x.disabled = false)), 3000)
-      if (!r.erreur && /type something|tell claude|chat about/i.test(o.libelle)) ouvrirTerminal()
+      return !r.erreur
+    }
+    b.addEventListener('click', async () => {
+      // La réponse libre s'écrit dans la carte.
+      if (o.libre) return void b.replaceWith(champLibre(repondre))
+      const fait = await repondre()
+      // « En parler d'abord » : Claude attend un message, il s'écrit dans le champ.
+      if (fait && discuter) v.saisie.focus()
+      else if (fait && /tell claude/i.test(o.libelle)) ouvrirTerminal()
     })
     c.append(b)
   }
   return c
+}
+
+// La réponse libre d'une question, écrite dans la carte : ↵ l'envoie.
+function champLibre(repondre: (texte: string) => Promise<boolean>): HTMLElement {
+  const champ = document.createElement('textarea')
+  champ.className = 'agent-option-libre'
+  champ.rows = 1
+  champ.placeholder = 'Ta réponse, puis ↵'
+  champ.addEventListener('input', () => {
+    champ.style.height = 'auto'
+    champ.style.height = `${champ.scrollHeight}px`
+  })
+  champ.addEventListener('keydown', async (ev) => {
+    if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return
+    ev.preventDefault()
+    // Le champ de Claude tient sur une ligne : un retour à la ligne l'enverrait trop tôt.
+    const texte = champ.value.replace(/\s*\n\s*/g, ' ').trim()
+    if (!texte) return
+    champ.disabled = true
+    if (!(await repondre(texte))) champ.disabled = false
+  })
+  requestAnimationFrame(() => champ.focus())
+  return champ
 }
 
 // En tête du fil, comme au lancement de Claude Code : version, modèle et
@@ -876,7 +904,6 @@ function creer(adresse: string): Vue {
   fil.append(v.entete, ...v.attentes.map((a) => a.el))
   vues.set(adresse, v)
   majAnimations(v)
-  racine.classList.toggle('en-pause', !document.hasFocus())
   window.berger.envoyer('berger:agent-suivre', { adresse })
   return v
 }

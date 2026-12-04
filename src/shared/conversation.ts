@@ -267,7 +267,8 @@ export function lireEntrees(
 // numéros, et celle où il est.
 export type Choix = {
   texte: string
-  options: { touche: string; libelle: string; coche?: boolean }[]
+  // `detail` : la description sous l'option ; `libre` : une réponse à écrire soi-même.
+  options: { touche: string; libelle: string; coche?: boolean; detail?: string; libre?: true }[]
   cases?: true
   curseur?: number
 }
@@ -282,13 +283,20 @@ export function lireChoix(ecran: string): Choix | null {
   let t: Groupe | null = null
   let courant: Groupe | null = null
   let fin = -2
+  // La largeur de l'écran : celle de ses traits, sinon de sa plus longue ligne.
+  const largeur = Math.max(...lignes.map((l) => l.length))
   for (const [i, l] of lignes.entries()) {
     const m = option.exec(l)
     if (!m) {
-      // La suite d'une option trop longue, en retrait juste sous elle.
+      // En retrait juste sous une option : la suite d'une option trop longue,
+      // sinon sa description.
       const derniere = courant?.options[courant.options.length - 1]
       if (derniere && i === fin + 1 && /^\s{5,}\S/.test(l)) {
-        derniere.libelle += ` ${l.trim()}`
+        // Coupée : son premier mot ne tenait plus au bout de la ligne d'avant.
+        const coupee = lignes[i - 1].length + 1 + l.trim().split(/\s/)[0].length > largeur
+        if (derniere.detail !== undefined) derniere.detail += ` ${l.trim()}`
+        else if (coupee) derniere.libelle += ` ${l.trim()}`
+        else derniere.detail = l.trim()
         fin = i
       }
       continue
@@ -314,12 +322,26 @@ export function lireChoix(ecran: string): Choix | null {
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .replace(/^\n+|\s+$/g, '')
-  if (!cases) return { texte, options: t.options }
-  // Les réponses libres passent par le terminal.
-  const options = t.options.flatMap(({ touche, libelle }) => {
+  // « Type something. » : une réponse écrite dans la carte.
+  if (!cases)
+    return {
+      texte,
+      options: t.options.map((o) =>
+        /^type something\.?$/i.test(o.libelle) ? { ...o, libre: true as const } : o
+      )
+    }
+  // Avec des cases, les réponses libres passent par le terminal.
+  const options = t.options.flatMap(({ touche, libelle, detail }) => {
     const m = CASE.exec(libelle)
     if (!m || /^type something/i.test(libelle.slice(m[0].length))) return []
-    return [{ touche, libelle: libelle.slice(m[0].length), coche: m[1].trim() !== '' }]
+    return [
+      {
+        touche,
+        libelle: libelle.slice(m[0].length),
+        coche: m[1].trim() !== '',
+        ...(detail ? { detail } : {})
+      }
+    ]
   })
   return options.length ? { texte, options, cases: true } : null
 }

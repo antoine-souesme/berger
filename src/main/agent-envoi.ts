@@ -239,8 +239,20 @@ export async function repondreChoix(
   adresse: string,
   choix: Choix,
   touche: string,
-  ouvrir: OuvrirEnvoi
+  ouvrir: OuvrirEnvoi,
+  texte?: string // une réponse libre, écrite dans l'option « Type something. »
 ): Promise<void> {
+  // Le curseur est sur l'option libre : le texte s'y colle et part avec Entrée
+  // (forcé : Claude attend une réponse, il n'est pas au repos).
+  const ecrireLibre = async (): Promise<void> => {
+    await new Promise((ok) => setTimeout(ok, 300))
+    // La question disparaît dès la réponse partie : rien à vérifier pendant l'envoi.
+    await ecrire(ouvrir, async () => {}, 'terminal.send', {
+      terminal: adresse,
+      text: texte,
+      force: true
+    })
+  }
   const lire = async (): Promise<Choix> => {
     // Claude a pu se fermer en laissant l'ancien choix à l'écran.
     if ((await etatDeClaude(requete, sessionDe, adresse)) !== 'blocked')
@@ -276,10 +288,12 @@ export async function repondreChoix(
       }
       if (ici < 0) throw new Error('Ce choix a changé : vérifie-le.')
     }
+    if (texte !== undefined) return ecrireLibre()
     await ecrire(ouvrir, verifier, 'terminal.keys', { terminal: adresse, keys: ['enter'] })
     return
   }
   await ecrire(ouvrir, verifier, 'terminal.keys', { terminal: adresse, keys: [touche] })
+  if (texte !== undefined) await ecrireLibre()
 }
 
 type FicheShell = { pid: number; foreground?: { pid: number; cwd?: string } | null }
