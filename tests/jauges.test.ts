@@ -73,3 +73,51 @@ test('texteAge : minutes, puis heures, puis jours', () => {
   expect(texteAge(2.5 * 3_600_000)).toBe('il y a 2 h')
   expect(texteAge(50 * 3_600_000)).toBe('il y a 2 j')
 })
+
+// Depuis 2.1.336, `used_percentage` du contexte compte jusqu'au seuil du résumé
+// automatique : la jauge se calcule sur la taille du contexte, le seuil est un trait.
+const ligne = (o: object = {}): string =>
+  json({
+    model: { id: 'claude-opus-5-5', display_name: 'Opus 5.5' },
+    context_window: {
+      total_input_tokens: 93_287,
+      context_window_size: 1_000_000,
+      used_percentage: 16,
+      ...o
+    }
+  })
+const reglage = (o: object): string => json(o)
+
+test('lireJauges : contexte rapporté à sa taille, seuil lu dans les réglages du modèle', () => {
+  const j = lireJauges(ligne(), T, T, [
+    reglage({ modelSettings: { 'claude-opus-5-5': { autoCompactWindow: 600_000 } } })
+  ])
+  expect(j.contexte).toEqual({ pct: 9.3287, remise: null, age: 0, seuil: 60 })
+})
+
+test('lireJauges : le dernier réglage l’emporte, réglage général ou du modèle', () => {
+  const r = [
+    reglage({ modelSettings: { 'claude-opus-5-5': { autoCompactWindow: 600_000 } } }),
+    reglage({ autoCompactWindow: 400_000 }),
+    reglage({ modelSettings: { 'claude-sonnet-5-5': { autoCompactWindow: 200_000 } } })
+  ]
+  expect(lireJauges(ligne(), T, T, r).contexte?.seuil).toBe(40)
+  expect(lireJauges(ligne(), T, T, ['abîmé', ...r.slice(0, 1)]).contexte?.seuil).toBe(60)
+})
+
+test('lireJauges : résumé automatique coupé, pas de trait', () => {
+  const r = [
+    reglage({ modelSettings: { 'claude-opus-5-5': { autoCompactWindow: 600_000 } } }),
+    reglage({ autoCompactEnabled: false })
+  ]
+  expect(lireJauges(ligne(), T, T, r).contexte?.seuil).toBeUndefined()
+})
+
+test('lireJauges : sans réglage, seuil déduit du pourcentage de Claude Code', () => {
+  expect(lireJauges(ligne(), T, T).contexte?.seuil).toBeCloseTo(58.3, 1)
+  // Trop peu rempli pour une déduction juste, ou ancien calcul sur toute la taille.
+  expect(
+    lireJauges(ligne({ total_input_tokens: 9_000, used_percentage: 1 }), T, T).contexte?.seuil
+  ).toBeUndefined()
+  expect(lireJauges(ligne({ used_percentage: 9 }), T, T).contexte?.seuil).toBeUndefined()
+})

@@ -229,6 +229,24 @@ export function lireEntrees(
         resume = { id, texte: noteResume(meta, avant && moment ? moment - avant : 0) }
         if (estObj(meta) && meta['trigger'] === 'auto') noterResume()
       }
+      // Ce que Claude Code écrit en gris dans le terminal (commande inconnue,
+      // résumé automatique abandonné…). « Compacted while idle » double la note
+      // du résumé, déjà posée.
+      if (e['subtype'] === 'informational') {
+        const texte = chaine(e['content']).trim()
+        // Une commande inconnue n'est pas écrite au journal : posée ici, elle
+        // confirme le message envoyé, et sa note vient après.
+        const inconnue = /^Unknown command: (\/\S+?)\.?(\s|$)/.exec(texte)?.[1]
+        if (inconnue)
+          poser({
+            id: `${id}-commande`,
+            type: 'moi',
+            texte: inconnue,
+            images: 0,
+            commande: inconnue
+          })
+        if (texte && !/^Compacted while idle\b/.test(texte)) poser({ id, type: 'note', texte })
+      }
       continue
     }
     const message = e['message']
