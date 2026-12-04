@@ -943,7 +943,7 @@ function majTravail(v: Vue, adresse: string): void {
     .join(' · ')
 }
 
-// Les tours finis se replient ; le message épinglé suit ce qui a bougé.
+// Les réponses des tours finis ont leur pied ; le message épinglé suit ce qui a bougé.
 function majTours(v: Vue, adresse: string): void {
   const travaille = relances.has(adresse) || etat().vue.terminaux[adresse]?.agent === 'travail'
   v.travaille = travaille
@@ -1114,8 +1114,6 @@ function creer(adresse: string): Vue {
     ev.preventDefault()
     v.epingle.aller(ev.key === 'ArrowUp' ? -1 : 1)
   })
-  // La recherche a trouvé dans un tour replié : il s'ouvre.
-  fil.addEventListener('agent-montrer', (ev) => v.tours.ouvrirDe(ev.target as Node))
   // Échap coupe Claude, sauf s'il ferme d'abord une liste ou la recherche.
   racine.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape' || ev.defaultPrevented || ev.isComposing) return

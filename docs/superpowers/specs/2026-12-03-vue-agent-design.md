@@ -238,16 +238,12 @@ seulement en gris.
    aérées, tableaux encadrés qui défilent dans leur cadre, citations sur fond
    léger, code dans le texte sur fond léger. La conversation (fil, champ et ce
    qui l'entoure) tient dans 760 px de large, centrée.
-2. Un tour fini (un message d'Antoine suivi plus tard d'un autre, ou Claude au
-   repos) dont la réponse se termine par du texte : tout le travail avant ce
-   texte se replie en une ligne grise « A travaillé 1 min 12 s · 7 étapes ·
-   2 fichiers +18 −4 », de la taille du texte. Un clic le rouvre ; rouvert à la
-   main, il le reste. La recherche (⌘F) rouvre le tour qui cache ce qu'elle
-   trouve. Les notes restent visibles.
-3. Le travail (outils, groupes, modifications) en gris et un peu plus petit.
-   Les actions gardent leur carte encadrée (demandé le 4 décembre 2026 : le
-   trait vertical sans carte de la maquette est abandonné).
-4. Sous la réponse d'un tour fini, au survol : heure, durée du tour, modèle,
+2. Abandonné le 4 décembre 2026 (essayé, pas aimé) : le travail d'un tour fini
+   ne se replie pas, tout reste affiché.
+3. Abandonné le 4 décembre 2026 : les actions gardent exactement leur style
+   d'avant (carte encadrée, taille et couleur du texte).
+4. Sous la réponse d'un tour fini (un message d'Antoine suivi plus tard d'un
+   autre, ou Claude au repos ; la réponse : les textes qui terminent le tour), au survol : heure, durée du tour, modèle,
    tokens écrits par Claude dans le tour, et « Copier la réponse » (le texte de
    la réponse finale, en Markdown).
 5. Le message d'Antoine dont on lit la suite reste épinglé en haut du fil quand

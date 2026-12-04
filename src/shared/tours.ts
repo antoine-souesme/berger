@@ -1,6 +1,5 @@
 // Règles pures des tours de la vue agent : un message d'Antoine, le travail de
-// Claude, puis sa réponse finale. Un tour fini replie son travail en une ligne,
-// et sa réponse porte un pied (heure, durée, modèle, tokens).
+// Claude, puis sa réponse finale, qui porte un pied (heure, durée, modèle, tokens).
 import type { Element } from './conversation'
 import { dureeTour, texteJetons } from './activite'
 import { estModification } from './groupes-actions'
@@ -71,23 +70,8 @@ export function bilanTour(moi: Element | null, autres: Element[]): Bilan {
   }
 }
 
-const compte = (n: number, un: string, plusieurs: string): string =>
-  `${n} ${n > 1 ? plusieurs : un}`
-
 const duree = (b: Bilan): string | null =>
   b.debut && b.fin && b.fin >= b.debut ? dureeTour(b.fin - b.debut) : null
-
-// « A travaillé 1 min 12 s · 7 étapes · 2 fichiers » ; les +/− à part, en couleur.
-export function resumeTour(b: Bilan): string {
-  const d = duree(b)
-  return [
-    d ? `A travaillé ${d}` : 'A travaillé',
-    b.etapes ? compte(b.etapes, 'étape', 'étapes') : null,
-    b.fichiers ? compte(b.fichiers, 'fichier', 'fichiers') : null
-  ]
-    .filter(Boolean)
-    .join(' · ')
-}
 
 // « 14:32 · 1 min 12 s · Opus 5.5 · 18,4 k tokens »
 export function piedReponse(b: Bilan, finReponse: number | null): string {

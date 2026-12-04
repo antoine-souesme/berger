@@ -1,15 +1,10 @@
-// Les tours de la conversation : un tour fini replie son travail en une ligne
-// (« A travaillé 1 min 12 s · 7 étapes · 2 fichiers +18 −4 »), et sa réponse
-// porte un pied, montré au survol (heure, durée, modèle, tokens, copier).
+// Les tours de la conversation : la réponse d'un tour fini porte un pied,
+// montré au survol (heure, durée, modèle, tokens, copier).
 import type { Element } from '../../shared/conversation'
-import { bilanTour, decouperTours, piedReponse, resumeTour, type Sorte } from '../../shared/tours'
+import { bilanTour, decouperTours, piedReponse, type Sorte } from '../../shared/tours'
 import { icone } from './icones'
 
-export type Tours = {
-  maj: (travaille: boolean) => void
-  // Ce nœud est caché dans un tour replié : le tour s'ouvre (recherche).
-  ouvrirDe: (n: Node) => void
-}
+export type Tours = { maj: (travaille: boolean) => void }
 
 const el = (balise: string, classe: string, texte = ''): HTMLElement => {
   const e = document.createElement(balise)
@@ -20,8 +15,7 @@ const el = (balise: string, classe: string, texte = ''): HTMLElement => {
 
 function sorteDe(n: HTMLElement): Sorte | null {
   const c = n.classList
-  if (c.contains('en-attente') || c.contains('agent-tour') || c.contains('agent-pied-reponse'))
-    return null
+  if (c.contains('en-attente') || c.contains('agent-pied-reponse')) return null
   if (c.contains('agent-moi')) return n.hidden ? null : 'moi'
   if (c.contains('agent-texte')) return 'texte'
   if (c.contains('agent-note')) return 'note'
@@ -38,33 +32,7 @@ const idsDe = (n: HTMLElement): string[] =>
   )
 
 export function creerTours(fil: HTMLElement, elements: Map<string, Element>): Tours {
-  const ouverts = new Set<string>() // rouverts à la main
-  const resumes = new Map<string, HTMLButtonElement>()
   const pieds = new Map<string, HTMLElement>()
-
-  const appliquer = (cle: string): void => {
-    const ouvert = ouverts.has(cle)
-    for (const n of fil.querySelectorAll<HTMLElement>(`:scope > [data-travail="${cle}"]`))
-      n.classList.toggle('tour-replie', !ouvert)
-    const r = resumes.get(cle)
-    r?.setAttribute('aria-expanded', String(ouvert))
-    r?.classList.toggle('ouvert', ouvert)
-  }
-
-  const creerResume = (cle: string): HTMLButtonElement => {
-    const b = document.createElement('button')
-    b.type = 'button'
-    b.className = 'agent-tour'
-    const chevron = icone('chevron-right', 'currentColor', 13)
-    chevron.classList.add('chevron')
-    b.append(chevron, el('span', 'agent-tour-texte'), el('span', 'agent-comptes-diff'))
-    b.addEventListener('click', () => {
-      if (ouverts.has(cle)) ouverts.delete(cle)
-      else ouverts.add(cle)
-      appliquer(cle)
-    })
-    return b
-  }
 
   const creerPied = (cle: string): HTMLElement => {
     const p = el('div', 'agent-pied-reponse')
@@ -111,34 +79,6 @@ export function creerTours(fil: HTMLElement, elements: Map<string, Element>): To
         .flatMap((id) => (elements.has(id) ? [elements.get(id)!] : []))
       const bilan = bilanTour(elements.get(cle) ?? null, autres)
       for (const n of travail) delete n.dataset['reponse']
-      for (const n of reponse) {
-        delete n.dataset['travail']
-        n.classList.remove('tour-replie')
-      }
-      // Le travail se replie derrière sa ligne.
-      const replier = fini && travail.length > 0 && reponse.length > 0
-      let r = resumes.get(cle)
-      if (replier) {
-        if (!r) {
-          r = creerResume(cle)
-          resumes.set(cle, r)
-        }
-        if (r.nextElementSibling !== travail[0]) travail[0].before(r)
-        r.querySelector('.agent-tour-texte')!.textContent = resumeTour(bilan)
-        r.querySelector('.agent-comptes-diff')!.replaceChildren(
-          ...(bilan.plus ? [el('span', 'plus', `+${bilan.plus}`)] : []),
-          ...(bilan.moins ? [el('span', 'moins', `−${bilan.moins}`)] : [])
-        )
-        for (const n of travail) n.dataset['travail'] = cle
-        appliquer(cle)
-      } else {
-        r?.remove()
-        resumes.delete(cle)
-        for (const n of travail) {
-          delete n.dataset['travail']
-          n.classList.remove('tour-replie')
-        }
-      }
       // Le pied de la réponse, après son dernier texte.
       let p = pieds.get(cle)
       if (fini && reponse.length) {
@@ -160,11 +100,6 @@ export function creerTours(fil: HTMLElement, elements: Map<string, Element>): To
       }
     })
     // Les tours partis (ménage du fil, conversation remise à zéro).
-    for (const [cle, r] of resumes)
-      if (!vus.has(cle)) {
-        r.remove()
-        resumes.delete(cle)
-      }
     for (const [cle, p] of pieds)
       if (!vus.has(cle)) {
         p.remove()
@@ -189,16 +124,5 @@ export function creerTours(fil: HTMLElement, elements: Map<string, Element>): To
   })
   fil.addEventListener('mouseleave', () => survoler(null))
 
-  return {
-    maj,
-    ouvrirDe: (n) => {
-      const replie = (n instanceof HTMLElement ? n : n.parentElement)?.closest<HTMLElement>(
-        '.tour-replie'
-      )
-      const cle = replie?.dataset['travail']
-      if (!cle) return
-      ouverts.add(cle)
-      appliquer(cle)
-    }
-  }
+  return { maj }
 }

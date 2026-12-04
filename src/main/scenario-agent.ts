@@ -1002,7 +1002,7 @@ async function groupes(x: Outils): Promise<void> {
   await x.capture('groupe-deplie')
 }
 
-// Lisibilité (spec, point 13) : tour fini replié, pied de la réponse, réponse
+// Lisibilité (spec, point 13) : pied de la réponse, réponse
 // mise en forme, commande échouée ouverte, réflexion, message épinglé.
 async function lisibilite(x: Outils): Promise<void> {
   for (const f of ['un', 'deux']) writeFileSync(join(x.dossier, `${f}.txt`), `${f}\n`)
@@ -1022,19 +1022,13 @@ async function lisibilite(x: Outils): Promise<void> {
   await x.pause(800)
   const releve = (): Promise<string> =>
     x.panneau<string>(`JSON.stringify({
-      tour: P.querySelector('.agent-tour')?.innerText,
-      replies: P.querySelectorAll('.agent-fil > .tour-replie').length,
       pied: P.querySelector('.agent-pied-reponse .agent-pied-infos')?.innerText,
       reflexions: [...P.querySelectorAll('.agent-reflexion')].map((r) => r.innerText),
       echec: [...P.querySelectorAll('.agent-outil')].filter((o) => o.querySelector('.sortie-echec')).map((o) => [o.querySelector('summary').innerText, o.querySelector('details').open]),
       largeur: P.querySelector('.agent-texte')?.getBoundingClientRect().width
     })`)
-  x.note(`replié : ${await releve()}`)
-  await x.capture('lisibilite-replie')
-  await x.cliquer('.agent-tour')
-  await x.pause(400)
-  x.note(`ouvert : ${await releve()}`)
-  await x.capture('lisibilite-ouvert')
+  x.note(`fini : ${await releve()}`)
+  await x.capture('lisibilite-fini')
   await x.panneau(
     `(() => { const t = [...P.querySelectorAll('.agent-texte')].at(-1); t.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); return 1 })()`
   )

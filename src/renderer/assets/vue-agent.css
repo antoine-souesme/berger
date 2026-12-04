@@ -1684,12 +1684,9 @@
   border-top: 1px solid var(--bord);
 }
 
-/* 3. Le travail : les actions gardent leur carte, en gris et un peu plus petit. */
-.agent-fil > :is(.agent-outil, .agent-groupe, .agent-modifs, .agent-reflexion) {
+/* La réflexion, en gris. */
+.agent-reflexion {
   color: var(--gris-clair);
-}
-.agent-fil > :is(.agent-outil, .agent-groupe, .agent-modifs) {
-  font-size: 0.92em;
 }
 
 /* 7. La réflexion : une ligne grise, de la taille du texte. */
@@ -1723,38 +1720,6 @@
   border-left: 1px solid var(--bord);
   font-style: italic;
   white-space: pre-wrap;
-}
-
-/* 2. Un tour fini : son travail replié derrière une ligne grise. */
-.agent-tour {
-  align-self: flex-start;
-  max-width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 2px 0;
-  border: 0;
-  background: none;
-  color: var(--gris-clair);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.agent-tour:hover {
-  color: var(--vif);
-}
-.agent-tour .chevron {
-  flex-shrink: 0;
-  transition: transform 150ms ease-out;
-}
-.agent-tour.ouvert .chevron {
-  transform: rotate(90deg);
-}
-.agent-tour .agent-comptes-diff {
-  font-size: inherit;
-}
-.agent-fil > .tour-replie {
-  display: none !important;
 }
 
 /* 4. Le pied d'une réponse, au survol. */

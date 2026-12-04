@@ -6,7 +6,6 @@ import {
   dureeCommande,
   nomModele,
   piedReponse,
-  resumeTour,
   sortieCommande,
   texteReflexion
 } from '../src/shared/tours'
@@ -92,7 +91,6 @@ test('le journal donne heures, modèle, tokens et réflexion', () => {
   const b = bilanTour(e[0], e.slice(1))
   expect(b).toMatchObject({ etapes: 1, jetons: 120, modele: 'claude-opus-5-5' })
   expect(b.fin! - b.debut!).toBe(15000)
-  expect(resumeTour(b)).toBe('A travaillé 15 s · 1 étape')
   expect(piedReponse(b, null)).toBe('15 s · Opus 5.5 · 120 tokens')
 })
 
@@ -115,7 +113,6 @@ test('le bilan compte les fichiers modifiés, sans les échecs', () => {
     modif('d', '/x/c.ts', 9, true)
   ])
   expect(b).toMatchObject({ etapes: 4, fichiers: 2, plus: 10, moins: 3 })
-  expect(resumeTour(b)).toBe('A travaillé · 4 étapes · 2 fichiers')
 })
 
 test('noms des modèles', () => {
