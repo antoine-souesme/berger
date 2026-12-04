@@ -59,6 +59,9 @@
   flex-direction: column;
   gap: 20px;
 }
+.agent-fil:not(.defile) {
+  scrollbar-width: none;
+}
 .agent-fil > * {
   flex-shrink: 0;
   min-width: 0;

@@ -741,6 +741,16 @@ function creer(adresse: string): Vue {
       v.haut = fil.scrollTop
     }
   })
+  // La barre de défilement ne se montre que quand on fait défiler soi-même : macOS
+  // l'affichait à chaque message, quand le fil descend tout seul.
+  let barre = 0
+  const montrerBarre = (): void => {
+    fil.classList.add('defile')
+    clearTimeout(barre)
+    barre = window.setTimeout(() => fil.classList.remove('defile'), 1500)
+  }
+  fil.addEventListener('wheel', montrerBarre, { passive: true })
+  fil.addEventListener('keydown', montrerBarre)
   new ResizeObserver(() => descendre(v)).observe(fil)
   brancherCopie(racine, saisie)
   // Un lien ne remplace jamais la fenêtre.
