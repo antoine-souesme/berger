@@ -1,5 +1,11 @@
 import { expect, test, vi } from 'vitest'
-import { arreterTour, envoyerMessage, lancerClaude, repondreChoix } from '../src/main/agent-envoi'
+import {
+  arreterTour,
+  envoyerMessage,
+  lancerClaude,
+  repondreChoix,
+  reprendreFile
+} from '../src/main/agent-envoi'
 import { lireChoix } from '../src/shared/conversation'
 
 // Un core simulé : rend les réponses données et note les appels.
@@ -36,6 +42,23 @@ test('envoyerMessage : le core ne tape que si l’état est toujours celui qu’
   })
   await envoyerMessage(c.requete, async () => ({ dossier: '/c', id: 's' }), 't1', 'Salut', c.ouvrir)
   expect(c.appels.at(-1)).toEqual(['terminal.send', { terminal: 't1', text: 'Salut', if: 'idle' }])
+})
+
+test('envoyerMessage : des messages envoyés coup sur coup partent dans l’ordre', async () => {
+  const envoyes: string[] = []
+  let lectures = 0
+  const requete = (async (methode: string, params: { text?: string }) => {
+    // Le premier message attend plus longtemps sa vérification que le second.
+    if (methode === 'terminal.get') {
+      if (lectures++ === 0) await new Promise((ok) => setTimeout(ok, 30))
+      return { foreground: { pid: 7 }, status: { state: 'working' } }
+    }
+    if (methode === 'terminal.send') envoyes.push(params.text!)
+    return {}
+  }) as unknown as <T>(m: string, p: object) => Promise<T>
+  const ouvrir = async () => ({ requete, fermer: () => {} })
+  await Promise.all(['A', 'B', 'C'].map((t) => envoyerMessage(requete, SESSION, 't1', t, ouvrir)))
+  expect(envoyes).toEqual(['A', 'B', 'C'])
 })
 
 test('envoyerMessage : un état inconnu n’est jamais tapé à l’aveugle', async () => {
@@ -179,4 +202,37 @@ test('repondreChoix : des cases, « → » passe à la suite', async () => {
   await expect(
     repondreChoix(c.requete, SESSION, 't1', lireChoix(text)!, '9', c.ouvrir)
   ).rejects.toThrow('Choix inconnu')
+})
+
+const TRAIT = '─'.repeat(60)
+const avecChamp = (...l: string[]): { text: string } => ({
+  text: [TRAIT, ...l, TRAIT, '  ⏵⏵ auto mode on'].join('\n')
+})
+
+function coreFile(etat: string) {
+  const touches: string[] = []
+  let champ = ['❯ Press up to edit queued messages']
+  const requete = (async (methode: string, params: { keys?: string[] }) => {
+    if (methode === 'terminal.get') return { foreground: { pid: 7 }, status: { state: etat } }
+    if (methode === 'terminal.read') return avecChamp(...champ)
+    if (methode === 'terminal.keys') {
+      touches.push(...params.keys!)
+      if (params.keys![0] === 'up') champ = ['❯ Réponds A', '  Réponds B']
+      else champ = ['❯ ']
+    }
+    return {}
+  }) as unknown as <T>(m: string, p: object) => Promise<T>
+  return { requete, touches, ouvrir: async () => ({ requete, fermer: () => {} }) }
+}
+
+test('reprendreFile : les messages reviennent et le champ de Claude est vidé', async () => {
+  const c = coreFile('working')
+  expect(await reprendreFile(c.requete, SESSION, 't1', c.ouvrir)).toBe('Réponds A\nRéponds B')
+  expect(c.touches).toEqual(['up', 'ctrl+u', 'backspace', 'ctrl+u', 'backspace'])
+})
+
+test('reprendreFile : Claude a fini, ↑ n’est jamais tapé', async () => {
+  const c = coreFile('idle')
+  await expect(reprendreFile(c.requete, SESSION, 't1', c.ouvrir)).rejects.toThrow('déjà parti')
+  expect(c.touches).toEqual([])
 })

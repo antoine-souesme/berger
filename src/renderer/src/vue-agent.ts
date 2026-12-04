@@ -20,13 +20,14 @@ import type { Mode } from '../../shared/ecran-agent'
 import { comptesDiff, creerDiff } from './agent-diff'
 import { creerRecherche, type RechercheAgent } from './agent-recherche'
 import { creerJoints, type Joints } from './agent-fichiers'
+import { dessinOutil, majGroupeDe, marqueFin, nettoyerGroupes, rangerOutil } from './agent-groupes'
 import { etat, ouvrirChemins, redessiner } from './etat'
-import { icone, momentane, roue } from './icones'
+import { icone, momentane } from './icones'
 import { copierSelection } from './terminal'
 
 // Un message envoyé que Claude n'a pas encore pris. Ses fichiers : le journal
 // peut les montrer autrement que leurs chemins (`[Image #1]`).
-type Attente = { texte: string; fichiers: boolean; el: HTMLElement }
+type Attente = { texte: string; chemins: string[]; fichiers: boolean; el: HTMLElement }
 
 type Outil = Extract<Element, { type: 'outil' }>
 
@@ -142,20 +143,6 @@ export function basculeVue(adresse: string): HTMLElement {
   return g
 }
 
-const ICONES_OUTILS: Record<string, string> = {
-  Bash: 'terminal',
-  Read: 'file',
-  Edit: 'pencil',
-  Write: 'file-plus',
-  Grep: 'search',
-  Glob: 'search',
-  WebSearch: 'globe',
-  WebFetch: 'globe',
-  Agent: 'bot',
-  Task: 'bot',
-  Skill: 'puzzle'
-}
-
 // Le bouton de copie d'un bloc de code ; hors du bloc, qui défile.
 function poserCopie(pre: HTMLElement): void {
   const boite = el('div', 'agent-code')
@@ -202,18 +189,11 @@ function remplir(n: HTMLElement, e: Element): void {
   }
 }
 
-function marqueFin(e: Outil): SVGElement {
-  if (e.resultat === null) return roue('var(--jaune)')
-  const svg = e.erreur ? icone('x', 'var(--rouge)', 13) : icone('check', 'var(--vert)', 13)
-  for (const p of svg.querySelectorAll('path')) p.setAttribute('pathLength', '1')
-  return svg
-}
-
 // Un outil déjà dessiné n'est pas refait : sinon ses animations repartiraient.
 function remplirOutil(n: HTMLElement, e: Outil): void {
   const deja = n.querySelector<HTMLElement>('.agent-fin')
   if (!deja) {
-    const dessin = ICONES_OUTILS[e.nom] ?? 'wrench'
+    const dessin = dessinOutil(e.nom)
     n.className = 'agent-outil'
     n.dataset['icone'] = dessin
     const d = document.createElement('details')
@@ -345,21 +325,26 @@ function recevoir(
   )
   for (const e of m.elements) {
     let n = v.noeuds.get(e.id)
+    let neuf = false
     if (!n) {
-      n = document.createElement('div')
+      // Le message envoyé d'ici est arrivé : sa bulle d'attente devient le
+      // message, sans disparaître ni réapparaître.
+      const i =
+        e.type === 'moi' && recents.has(e) ? v.attentes.findIndex((a) => arrive(a, e.texte)) : -1
+      const bulle = i >= 0 ? v.attentes.splice(i, 1)[0].el : null
+      neuf = !bulle
+      n = bulle ?? document.createElement('div')
       v.noeuds.set(e.id, n)
-      if (e.type === 'moi' && recents.has(e)) {
-        // Le message envoyé d'ici est arrivé : sa bulle d'attente s'en va.
-        const i = v.attentes.findIndex((a) => arrive(a, e.texte))
-        if (i >= 0) v.attentes.splice(i, 1)[0].el.remove()
-      }
       const premiere = v.attentes[0]?.el
       if (premiere) v.fil.insertBefore(n, premiere)
-      else v.fil.append(n)
+      else if (!bulle) v.fil.append(n)
     }
-    const neuf = !n.className
     remplir(n, e)
     v.elements.set(e.id, e)
+    if (e.type === 'outil') {
+      if (neuf) rangerOutil(n, e, v.elements)
+      else majGroupeDe(n, v.elements)
+    }
     if (neuf && !m.remise) animerArrivee(n)
   }
   majTravail(v, adresse)
@@ -369,6 +354,7 @@ function recevoir(
     v.elements.delete(id)
     n.remove()
   }
+  nettoyerGroupes(v.fil, v.elements)
   const carte = m.bloque ? JSON.stringify(m.choix) : null
   if (carte !== v.choix) {
     v.choix = carte
@@ -457,6 +443,7 @@ async function envoyerMessage(v: Vue, adresse: string): Promise<void> {
   const noms = chemins.map((c) => c.slice(c.lastIndexOf('/') + 1)).join(', ')
   const attente: Attente = {
     texte,
+    chemins,
     fichiers: chemins.length > 0,
     el: el('div')
   }
@@ -465,6 +452,7 @@ async function envoyerMessage(v: Vue, adresse: string): Promise<void> {
   attente.el.classList.add('en-attente')
   v.attentes.push(attente)
   v.fil.append(attente.el)
+  animerArrivee(attente.el)
   v.bas = true
   descendre(v)
   const r = await window.berger.demander<{ erreur?: string }>('berger:agent-envoyer', {
@@ -490,6 +478,39 @@ async function envoyerMessage(v: Vue, adresse: string): Promise<void> {
   }
 }
 
+async function reprendreFile(v: Vue, adresse: string): Promise<void> {
+  if (v.el.classList.contains('reprend')) return
+  v.el.classList.add('reprend')
+  const r = await window.berger.demander<{ texte?: string; erreur?: string }>(
+    'berger:agent-reprendre',
+    { adresse }
+  )
+  v.el.classList.remove('reprend')
+  if (r.erreur || r.texte === undefined) return montrerErreur(v, r.erreur ?? 'Rien à reprendre.')
+  const repris = serrer(r.texte)
+  const revenus = v.attentes.filter((a) =>
+    a.texte ? repris.includes(serrer(a.texte)) : a.chemins.some((c) => repris.includes(serrer(c)))
+  )
+  for (const a of revenus) {
+    v.attentes.splice(v.attentes.indexOf(a), 1)
+    a.el.remove()
+  }
+  const brouillon: Brouillon = revenus.length
+    ? {
+        texte: revenus
+          .map((a) => a.texte)
+          .filter(Boolean)
+          .join('\n'),
+        chemins: revenus.flatMap((a) => a.chemins)
+      }
+    : { texte: r.texte, chemins: [] }
+  poserBrouillon(v, {
+    texte: [brouillon.texte, v.saisie.value].filter(Boolean).join('\n'),
+    chemins: ajouterSansDoublon(brouillon.chemins, v.joints.chemins())
+  })
+  v.saisie.focus()
+}
+
 function poserBrouillon(v: Vue, b: Brouillon): void {
   v.saisie.value = b.texte
   v.joints.poser(b.chemins)
@@ -499,7 +520,7 @@ function poserBrouillon(v: Vue, b: Brouillon): void {
 // La ligne « Réfléchit · 12 s », avec ses trois points.
 function creerTravail(): Vue['travail'] {
   const ligne = el('div', 'agent-travail')
-  ligne.hidden = true
+  ligne.classList.add('fermee')
   const points = el('span', 'agent-points')
   points.append(el('span'), el('span'), el('span'))
   const action = el('span')
@@ -510,13 +531,28 @@ function creerTravail(): Vue['travail'] {
 
 // L'agent travaille : la lueur, l'action en cours et la durée du tour (une
 // autorisation donnée au milieu ne la remet pas à zéro).
+// Pendant que la ligne de travail s'ouvre ou se ferme, la conversation reste
+// collée en bas au lieu d'être recouverte.
+function suivreLeBas(v: Vue): void {
+  const fin = performance.now() + 300
+  const pas = (): void => {
+    descendre(v)
+    if (performance.now() < fin) requestAnimationFrame(pas)
+  }
+  requestAnimationFrame(pas)
+}
+
 function majTravail(v: Vue, adresse: string): void {
   const t = etat().vue.terminaux[adresse]
   const travaille = t?.agent === 'travail'
   if (travaille) v.debutTour ??= t.depuis ?? Date.now()
   else if (t?.agent !== 'attente') v.debutTour = null
   v.arreter.hidden = !travaille
-  v.travail.el.hidden = !travaille
+  // Pas l'attribut hidden : il la ferait disparaître d'un coup.
+  if (v.travail.el.classList.contains('fermee') === travaille) {
+    v.travail.el.classList.toggle('fermee', !travaille)
+    suivreLeBas(v)
+  }
   v.el.classList.toggle('au-travail', travaille)
   if (!travaille) return
   v.travail.action.textContent = activite([...v.elements.values()])
@@ -591,6 +627,20 @@ function creer(adresse: string): Vue {
   saisie.addEventListener('input', () => v.commandes.maj())
   saisie.addEventListener('keydown', (ev) => {
     if (v.commandes.touche(ev)) return
+    // ↑ dans un champ vide : les messages en attente reviennent pour être repris.
+    if (
+      ev.key === 'ArrowUp' &&
+      !ev.shiftKey &&
+      !ev.metaKey &&
+      !ev.altKey &&
+      !saisie.value &&
+      !v.joints.chemins().length &&
+      v.attentes.length
+    ) {
+      ev.preventDefault()
+      void reprendreFile(v, adresse)
+      return
+    }
     if (
       (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') &&
       !ev.shiftKey &&
