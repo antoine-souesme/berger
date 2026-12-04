@@ -212,6 +212,7 @@ export async function jouerAgent(o: {
       if (etapes.includes('depots')) await depots(outils)
       if (etapes.includes('fichiers')) await fichiers(outils)
       if (etapes.includes('file')) await file(outils)
+      if (etapes.includes('groupes')) await groupes(outils)
       // En dernier : Claude s'y ferme.
       if (etapes.includes('base')) await base(outils)
     }
@@ -624,6 +625,41 @@ async function frappe(x: Outils): Promise<void> {
 
 // Une modification de deux passages éloignés, puis un long fichier créé ; un clic
 // sur une ligne ouvre l'éditeur à cet endroit (en dernier).
+// Des lectures à la suite : une seule carte repliée, qui dit combien et de
+// quelles sortes, puis qui s'ouvre au clic.
+async function groupes(x: Outils): Promise<void> {
+  for (const f of ['un', 'deux', 'trois', 'quatre'])
+    writeFileSync(join(x.dossier, `${f}.txt`), `${f}\n`)
+  await x.ecrire(
+    'Avec l’outil Read, lis un.txt, puis deux.txt, puis trois.txt, puis quatre.txt, un appel à la fois, puis avec Glob cherche *.txt. Ensuite réponds seulement FINI.'
+  )
+  let vu = ''
+  for (let i = 0; i < 60 && !vu; i++) {
+    await x.pause(500)
+    vu = await x.panneau<string>(
+      `P.querySelector('.agent-groupe.en-cours > details > summary')?.innerText ?? ''`
+    )
+  }
+  x.note(`groupe au travail : ${JSON.stringify(vu)}`)
+  await x.attendre(
+    'réponse finie',
+    `[...P.querySelectorAll('.agent-texte')].some((t) => t.innerText.includes('FINI'))`,
+    120_000
+  )
+  await x.repos()
+  x.note(
+    `groupes : ${await x.panneau(`JSON.stringify([...P.querySelectorAll('.agent-groupe')].map((g) => [g.querySelector('summary').innerText, g.querySelectorAll('.agent-groupe-liste > .agent-outil').length, g.querySelector('details').open]))`)}`
+  )
+  x.note(
+    `actions seules : ${await x.panneau(`P.querySelectorAll('.agent-fil > .agent-outil:not(.agent-groupe)').length`)}`
+  )
+  await x.capture('groupe-replie')
+  await x.cliquer('.agent-groupe > details > summary')
+  await x.pause(400)
+  x.note(`ouvert : ${await x.panneau(`P.querySelector('.agent-groupe details').open`)}`)
+  await x.capture('groupe-deplie')
+}
+
 async function diffs(x: Outils): Promise<void> {
   const l = Array.from({ length: 60 }, (_, i) => `export const valeur${i} = ${i} // numéro ${i}`)
   l[10] = 'export function saluer(nom: string): string {\n\treturn "Bonjour " + nom\n}'

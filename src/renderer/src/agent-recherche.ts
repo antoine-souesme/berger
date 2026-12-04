@@ -41,8 +41,12 @@ export function creerRecherche(fil: HTMLElement, rendreClavier: () => void): Rec
     CSS.highlights.set(ICI, new Highlight(...(r ? [r] : [])))
     if (!r || !aller) return
     const n = r.startContainer.parentElement!
-    // Un outil replié s'ouvre, sauf si le texte est dans son titre.
-    if (!n.closest('summary')) n.closest('details')?.setAttribute('open', '')
+    // Les plis qui le cachent s'ouvrent (un groupe, puis l'outil), sauf celui
+    // dont le texte est le titre.
+    for (let d = n.closest('details'); d; d = d.parentElement?.closest('details') ?? null) {
+      const titre = d.querySelector(':scope > summary')
+      if (!titre?.contains(n)) d.open = true
+    }
     n.scrollIntoView({ block: 'center' })
   }
   const chercher = (aller: boolean): void => {

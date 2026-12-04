@@ -20,8 +20,9 @@ import type { Mode } from '../../shared/ecran-agent'
 import { comptesDiff, creerDiff } from './agent-diff'
 import { creerRecherche, type RechercheAgent } from './agent-recherche'
 import { creerJoints, type Joints } from './agent-fichiers'
+import { dessinOutil, majGroupeDe, marqueFin, nettoyerGroupes, rangerOutil } from './agent-groupes'
 import { etat, ouvrirChemins, redessiner } from './etat'
-import { icone, momentane, roue } from './icones'
+import { icone, momentane } from './icones'
 import { copierSelection } from './terminal'
 
 // Un message envoyé que Claude n'a pas encore pris. Ses fichiers : le journal
@@ -142,20 +143,6 @@ export function basculeVue(adresse: string): HTMLElement {
   return g
 }
 
-const ICONES_OUTILS: Record<string, string> = {
-  Bash: 'terminal',
-  Read: 'file',
-  Edit: 'pencil',
-  Write: 'file-plus',
-  Grep: 'search',
-  Glob: 'search',
-  WebSearch: 'globe',
-  WebFetch: 'globe',
-  Agent: 'bot',
-  Task: 'bot',
-  Skill: 'puzzle'
-}
-
 // Le bouton de copie d'un bloc de code ; hors du bloc, qui défile.
 function poserCopie(pre: HTMLElement): void {
   const boite = el('div', 'agent-code')
@@ -202,18 +189,11 @@ function remplir(n: HTMLElement, e: Element): void {
   }
 }
 
-function marqueFin(e: Outil): SVGElement {
-  if (e.resultat === null) return roue('var(--jaune)')
-  const svg = e.erreur ? icone('x', 'var(--rouge)', 13) : icone('check', 'var(--vert)', 13)
-  for (const p of svg.querySelectorAll('path')) p.setAttribute('pathLength', '1')
-  return svg
-}
-
 // Un outil déjà dessiné n'est pas refait : sinon ses animations repartiraient.
 function remplirOutil(n: HTMLElement, e: Outil): void {
   const deja = n.querySelector<HTMLElement>('.agent-fin')
   if (!deja) {
-    const dessin = ICONES_OUTILS[e.nom] ?? 'wrench'
+    const dessin = dessinOutil(e.nom)
     n.className = 'agent-outil'
     n.dataset['icone'] = dessin
     const d = document.createElement('details')
@@ -361,6 +341,10 @@ function recevoir(
     }
     remplir(n, e)
     v.elements.set(e.id, e)
+    if (e.type === 'outil') {
+      if (neuf) rangerOutil(n, e, v.elements)
+      else majGroupeDe(n, v.elements)
+    }
     if (neuf && !m.remise) animerArrivee(n)
   }
   majTravail(v, adresse)
@@ -370,6 +354,7 @@ function recevoir(
     v.elements.delete(id)
     n.remove()
   }
+  nettoyerGroupes(v.fil, v.elements)
   const carte = m.bloque ? JSON.stringify(m.choix) : null
   if (carte !== v.choix) {
     v.choix = carte

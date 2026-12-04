@@ -170,6 +170,34 @@
 .agent-outil summary:hover {
   background: var(--survol);
 }
+/* Un groupe d'actions : une carte, un en-tête qui résume, la liste dépliée. */
+.agent-groupe-nombre {
+  flex-shrink: 0;
+}
+.agent-groupe > details > summary > .agent-resume {
+  color: var(--gris-clair);
+}
+.agent-groupe > details > summary > .chevron {
+  flex-shrink: 0;
+  transition: transform 150ms ease-out;
+}
+.agent-groupe > details[open] > summary > .chevron {
+  transform: rotate(90deg);
+}
+.agent-groupe-liste {
+  padding: 3px 0;
+  border-top: 1px solid var(--bord);
+}
+.agent-groupe-liste > .agent-outil {
+  border: 0;
+  border-radius: 0;
+}
+.agent-groupe-liste > .agent-outil > details > summary {
+  padding-left: 30px;
+}
+.agent-groupe-liste > .agent-outil > details > :not(summary) {
+  margin-left: 30px;
+}
 .agent-fin {
   display: grid;
 }
@@ -960,7 +988,7 @@
 .agent-points span:nth-child(3) {
   animation-delay: 0.4s !important;
 }
-.au-travail .agent-outil.en-cours summary::after {
+.au-travail .agent-outil.en-cours > details > summary::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -977,19 +1005,19 @@
 .agent-sous-agent .roue .arc {
   animation: agent-anneau 850ms linear infinite;
 }
-.au-travail .en-cours[data-icone='terminal'] summary > .icone [d^='M12 19'] {
+.au-travail .en-cours[data-icone='terminal'] > details > summary > .icone:not(.chevron) [d^='M12 19'] {
   animation: agent-clignote 1s infinite;
 }
-.au-travail .en-cours:is([data-icone='pencil'], [data-icone='file-plus']) summary > .icone {
+.au-travail .en-cours:is([data-icone='pencil'], [data-icone='file-plus']) > details > summary > .icone:not(.chevron) {
   animation: agent-ecrit 0.9s ease-in-out infinite;
 }
-.au-travail .en-cours[data-icone='search'] summary > .icone {
+.au-travail .en-cours[data-icone='search'] > details > summary > .icone:not(.chevron) {
   animation: agent-balaie 1.2s ease-in-out infinite;
 }
-.au-travail .en-cours[data-icone='globe'] summary > .icone {
+.au-travail .en-cours[data-icone='globe'] > details > summary > .icone:not(.chevron) {
   animation: agent-globe 2.4s linear infinite;
 }
-.au-travail .en-cours[data-icone='file'] summary > .icone {
+.au-travail .en-cours[data-icone='file'] > details > summary > .icone:not(.chevron) {
   animation: agent-page 1.4s ease-in-out infinite;
 }
 .agent-outil.vient-de-finir .agent-fin path {
