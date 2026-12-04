@@ -125,10 +125,6 @@
   font-family: var(--agent-police-code);
   font-size: var(--agent-taille-code);
 }
-.agent-moi.lance {
-  border: 1px solid color-mix(in srgb, var(--clavier) 45%, transparent);
-  background: color-mix(in srgb, var(--clavier) 14%, transparent);
-}
 .agent-moi.lance .agent-commande {
   font-weight: 600;
 }
