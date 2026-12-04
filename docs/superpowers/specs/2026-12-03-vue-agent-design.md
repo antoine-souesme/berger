@@ -146,6 +146,27 @@ ci-dessous est proposé (choix).
 - ⌘F cherche dans la conversation (du plus récent vers le haut : ↵ plus haut, ⇧↵ plus bas, Échap ferme).
 - Pas de liste de tâches : les sessions d'Antoine n'ont pas cet outil (vérifié).
 
+### 10. Mise à jour de Claude Code (demandée le 4 décembre 2026, validée)
+
+- Voir qu'une mise à jour attend : la version de la session (`version` de
+  `sessions/<pid>.json`) diffère de la dernière installée (cible du lien
+  `~/.local/bin/claude`, dans `~/.local/share/claude/versions/`). Rien n'est
+  demandé au réseau.
+- Alors, sous le champ, à côté des jauges : une pastille « Mise à jour x.y.z »,
+  et un clic relance. Sans mise à jour, rien n'est montré.
+- `/restart` dans la liste des commandes de la vue agent (« Relancer Claude Code
+  et garder la session ») fait la même chose, mise à jour ou non.
+- Berger relance lui-même, sur tous les comptes : le `/restart` de Claude Code
+  n'est activé que sur certains comptes (vérifié : oui sur `.claude-antoine`, non
+  sur `.claude`). Claude doit être au repos ; Berger le quitte, attend que le
+  shell soit revenu à son invite, puis tape `claude --resume <session>` avec le
+  même compte (même règle de lancement qu'au point 6), dans le même terminal.
+- La conversation affichée continue sans repartir de zéro (même session).
+- Approches écartées : le `/restart` de Claude Code (absent sur un compte) ;
+  demander la dernière version publiée en ligne (inutile : Claude Code télécharge
+  la mise à jour tout seul, Berger n'a qu'à la voir sur le disque).
+- Hors périmètre : installer une mise à jour à la place de Claude Code.
+
 ## Approches
 
 **Le terminal reste la seule session (proposée).** Berger lit le journal que
