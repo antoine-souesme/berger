@@ -79,6 +79,8 @@ export function remplirJauges(
   j: Jauges | null,
   mode: Mode | null,
   regler: Regler,
+  miseAJour: string | null = null,
+  relancer: () => void = () => {},
   artefact: Artefact | null = null
 ): void {
   const contenu = [
@@ -113,10 +115,23 @@ export function remplirJauges(
           ...jauge('Semaine', j.semaine, null)
         ]
       : []),
+    ...pastilleMiseAJour(miseAJour, relancer),
     ...lienArtefact(artefact)
   ]
   el.hidden = !contenu.length
   el.replaceChildren(...contenu)
+}
+
+// Une version plus récente de Claude Code est installée : un clic le relance dessus.
+function pastilleMiseAJour(version: string | null, relancer: () => void): HTMLElement[] {
+  if (!version) return []
+  const b = document.createElement('button')
+  b.type = 'button'
+  b.className = 'agent-maj'
+  b.title = `Relancer Claude Code sur la version ${version} et garder la session`
+  b.textContent = `Mise à jour ${version}`
+  b.addEventListener('click', relancer)
+  return [b]
 }
 
 // L'artefact lié à la conversation, comme Claude Code le montre : au bout de la

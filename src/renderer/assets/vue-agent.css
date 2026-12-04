@@ -744,6 +744,24 @@
   background: var(--survol);
   color: var(--vif);
 }
+.agent-maj {
+  flex-shrink: 0;
+  margin: -2px 0;
+  padding: 1px 6px;
+  border: 1px solid var(--bord);
+  border-radius: 5px;
+  background: none;
+  color: var(--vif);
+  font: inherit;
+  cursor: pointer;
+}
+.agent-maj:hover {
+  background: var(--survol);
+}
+.vue-agent.relance .agent-maj {
+  opacity: 0.45;
+  pointer-events: none;
+}
 .agent-jauges.en-attente .agent-modele {
   opacity: 0.45;
   pointer-events: none;
