@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import {
+  INTEGREES,
   chercher,
   commandeEnTete,
   commandesDuJournal,
@@ -74,4 +75,11 @@ test('commandeEnTete : seulement une commande connue', () => {
 
 test('commandeEnTete : « ! » lance une commande du terminal', () => {
   expect(commandeEnTete('! ls -la', new Set())).toBe('!')
+})
+
+test('INTEGREES : /restart relance Claude Code', () => {
+  expect(INTEGREES).toContainEqual({
+    nom: 'restart',
+    description: 'Relancer Claude Code et garder la session'
+  })
 })

@@ -20,6 +20,12 @@ export function commandeLancement(c: Compte, maison: string): string {
   return c.dossier === `${maison}/.claude` ? 'claude' : `CLAUDE_CONFIG_DIR='${c.dossier}' claude`
 }
 
+// Relancer une session : son identifiant passe dans le shell, il doit rester sage.
+export function commandeReprise(c: Compte, maison: string, session: string): string {
+  if (!/^[\w-]+$/.test(session)) throw new Error('Identifiant de session impossible.')
+  return `${commandeLancement(c, maison)} --resume ${session}`
+}
+
 // Le shell attend à son invite, sans texte commencé. Dans le doute, non.
 export function shellLibre(
   t: { pid: number; foreground?: { pid: number; cwd?: string } | null },

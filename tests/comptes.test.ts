@@ -1,5 +1,11 @@
 import { expect, test } from 'vitest'
-import { commandeLancement, comptesDe, lancementEnCours, shellLibre } from '../src/shared/comptes'
+import {
+  commandeLancement,
+  commandeReprise,
+  comptesDe,
+  lancementEnCours,
+  shellLibre
+} from '../src/shared/comptes'
 
 test('comptesDe : ~/.claude et ~/.claude-<nom>, rien d’autre', () => {
   expect(
@@ -50,4 +56,14 @@ test('lancementEnCours : notre commande, même coupée par la largeur', () => {
     )
   ).toBe(true)
   expect(lancementEnCours('➜  x ls', 'claude')).toBe(false)
+})
+
+test('commandeReprise', () => {
+  expect(commandeReprise({ nom: 'claude', dossier: '/m/.claude' }, '/m', 'ab-12')).toBe(
+    'claude --resume ab-12'
+  )
+  expect(commandeReprise({ nom: 'antoine', dossier: '/m/.claude-antoine' }, '/m', 'ab-12')).toBe(
+    "CLAUDE_CONFIG_DIR='/m/.claude-antoine' claude --resume ab-12"
+  )
+  expect(() => commandeReprise({ nom: 'claude', dossier: '/m/.claude' }, '/m', 'a;b')).toThrow()
 })
