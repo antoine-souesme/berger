@@ -33,6 +33,7 @@ import { listerCommandes } from './commandes'
 import { INTEGREES } from '../shared/commandes'
 import { commandeLancement, commandeReprise, comptesDe, type Compte } from '../shared/comptes'
 import { lireSousAgent, type SousAgent } from '../shared/sous-agents'
+import { commandesEnCours, type CommandeFond } from '../shared/arriere-plan'
 import { lireJauges, type Jauges } from '../shared/jauges'
 import { dossierAffiche } from '../shared/libelles'
 import { miseAJourDispo, versionDuLien } from '../shared/maj-claude'
@@ -50,6 +51,7 @@ import {
 
 type Suivi = {
   sousAgents: string // la dernière liste envoyée
+  fonds: string // les dernières commandes en arrière-plan envoyées
   etat: string // date du fichier d'état et minute de lecture
   session: string | null
   fichier: string | null
@@ -70,6 +72,7 @@ type Envoi = {
   artefact: Artefact | null // lié à la conversation
   miseAJour: string | null // version de Claude Code à laquelle passer en relançant
   sousAgents: SousAgent[]
+  fonds: CommandeFond[]
   jauges: Jauges | null
   mode: Mode | null
   adresse: string
@@ -80,10 +83,12 @@ type Envoi = {
   choix: Choix | null
 }
 
-type SessionLue = Session & { travail: string | null; version: string | null }
+// `debut` : démarrage du processus de Claude.
+type SessionLue = Session & { travail: string | null; version: string | null; debut: number | null }
 
 const RYTHME = 600
 const ELEMENTS_MAX = 400
+const SORTIE_MAX = 64 * 1024
 
 // Les dossiers de comptes de Claude Code (`~/.claude`, `~/.claude-…`).
 async function comptes(): Promise<Compte[]> {
@@ -118,6 +123,7 @@ async function sessionDe(pid: number): Promise<SessionLue | null> {
           id: s.sessionId,
           travail: typeof s.cwd === 'string' ? s.cwd : null,
           version: typeof s.version === 'string' ? s.version : null,
+          debut: typeof s.startedAt === 'number' ? s.startedAt : null,
           date: mtimeMs
         })
     } catch {
@@ -268,11 +274,14 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
     const { cle: etat, jauges } = session ? await etatDe(session.id) : { cle: '', jauges: null }
     const sousAgents = s.fichier ? await sousAgentsDe(s.fichier) : []
     const cleSous = JSON.stringify(sousAgents)
+    const fonds = session ? commandesEnCours(s.journal.fonds, session.debut) : []
+    const cleFonds = JSON.stringify(fonds)
     const miseAJour = session ? miseAJourDispo(session.version, await versionInstallee()) : null
     if (suivis.get(adresse) !== s) return
     if (
       !remise &&
       cleSous === s.sousAgents &&
+      cleFonds === s.fonds &&
       jetons === s.jetons &&
       cleArtefact === s.artefact &&
       miseAJour === s.miseAJour &&
@@ -289,6 +298,7 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       mode,
       etat,
       sousAgents: cleSous,
+      fonds: cleFonds,
       premier: false,
       jetons,
       artefact: cleArtefact,
@@ -302,6 +312,7 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       jauges,
       mode,
       sousAgents,
+      fonds,
       session: !!session,
       remise,
       elements,
@@ -339,6 +350,7 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       mode: null,
       etat: '',
       sousAgents: '[]',
+      fonds: '[]',
       premier: true,
       jetons: 0,
       artefact: 'null',
@@ -385,6 +397,26 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       return elements
     } catch {
       return []
+    }
+  })
+  // La fin de la sortie d'une commande en arrière-plan, relue tant qu'elle est
+  // ouverte. Seul le fichier noté dans le journal est lu.
+  ipcMain.handle('berger:agent-fond', async (_e, { adresse, id }) => {
+    const chemin = typeof id === 'string' ? suivis.get(adresse)?.journal.fonds?.[id]?.sortie : null
+    if (!chemin || !/\/tasks\/[\w-]+\.output$/.test(chemin)) return null
+    try {
+      const { size } = await stat(chemin)
+      const debut = Math.max(0, size - SORTIE_MAX)
+      const f = await open(chemin, 'r')
+      try {
+        const tampon = Buffer.alloc(size - debut)
+        const { bytesRead } = await f.read(tampon, 0, tampon.length, debut)
+        return { texte: tampon.subarray(0, bytesRead).toString('utf8'), coupe: debut > 0 }
+      } finally {
+        await f.close()
+      }
+    } catch {
+      return { texte: '', coupe: false }
     }
   })
   // Les commandes de la session (`/clear`, skills, plugins).
