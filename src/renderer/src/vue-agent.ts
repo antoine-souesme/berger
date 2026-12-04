@@ -20,7 +20,14 @@ import type { Mode } from '../../shared/ecran-agent'
 import { comptesDiff, creerDiff } from './agent-diff'
 import { creerRecherche, type RechercheAgent } from './agent-recherche'
 import { creerJoints, type Joints } from './agent-fichiers'
-import { dessinOutil, majGroupeDe, marqueFin, nettoyerGroupes, rangerOutil } from './agent-groupes'
+import {
+  dessinOutil,
+  majGroupeDe,
+  marqueFin,
+  nettoyerGroupes,
+  rangerOutil,
+  suivreGroupesActifs
+} from './agent-groupes'
 import { etat, ouvrirChemins, redessiner } from './etat'
 import { icone, momentane } from './icones'
 import { copierSelection } from './terminal'
@@ -42,6 +49,7 @@ type Vue = {
   elements: Map<string, Element>
   travail: { el: HTMLElement; action: HTMLElement; duree: HTMLElement }
   debutTour: number | null
+  envoyeA: number | null // le dernier message parti d'ici : le compteur repart de lui
   boucle: ReturnType<typeof setInterval>
   attentes: Attente[]
   joints: Joints
@@ -459,6 +467,12 @@ async function envoyerMessage(v: Vue, adresse: string): Promise<void> {
     adresse,
     texte: messageAvecFichiers(texte, chemins)
   })
+  // Le compteur montre le temps depuis ce message, même si Claude travaillait déjà.
+  if (!r.erreur) {
+    v.debutTour = null
+    v.envoyeA = Date.now()
+    majTravail(v, adresse)
+  }
   if (r.erreur) {
     const i = v.attentes.indexOf(attente)
     if (i >= 0) v.attentes.splice(i, 1)
@@ -545,8 +559,10 @@ function suivreLeBas(v: Vue): void {
 function majTravail(v: Vue, adresse: string): void {
   const t = etat().vue.terminaux[adresse]
   const travaille = t?.agent === 'travail'
-  if (travaille) v.debutTour ??= t.depuis ?? Date.now()
-  else if (t?.agent !== 'attente') v.debutTour = null
+  if (travaille) {
+    v.debutTour ??= v.envoyeA ?? t.depuis ?? Date.now()
+    v.envoyeA = null
+  } else if (t?.agent !== 'attente') v.debutTour = null
   v.arreter.hidden = !travaille
   // Pas l'attribut hidden : il la ferait disparaître d'un coup.
   if (v.travail.el.classList.contains('fermee') === travaille) {
@@ -554,6 +570,7 @@ function majTravail(v: Vue, adresse: string): void {
     suivreLeBas(v)
   }
   v.el.classList.toggle('au-travail', travaille)
+  suivreGroupesActifs(v.fil, travaille)
   if (!travaille) return
   // Pendant /compact, le journal ne dit rien avant la fin.
   v.travail.action.textContent = v.attentes.some((a) => /^\/compact\b/.test(a.texte))
@@ -596,6 +613,7 @@ function creer(adresse: string): Vue {
     elements: new Map(),
     travail: creerTravail(),
     debutTour: null,
+    envoyeA: null,
     boucle: setInterval(() => majTravail(v, adresse), 1000),
     attentes: attentesDe.get(adresse) ?? [],
     sousAgents: creerSousAgents(racine, adresse, remplir),

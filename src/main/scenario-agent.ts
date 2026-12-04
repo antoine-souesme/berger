@@ -632,7 +632,7 @@ async function groupes(x: Outils): Promise<void> {
   for (const f of ['un', 'deux', 'trois', 'quatre'])
     writeFileSync(join(x.dossier, `${f}.txt`), `${f}\n`)
   await x.ecrire(
-    'Avec l’outil Read, lis un.txt, puis deux.txt, puis trois.txt, puis quatre.txt, un appel à la fois, puis avec Glob cherche *.txt. Ensuite réponds seulement FINI.'
+    'Avec l’outil Read, lis un.txt, puis deux.txt, puis trois.txt, puis quatre.txt, un appel à la fois. Ensuite réponds seulement FINI.'
   )
   let vu = ''
   for (let i = 0; i < 60 && !vu; i++) {
@@ -642,6 +642,9 @@ async function groupes(x: Outils): Promise<void> {
     )
   }
   x.note(`groupe au travail : ${JSON.stringify(vu)}`)
+  x.note(
+    `ouvert au travail : ${await x.panneau(`P.querySelector('.agent-groupe details')?.open`)}, compteur : ${JSON.stringify(await x.textes('.agent-travail .duree'))}`
+  )
   await x.attendre(
     'réponse finie',
     `[...P.querySelectorAll('.agent-texte')].some((t) => t.innerText.includes('FINI'))`,

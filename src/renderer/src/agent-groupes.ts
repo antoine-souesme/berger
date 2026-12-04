@@ -119,3 +119,21 @@ export function nettoyerGroupes(fil: HTMLElement, elements: Map<string, Element>
     else majGroupe(g, elements)
   }
 }
+
+// Le groupe où Claude travaille est ouvert ; il se replie quand Claude passe à
+// autre chose (un texte le suit, ou le tour est fini). Seuls ces changements
+// le touchent : un groupe fermé à la main pendant le travail le reste. Une
+// erreur le garde ouvert.
+export function suivreGroupesActifs(fil: HTMLElement, travaille: boolean): void {
+  for (const g of fil.querySelectorAll<HTMLElement>(':scope > .agent-groupe')) {
+    let apres = g.nextElementSibling as HTMLElement | null
+    while (apres && (apres.hidden || apres.classList.contains('en-attente')))
+      apres = apres.nextElementSibling as HTMLElement | null
+    const actif = travaille && !apres
+    if (g.dataset['actif'] === String(actif)) continue
+    g.dataset['actif'] = String(actif)
+    const d = g.querySelector<HTMLDetailsElement>(':scope > details')!
+    if (actif) d.open = true
+    else if (g.dataset['etat'] !== 'echec') d.open = false
+  }
+}
