@@ -1,0 +1,871 @@
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  utimesSync,
+  writeFileSync
+} from 'fs'
+import { homedir, tmpdir } from 'os'
+import { join } from 'path'
+import { spawnSync } from 'child_process'
+import type { BrowserWindow } from 'electron'
+import { terminauxDeLArbre } from '../shared/spaces'
+
+// BERGER_SCENARIO=agent BERGER_DONNEES=<dossier à part> BERGER_SCENARIO_ETAPES=blanc|base,…
+//   La vue agent, dans un space créé puis fermé et un dossier `berger-essai…`.
+//   Le dossier de données à part ouvre un workspace vide : aucun terminal
+//   d'Antoine n'est affiché (refusé sinon). `blanc` vérifie l'adresse et
+//   l'étiquette sans rien taper. Un peu des limites de Claude est consommé.
+//
+// Règles : l'adresse vient du document (jamais de la page) ; avant chaque
+// touche ou envoi, le terminal porte l'étiquette du space créé et l'élément
+// visé est dans son panneau ; au premier doute ou à la première attente
+// manquée, tout s'arrête et seul le space créé est fermé.
+type Outils = {
+  t: string
+  dossier: string
+  attendre: (quoi: string, code: string, ms?: number) => Promise<void>
+  capture: (nom: string) => Promise<void>
+  cliquer: (selecteur: string, i?: number) => Promise<void>
+  bascule: (i: 0 | 1) => Promise<void>
+  textes: (selecteur: string) => Promise<string[]>
+  ecrire: (texte: string) => Promise<void>
+  envoyer: (texte: string) => void
+  touches: (...noms: string[]) => void
+  ecran: () => string
+  repos: () => Promise<void>
+  panneau: <T>(code: string) => Promise<T>
+  note: (t: string) => void
+  pause: (ms: number) => Promise<void>
+  ouvrirReglages: () => void
+  lettre: (c: string) => void
+  deposer: (type: string, x: number, y: number, files: string[]) => Promise<unknown>
+  souris: (
+    type: 'mouseDown' | 'mouseMove' | 'mouseUp',
+    x: number,
+    y: number,
+    clics?: number
+  ) => void
+}
+
+export async function jouerAgent(o: {
+  w: BrowserWindow
+  capture: (nom: string) => Promise<void>
+  lireSpace: (id: string) => Promise<unknown>
+}): Promise<void> {
+  const { w, capture } = o
+  const wc = w.webContents
+  const note = (t: string): void => console.log(`[berger] scenario: agent ${t}`)
+  const pause = (ms: number): Promise<void> => new Promise((f) => setTimeout(f, ms))
+  if (!process.env['BERGER_DONNEES']) return note('refusé : BERGER_DONNEES manque. fin')
+  const etapes = (process.env['BERGER_SCENARIO_ETAPES'] ?? 'blanc').split(',')
+  const dossier = realpathSync(mkdtempSync(join(tmpdir(), 'berger-essai-agent-')))
+  const js = <T>(code: string): Promise<T> => wc.executeJavaScript(code)
+  let space = ''
+  try {
+    await pause(3000)
+    const deja = await js<number>(`document.querySelectorAll('.xterm-hote').length`)
+    if (deja) throw new Error(`${deja} terminal affiché avant le space de test`)
+    const r = await js<{ space?: string; erreur?: string }>(
+      `window.berger.demander('berger:structure', { type: 'space.nouveau' })`
+    )
+    space = r.space ?? ''
+    if (!/^sp[0-9a-f]{32}$/.test(space)) throw new Error(`space inattendu « ${space} »`)
+    // L'adresse : le seul terminal du space dans le document.
+    let t = ''
+    for (let i = 0; i < 20 && !t; i++, await pause(300)) {
+      const doc = (await o.lireSpace(space)) as { tabs?: { root?: unknown }[] } | null
+      const l = (doc?.tabs ?? []).flatMap((x) => terminauxDeLArbre(x.root))
+      if (l.length > 1) throw new Error(`plusieurs terminaux dans le space : ${l.join(' ')}`)
+      t = l[0] ?? ''
+    }
+    if (!t) throw new Error('space absent du document')
+
+    // Le terminal est bien celui du space créé ; sinon rien ne part.
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([k]) => !k.startsWith('HC_'))
+    )
+    const hc = (...args: string[]): string => {
+      const p = spawnSync('hc', args, { encoding: 'utf8', env })
+      if (p.status !== 0) throw new Error(`hc ${args[0]} : ${p.stderr.trim()}`)
+      return p.stdout
+    }
+    const garde = (): void => {
+      const f = JSON.parse(hc('get', t, '--json')) as {
+        address: string
+        state: string
+        labels?: Record<string, string>
+      }
+      if (f.address !== t || f.state !== 'live' || f.labels?.['herdr.space'] !== space)
+        throw new Error(`${t} n'est pas le terminal de test`)
+    }
+    garde()
+    note(`adresse ${t}, étiquette ${space}, dossier ${dossier}`)
+    wc.send('berger:scenario-space', { space })
+    // Tout ce qui touche la page passe par le panneau de cette adresse.
+    const P = `document.querySelector('.xterm-hote[data-adresse=${JSON.stringify(t)}]')?.closest('.panneau')`
+    const panneau = <T>(code: string): Promise<T> =>
+      js(`(() => { const P = ${P}; if (!P) throw new Error('panneau absent'); return ${code} })()`)
+    const attendre = async (quoi: string, code: string, ms = 60_000): Promise<void> => {
+      for (const fin = Date.now() + ms; Date.now() < fin; await pause(300))
+        if (await js<boolean>(`(() => { const P = ${P}; return !!P && !!(${code}) })()`))
+          return note(`vu : ${quoi}`)
+      await capture(`pas-vu-${quoi.replace(/[^a-z0-9]+/gi, '-')}`)
+      throw new Error(`PAS VU : ${quoi}`)
+    }
+    // Un seul terminal affiché, le nôtre, et le space de test est celui de la page.
+    const gardePage = async (): Promise<void> => {
+      garde()
+      const seul = await js<string[]>(
+        `[...document.querySelectorAll('.xterm-hote')].map((e) => e.dataset.adresse)`
+      )
+      if (seul.length !== 1 || seul[0] !== t) throw new Error(`page inattendue : ${seul.join(' ')}`)
+    }
+    const cliquer = async (selecteur: string, i = 0): Promise<void> => {
+      await gardePage()
+      const ok = await panneau<boolean>(
+        `(() => { const e = P.querySelectorAll(${JSON.stringify(selecteur)})[${i}]; e?.click(); return !!e })()`
+      )
+      if (!ok) throw new Error(`introuvable : ${selecteur}`)
+    }
+    // Le texte et ↵ sont donnés au champ lui-même : même sans le clavier, ils ne
+    // peuvent pas arriver ailleurs.
+    const ecrire = async (texte: string): Promise<void> => {
+      await gardePage()
+      const ok = await panneau<boolean>(`(() => {
+        const c = P.querySelector('.vue-agent textarea')
+        if (!c) return false
+        c.focus()
+        if (document.hasFocus() && document.activeElement !== c) return false
+        c.value = ${JSON.stringify(texte)}
+        c.dispatchEvent(new Event('input', { bubbles: true }))
+        c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+        return true
+      })()`)
+      if (!ok) throw new Error('le champ de message n’a pas le clavier')
+    }
+    const outils: Outils = {
+      t,
+      dossier,
+      attendre,
+      capture,
+      cliquer,
+      bascule: (i) => cliquer('.bascule-vue button', i),
+      textes: (s) =>
+        panneau(`[...P.querySelectorAll(${JSON.stringify(s)})].map((e) => e.innerText)`),
+      ecrire,
+      envoyer: (texte) => {
+        garde()
+        hc('send', t, texte)
+      },
+      touches: (...noms) => {
+        garde()
+        hc('keys', t, ...noms)
+      },
+      ecran: () => hc('read', '--lines', '0', t),
+      repos: () =>
+        attendre(
+          'tour fini',
+          `!P.querySelector('.agent-moi.en-attente') && P.querySelector('.vue-agent [title="Arrêter"]')?.hidden`
+        ),
+      panneau,
+      souris: (type, x, y, clickCount = 1) =>
+        wc.sendInputEvent({ type, x, y, button: 'left', clickCount }),
+      // Une vraie touche, donnée à la fenêtre d'essai seule.
+      lettre: (c) => {
+        wc.sendInputEvent({ type: 'keyDown', keyCode: c })
+        wc.sendInputEvent({ type: 'char', keyCode: c })
+        wc.sendInputEvent({ type: 'keyUp', keyCode: c })
+      },
+      deposer: (type, x, y, files) => {
+        if (!wc.debugger.isAttached()) wc.debugger.attach('1.3')
+        return wc.debugger.sendCommand('Input.dispatchDragEvent', {
+          type,
+          x,
+          y,
+          data: { items: [], files, dragOperationsMask: 1 }
+        })
+      },
+      ouvrirReglages: () => wc.send('berger:ouvrir-reglages', { section: 'vue-agent' }),
+      note,
+      pause
+    }
+    await attendre('terminal de test', `P.querySelector('.xterm-screen')`, 10_000)
+    await gardePage()
+    if (etapes.includes('blanc')) note('essai à blanc : rien tapé')
+    else {
+      await pause(1500)
+      if (etapes.includes('comptes')) await comptes(outils)
+      else if (etapes.includes('bascule')) await largeurBascule(outils)
+      else if (etapes.includes('copie')) await copie(outils, process.env['BERGER_DONNEES'])
+      else if (etapes.includes('reglages')) await reglages(outils, process.env['BERGER_DONNEES'])
+      else await ouvrir(outils)
+      if (etapes.includes('animations')) await animations(outils, process.env['BERGER_DONNEES'])
+      if (etapes.includes('jauges')) await jauges(outils)
+      if (etapes.includes('commandes')) await commandes(outils)
+      if (etapes.includes('sous-agents')) await sousAgents(outils)
+      if (etapes.includes('frappe')) await frappe(outils)
+      if (etapes.includes('diffs')) await diffs(outils)
+      if (etapes.includes('ajouts')) await ajouts(outils)
+      if (etapes.includes('depots')) await depots(outils)
+      if (etapes.includes('fichiers')) await fichiers(outils)
+      // En dernier : Claude s'y ferme.
+      if (etapes.includes('base')) await base(outils)
+    }
+  } catch (e) {
+    note(`ARRÊT : ${(e as Error).message}`)
+  } finally {
+    if (space)
+      await js(
+        `window.berger.demander('berger:structure', { type: 'space.fermer', space: ${JSON.stringify(space)} })`
+      ).catch((e) => note(`fermeture : ${(e as Error).message}`))
+    note('fin')
+  }
+}
+
+// Le texte sélectionné dans la vue agent est copié (presse-papiers remplacé par
+// un faux : celui d'Antoine n'est pas touché). Rien tapé.
+async function copie(x: Outils, donnees: string): Promise<void> {
+  const regler = async (copierSelection: boolean): Promise<void> => {
+    writeFileSync(
+      join(donnees, 'reglages.json'),
+      JSON.stringify({ terminal: { copierSelection }, notifications: { copie: true } })
+    )
+    await x.pause(1200)
+  }
+  await regler(true)
+  await x.bascule(1)
+  await x.attendre('dossier', `P.querySelector('.agent-depart .agent-note')?.textContent`)
+  const copies = (): Promise<string> =>
+    x.panneau(`JSON.stringify(window.copiesEssai) + ' bulles=' + JSON.stringify(
+      [...document.querySelectorAll('.notification')].map((b) => b.innerText))`)
+  const r = await x.panneau<{ x: number; y: number }>(`(() => {
+    window.copiesEssai = []
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true, value: { writeText: async (t) => { window.copiesEssai.push(t) } } })
+    const essai = document.createElement('div')
+    essai.textContent = 'Un texte à copier dans la vue'
+    P.querySelector('.agent-depart').append(essai)
+    const b = essai.getBoundingClientRect()
+    return { x: Math.round(b.x), y: Math.round(b.y + b.height / 2) }
+  })()`)
+  const tirer = async (): Promise<void> => {
+    x.souris('mouseDown', r.x + 1, r.y)
+    for (let i = 1; i <= 5; i++) x.souris('mouseMove', r.x + i * 15, r.y)
+    x.souris('mouseUp', r.x + 75, r.y)
+    await x.pause(500)
+  }
+  await tirer()
+  x.note(`tirée : ${await copies()}`)
+  x.souris('mouseDown', r.x + 20, r.y)
+  x.souris('mouseUp', r.x + 20, r.y)
+  await x.pause(700)
+  x.note(`clic simple : ${await copies()}`)
+  for (const n of [1, 2]) {
+    x.souris('mouseDown', r.x + 20, r.y, n)
+    x.souris('mouseUp', r.x + 20, r.y, n)
+  }
+  await x.pause(500)
+  x.note(`double clic : ${await copies()}`)
+  await regler(false)
+  await tirer()
+  x.note(`réglage coupé : ${await copies()}`)
+}
+
+// Le menu des commandes, une commande de skill lancée, puis `/clear`.
+async function commandes(x: Outils): Promise<void> {
+  const taper = (t: string): Promise<void> =>
+    x.panneau(`(() => {
+      const c = P.querySelector('.vue-agent textarea')
+      c.focus()
+      c.value = ${JSON.stringify(t)}
+      c.dispatchEvent(new Event('input', { bubbles: true }))
+    })()`)
+  const noms = '.agent-commandes button .agent-commande'
+  const boite = (): Promise<string> =>
+    x.panneau(`['.agent-saisie', 'textarea', '.envoyer', '.agent-icone'].map((s) => {
+      const r = P.querySelector('.vue-agent').querySelector(s).getBoundingClientRect()
+      return s + ' ' + r.top + ' ' + r.height
+    }).join(' | ')`)
+  x.note(`vide : ${await boite()}`)
+  await taper('a')
+  x.note(`une lettre : ${await boite()}`)
+  await taper('/')
+  await x.attendre('menu', `P.querySelector('.agent-commandes button:nth-child(2)')`, 10_000)
+  x.note(`commandes : ${JSON.stringify(await x.textes(noms))}`)
+  await x.capture('25-menu')
+  await taper('/hand')
+  x.note(`/hand : ${JSON.stringify(await x.textes(noms))}`)
+  await x.panneau(
+    `P.querySelector('.vue-agent textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`
+  )
+  x.note(`complété : ${await x.panneau(`P.querySelector('.vue-agent textarea').value`)}`)
+  await x.pause(300)
+  await taper('/antoine:handoff ' + 'un texte assez long pour passer à la ligne '.repeat(4))
+  await x.pause(300)
+  x.note(
+    `calque : ${await x.panneau(`['textarea', '.agent-calque'].map((s) => {
+      const e = P.querySelector('.agent-saisie ' + s)
+      return [e.clientWidth, e.clientHeight, e.scrollHeight].join('x')
+    }).join(' | ') + ' ' + P.querySelector('.agent-calque span').textContent`)}`
+  )
+  await x.capture('25b-calque')
+  const commande = (await x.textes(noms)).length ? '' : 'fermé'
+  x.note(`menu ${commande}`)
+  await x.ecrire('/essai-ok tout de suite')
+  await x.pause(300)
+  await x.capture('26-attente')
+  await x.attendre(
+    'commande en surbrillance',
+    `P.querySelector('.agent-moi.lance:not(.en-attente)')`
+  )
+  await x.repos()
+  await x.capture('27-commande')
+  x.note(`éléments : ${JSON.stringify(await x.textes('.agent-fil > *'))}`)
+  await x.ecrire('/clear')
+  await x.attendre(
+    'conversation vidée',
+    `P.querySelectorAll('.agent-texte').length === 0 && !P.querySelector('.en-attente')`,
+    20_000
+  )
+  await x.pause(1500)
+  x.note(`après /clear : ${JSON.stringify(await x.textes('.agent-fil > *'))}`)
+  await x.capture('28-clear')
+}
+
+// La vue agent remplit le panneau dès la première image de son fondu (rien tapé).
+async function largeurBascule(x: Outils): Promise<void> {
+  for (let i = 0; i < 2; i++) {
+    await x.bascule(1)
+    const r = await x.panneau<string>(`(async () => {
+      const mesures = []
+      for (const fin = performance.now() + 400; performance.now() < fin; await new Promise((f) => setTimeout(f, 20))) {
+        const v = P.querySelector('.vue-agent').getBoundingClientRect()
+        const c = P.querySelector('.corps').getBoundingClientRect()
+        mesures.push(Math.round(v.width) + 'x' + Math.round(v.height) + '/' + Math.round(c.width) + 'x' + Math.round(c.height))
+      }
+      return [...new Set(mesures)].join(' ')
+    })()`)
+    x.note(`bascule ${i + 1} : ${r}`)
+    await x.bascule(0)
+    await x.pause(500)
+  }
+}
+
+async function ouvrir(x: Outils): Promise<void> {
+  const skill = join(x.dossier, '.claude', 'skills', 'essai-ok')
+  mkdirSync(skill, { recursive: true })
+  writeFileSync(
+    join(skill, 'SKILL.md'),
+    '---\nname: essai-ok\ndescription: Commande d’essai\n---\nRéponds seulement OK, sans outil.\n'
+  )
+  x.envoyer(`cd '${x.dossier}' && claude --model haiku --permission-mode default`)
+  await x.attendre('Claude Code', `P.querySelector('.programme')?.textContent === 'Claude Code'`)
+  await x.bascule(1)
+  await x.attendre('vue agent', `P.querySelector('.vue-agent')`)
+  // Dossier neuf : la confiance est donnée dans la carte.
+  await x.attendre('carte de confiance', `P.querySelector('.agent-option')`, 20_000)
+  x.note(`carte : ${JSON.stringify(await x.textes('.agent-choix'))}`)
+  await x.capture('01-confiance')
+  await x.cliquer('.agent-option', 1)
+  await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 15_000)
+  await x.pause(3000)
+}
+
+// Un message, une autorisation, le même message dans le terminal, puis Claude
+// se ferme : la vue redevient le terminal et un message ne part pas dans le shell.
+async function base(x: Outils): Promise<void> {
+  await x.ecrire('Réponds seulement OK')
+  await x.pause(300)
+  await x.capture('02-en-attente')
+  await x.attendre('réponse', `P.querySelector('.agent-texte')`)
+  await x.repos()
+  x.note(`éléments : ${JSON.stringify(await x.textes('.agent-fil > *'))}`)
+  await x.capture('03-reponse')
+  await x.ecrire('Lance avec Bash la commande exacte : touch essai.txt && sleep 3')
+  await x.attendre('autorisation', `P.querySelector('.agent-option')`)
+  x.note(`carte : ${JSON.stringify(await x.textes('.agent-choix'))}`)
+  x.note(`écran : ${JSON.stringify(x.ecran())}`)
+  await x.capture('04-autorisation')
+  await x.cliquer('.agent-option')
+  await x.attendre('carte partie', `!P.querySelector('.agent-choix')`)
+  await x.repos()
+  x.note(`éléments : ${JSON.stringify(await x.textes('.agent-fil > *'))}`)
+  await x.capture('05-outil')
+  await x.bascule(0)
+  await x.pause(800)
+  x.note(`terminal montre le message : ${x.ecran().includes('Réponds seulement OK')}`)
+  await x.capture('06-terminal')
+  await x.bascule(1)
+  await x.attendre('conversation revenue', `P.querySelector('.agent-texte')`)
+  // Claude se ferme pendant qu'un message part (le core attend 3 s avant de taper).
+  await x.ecrire('NE PAS TAPER DANS LE SHELL')
+  x.touches('ctrl+d', 'ctrl+d')
+  await x.pause(8000)
+  const ecran = x.ecran()
+  x.note(`fin de l'écran : ${JSON.stringify(ecran.trim().split('\n').slice(-3))}`)
+  await x.capture('07-claude-ferme')
+}
+
+// Mode, effort et modèle d'un clic, cases à cocher, « @ », ↑, ⌘F, copie d'un
+// bloc (faux presse-papiers), fichier ouvert dans l'éditeur.
+async function ajouts(x: Outils): Promise<void> {
+  const regler = async (quoi: string, libelle: string): Promise<void> => {
+    await x.cliquer(`.agent-modele[data-quoi=${quoi}]`)
+    await x.pause(200)
+    if (quoi === 'modele') await x.capture('60-menu')
+    const ok = await x.panneau<boolean>(`(() => {
+      const e = [...document.querySelectorAll('.menu .entree')].find((e) => e.querySelector('.libelle').textContent === ${JSON.stringify(libelle)})
+      e?.click()
+      return !!e })()`)
+    if (!ok) throw new Error(`menu : ${libelle} absent`)
+    await x
+      .attendre(
+        `${quoi} ${libelle}`,
+        `P.querySelector('.agent-modele[data-quoi=${quoi}]')?.textContent.startsWith(${JSON.stringify(libelle)})`,
+        20_000
+      )
+      .catch(async (e) => {
+        x.note(
+          `notes : ${JSON.stringify(await x.textes('.agent-note'))} écran : ${x.ecran().trimEnd().slice(-2500)}`
+        )
+        throw e
+      })
+  }
+  await x.attendre('modèle', `P.querySelector('.agent-modele[data-quoi=modele]')`, 15_000)
+  await regler('mode', 'Plan')
+  await regler('mode', 'Manuel')
+  await regler('effort', 'high')
+  await regler('modele', 'Sonnet')
+  await regler('modele', 'Haiku')
+  const touche = (key: string): Promise<void> =>
+    x.panneau(
+      `P.querySelector('.vue-agent textarea').dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true, cancelable: true }))`
+    )
+  const champ = (t: string): Promise<void> =>
+    x.panneau(`(() => {
+      const c = P.querySelector('.vue-agent textarea')
+      c.focus()
+      c.value = ${JSON.stringify(t)}
+      c.setSelectionRange(c.value.length, c.value.length)
+      c.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+  writeFileSync(join(x.dossier, 'notes du jour.txt'), 'bonjour')
+  await x.pause(1500)
+  await champ('Lis @not')
+  await x.attendre('menu @', `P.querySelector('.agent-commandes button')`, 10_000)
+  x.note(`@ : ${JSON.stringify(await x.textes('.agent-commandes button'))}`)
+  await x.capture('61-mention')
+  await touche('Tab')
+  const valeur = await x.panneau<string>(`P.querySelector('.vue-agent textarea').value`)
+  x.note(`mention : ${valeur}`)
+  await x.ecrire(
+    `${valeur}avec l'outil Read, puis montre un bloc de code js avec const a = 1 (rien d'autre).`
+  )
+  await x.attendre('bloc de code', `P.querySelector('.agent-code pre')`, 60_000)
+  await x.repos()
+  await x.panneau(`(() => {
+    window.copiesEssai = []
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true, value: { writeText: async (t) => { window.copiesEssai.push(t) } } }) })()`)
+  await x.cliquer('.agent-code button')
+  x.note(`copie : ${await x.panneau(`JSON.stringify(window.copiesEssai)`)}`)
+  await touche('ArrowUp')
+  x.note(`↑ : ${await x.panneau(`P.querySelector('.vue-agent textarea').value`)}`)
+  await touche('ArrowDown')
+  x.note(`↓ : « ${await x.panneau(`P.querySelector('.vue-agent textarea').value`)} »`)
+  await x.panneau(
+    `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', metaKey: true, bubbles: true, cancelable: true }))`
+  )
+  await x.panneau(`(() => {
+    const c = P.querySelector('.agent-recherche input')
+    c.value = 'const'
+    c.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+  x.note(
+    `⌘F : visible ${await x.panneau(`!P.querySelector('.agent-recherche').hidden`)} ${JSON.stringify(await x.textes('.agent-recherche span'))}`
+  )
+  await x.pause(300)
+  await x.capture('62-recherche')
+  await x.panneau(
+    `P.querySelector('.agent-recherche input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`
+  )
+  await x.ecrire(
+    "Utilise l'outil AskUserQuestion avec une seule question à choix multiple (multiSelect true) « Quels fruits ? », options Pomme, Poire, Kiwi. Puis répète seulement mes choix."
+  )
+  await x.attendre('cases', `P.querySelectorAll('.agent-case').length === 3`, 60_000)
+  await x.pause(600)
+  await x.cliquer('.agent-option', 0)
+  await x.attendre('Pomme', `P.querySelector('.agent-option[aria-checked=true]')`, 8000)
+  await x.pause(600)
+  await x.cliquer('.agent-option', 2)
+  await x.attendre(
+    'Kiwi',
+    `P.querySelectorAll('.agent-option[aria-checked=true]').length === 2`,
+    8000
+  )
+  await x.capture('63-cases')
+  await x.pause(600)
+  await x.cliquer('.agent-option.suite')
+  await x.attendre(
+    'relecture',
+    `!P.querySelector('.agent-case') && P.querySelector('.agent-option')`,
+    10_000
+  )
+  x.note(`relecture : ${JSON.stringify(await x.textes('.agent-choix'))}`)
+  await x.pause(600)
+  await x.cliquer('.agent-option', 0)
+  await x.attendre('choix rendus', `!P.querySelector('.agent-choix')`, 15_000)
+  await x.pause(1500)
+  await x.repos()
+  x.note(`répétés : ${JSON.stringify((await x.textes('.agent-texte')).slice(-1))}`)
+  // En dernier : l'éditeur prend la place du panneau.
+  await x.cliquer('.agent-fichier')
+  await x.pause(1500)
+  await x.capture('64-fichier')
+}
+
+// Taper quand la vue a le clavier sans son champ : clic dans la conversation,
+// puis bouton disparu (rien n'a le clavier). Rien n'est envoyé.
+async function frappe(x: Outils): Promise<void> {
+  const lire = async (quand: string): Promise<void> => {
+    await x.pause(300)
+    x.note(
+      `${quand} : « ${await x.panneau(`P.querySelector('.vue-agent textarea').value`)} » champ ${await x.panneau(`document.activeElement === P.querySelector('.vue-agent textarea')`)}`
+    )
+  }
+  const r = await x.panneau<{ x: number; y: number }>(`(() => {
+    const b = P.querySelector('.agent-fil').getBoundingClientRect()
+    return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) } })()`)
+  x.souris('mouseDown', r.x, r.y)
+  x.souris('mouseUp', r.x, r.y)
+  await lire('clic')
+  x.lettre('a')
+  await x.pause(100)
+  x.lettre('b')
+  await lire('ab')
+  await x.panneau(`document.activeElement.blur()`)
+  await lire('sans clavier')
+  x.lettre('c')
+  await lire('c')
+}
+
+// Une modification de deux passages éloignés, puis un long fichier créé ; un clic
+// sur une ligne ouvre l'éditeur à cet endroit (en dernier).
+async function diffs(x: Outils): Promise<void> {
+  const l = Array.from({ length: 60 }, (_, i) => `export const valeur${i} = ${i} // numéro ${i}`)
+  l[10] = 'export function saluer(nom: string): string {\n\treturn "Bonjour " + nom\n}'
+  writeFileSync(join(x.dossier, 'grand.ts'), l.join('\n') + '\n')
+  const accepter = async (n: number): Promise<void> => {
+    for (let i = 0; i < 30; i++) {
+      await x.pause(2000)
+      if (
+        await x.panneau<boolean>(
+          `P.querySelectorAll('.agent-outil[data-diff] .agent-fin path').length >= ${n} && !P.querySelector('.agent-option')`
+        )
+      )
+        return
+      if (await x.panneau<boolean>(`!!P.querySelector('.agent-option:enabled')`)) {
+        await x.capture(`70-demande-${n}`)
+        await x.cliquer('.agent-option')
+      }
+    }
+    throw new Error('modification pas faite')
+  }
+  await x.ecrire(
+    'Lis grand.ts, puis avec un seul appel à Edit remplace dans grand.ts la ligne return "Bonjour " + nom par return "Bonsoir " + nom + "!". Puis réponds FINI.'
+  )
+  await accepter(1)
+  await x.repos()
+  x.note(`numéros : ${JSON.stringify(await x.textes('.agent-ligne .numero'))}`)
+  x.note(`lignes : ${JSON.stringify(await x.textes('.agent-ligne .code'))}`)
+  x.note(
+    `mots : ${JSON.stringify(await x.textes('.agent-ligne mark'))} titre ${JSON.stringify(await x.textes('.agent-outil[data-diff] summary'))}`
+  )
+  await x.ecrire(
+    'Crée avec Write le fichier long.ts de 40 lignes : export const a0 = 0 jusqu’à export const a39 = 39. Puis réponds FINI.'
+  )
+  await accepter(2)
+  await x.repos()
+  x.note(`reste : ${JSON.stringify(await x.textes('.agent-reste'))}`)
+  await x.pause(800)
+  await x.capture('71-diffs')
+  await x.cliquer('.agent-reste')
+  x.note(`montrées : ${await x.panneau(`P.querySelectorAll('.agent-ligne:not([hidden])').length`)}`)
+  await x.panneau(`P.querySelector('.agent-diff').scrollIntoView({ block: 'center' })`)
+  await x.pause(800)
+  await x.capture('72-diff')
+  await x.cliquer('.agent-ligne.plus')
+  await x.pause(1500)
+  await x.capture('73-ligne')
+}
+
+// Un vrai dépôt de fichiers (comme du Finder) sur la vue : PNG, WebP et texte.
+// Rien n'est envoyé.
+async function depots(x: Outils): Promise<void> {
+  const chemins: string[] = []
+  for (const type of ['png', 'webp']) {
+    const octets = await x.panneau<string>(`(() => {
+      const c = document.createElement('canvas')
+      c.width = 320
+      c.height = 200
+      const g = c.getContext('2d')
+      g.fillStyle = '${type === 'png' ? '#d33' : '#37c'}'
+      g.fillRect(0, 0, 320, 200)
+      g.fillStyle = '#fff'
+      g.fillRect(40, 40, 120, 80)
+      return c.toDataURL('image/${type}').split(',')[1]
+    })()`)
+    const chemin = join(x.dossier, `été ${type}.${type}`)
+    writeFileSync(chemin, Buffer.from(octets, 'base64'))
+    chemins.push(chemin)
+  }
+  const texte = join(x.dossier, 'notes.txt')
+  writeFileSync(texte, 'x')
+  chemins.push(texte)
+  const r = await x.panneau<{ x: number; y: number }>(`(() => {
+    const b = P.querySelector('.vue-agent').getBoundingClientRect()
+    return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 3) }
+  })()`)
+  await x.deposer('dragEnter', r.x, r.y, chemins)
+  await x.deposer('dragOver', r.x, r.y, chemins)
+  await x.pause(400)
+  await x.capture('50-survol')
+  await x.deposer('drop', r.x, r.y, chemins)
+  await x.attendre('vignettes', `P.querySelectorAll('.agent-joint img').length === 2`, 10_000)
+  await x.pause(400)
+  x.note(`joints : ${JSON.stringify(await x.textes('.agent-joint'))}`)
+  await x.capture('51-vignettes')
+  await x.cliquer('.agent-joint button')
+  x.note(`un retiré : ${JSON.stringify(await x.textes('.agent-joint'))}`)
+}
+
+// Une image « été b.png » et un fichier déposés sur la vue, un retiré, puis
+// l'image envoyée : Claude doit l'avoir reçue.
+async function fichiers(x: Outils): Promise<void> {
+  // Une image de 16 × 16 pixels rouges, dessinée par la page elle-même.
+  const octets = await x.panneau<string>(`(() => {
+    const c = document.createElement('canvas')
+    c.width = c.height = 16
+    const g = c.getContext('2d')
+    g.fillStyle = '#f00'
+    g.fillRect(0, 0, 16, 16)
+    return c.toDataURL('image/png').split(',')[1]
+  })()`)
+  const image = join(x.dossier, 'été b.png')
+  writeFileSync(image, Buffer.from(octets, 'base64'))
+  await x.panneau(`(() => {
+    const dt = new DataTransfer()
+    dt.setData('application/x-berger-chemins', ${JSON.stringify(JSON.stringify([image, join(x.dossier, 'b.txt')]))})
+    P.querySelector('.vue-agent').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }))
+  })()`)
+  await x.attendre('vignette', `P.querySelector('.agent-joint img')`, 10_000)
+  x.note(`joints : ${JSON.stringify(await x.textes('.agent-joint'))}`)
+  await x.capture('10-joints')
+  await x.cliquer('.agent-joint button', 1)
+  // Le brouillon et ses fichiers restent au changement de vue.
+  await x.bascule(0)
+  await x.pause(500)
+  await x.bascule(1)
+  await x.pause(500)
+  x.note(`joints gardés : ${JSON.stringify(await x.textes('.agent-joint'))}`)
+  const avant = (await x.textes('.agent-fil > *')).length
+  await x.ecrire('Quelle est la couleur de cette image ? Un seul mot.')
+  await x.attendre(
+    'réponse sur l’image',
+    `P.querySelectorAll('.agent-fil > *').length > ${avant} && [...P.querySelectorAll('.agent-texte')].some((e) => /rouge/i.test(e.innerText))`,
+    90_000
+  )
+  await x.repos()
+  x.note(`éléments : ${JSON.stringify(await x.textes('.agent-fil > *'))}`)
+  await x.capture('11-image-recue')
+}
+
+// L'écran de départ : bouton inactif avec un texte commencé, puis chaque compte
+// lancé (la confiance du dossier est donnée), reconnu dans le champ, puis fermé.
+async function comptes(x: Outils): Promise<void> {
+  x.envoyer(`cd '${x.dossier}'`)
+  await x.pause(2000)
+  await x.bascule(1)
+  await x.attendre('comptes', `P.querySelector('.agent-comptes button:enabled')`, 10_000)
+  x.note(`départ : ${JSON.stringify(await x.textes('.agent-depart'))}`)
+  await x.capture('20-depart')
+  x.touches('l', 's')
+  await x.attendre('boutons inactifs', `P.querySelector('.agent-comptes button:disabled')`, 8000)
+  await x.capture('21-occupe')
+  x.touches('ctrl+u')
+  await x.attendre('boutons actifs', `P.querySelector('.agent-comptes button:enabled')`, 8000)
+  for (const nom of ['~/.claude', '~/.claude-antoine']) {
+    const i = (await x.textes('.agent-comptes button')).indexOf(nom)
+    if (i < 0) throw new Error(`compte ${nom} absent`)
+    await x.cliquer('.agent-comptes button', i)
+    await x.attendre(`${nom} lancé`, `P.querySelector('.programme')?.textContent === 'Claude Code'`)
+    await x.attendre('carte de confiance', `P.querySelector('.agent-choix')`, 20_000)
+    x.touches('down', 'enter')
+    await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 20_000)
+    await x.pause(2500)
+    await x.capture(`22-${nom.slice(3)}`)
+    x.touches('ctrl+d', 'ctrl+d')
+    await x.attendre('retour au départ', `P.querySelector('.agent-comptes button:enabled')`, 20_000)
+    x.note(`premier compte : ${(await x.textes('.agent-comptes button'))[0]}`)
+  }
+}
+
+// Les jauges après un message ; puis le fichier d'état de cette session (lui
+// seul) est vieilli, rougi, abîmé.
+async function jauges(x: Outils): Promise<void> {
+  await x.ecrire('Réponds seulement OK')
+  await x.attendre('réponse', `P.querySelector('.agent-texte')`)
+  await x.repos()
+  await x.attendre('jauges', `P.querySelectorAll('.agent-jauge').length >= 2`, 20_000)
+  const lire = async (quoi: string): Promise<void> =>
+    x.note(
+      `jauges ${quoi} : ${JSON.stringify(await x.panneau(`[...P.querySelectorAll('.agent-jauge')].map((e) => [e.innerText, e.title, e.className])`))}`
+    )
+  await lire('réelles')
+  await x.capture('30-jauges')
+  const racine = join(homedir(), '.cache', 'berger', 'etat')
+  const fichier = readdirSync(racine)
+    .filter((n) => n.endsWith('.json'))
+    .map((n) => join(racine, n))
+    .find((f) => readFileSync(f, 'utf8').includes(x.dossier))
+  if (!fichier) throw new Error('fichier d’état de la session introuvable')
+  const brut = JSON.parse(readFileSync(fichier, 'utf8'))
+  brut.context_window = { ...brut.context_window, used_percentage: 72 }
+  writeFileSync(fichier, JSON.stringify(brut))
+  const avant = Date.now() / 1000 - 12 * 60
+  utimesSync(fichier, avant, avant)
+  await x.pause(2500)
+  await lire('vieilles')
+  await x.capture('31-vieilles')
+  writeFileSync(fichier, '{"abîmé')
+  await x.pause(2500)
+  await lire('abîmées')
+}
+
+// Un sous-agent court : sa ligne, sa conversation en lecture seule, le retour.
+async function sousAgents(x: Outils): Promise<void> {
+  await x.ecrire(
+    'Lance un seul sous-agent (outil Agent, type general-purpose) avec la consigne « Lance avec Bash la commande sleep 8 puis réponds OK », puis réponds FINI.'
+  )
+  for (let i = 0; i < 2; i++) {
+    await x.attendre(
+      'sous-agent ou autorisation',
+      `P.querySelector('.agent-option') || P.querySelector('.agent-sous-agent')`,
+      90_000
+    )
+    if (!(await x.panneau<boolean>(`!!P.querySelector('.agent-option')`))) break
+    await x.cliquer('.agent-option')
+    await x.pause(5000)
+  }
+  await x.attendre('sous-agent', `P.querySelector('.agent-sous-agent')`)
+  await x.cliquer('.agent-sous-agents summary')
+  await x.pause(500)
+  x.note(`liste : ${JSON.stringify(await x.textes('.agent-sous-agent'))}`)
+  await x.capture('40-liste')
+  await x.cliquer('.agent-sous-agent')
+  // Elle reste ouverte quand il finit ; sa ligne, elle, s'en va.
+  await x.attendre('sous-agent fini', `P.querySelector('.agent-sous-agents')?.hidden`, 90_000)
+  await x.attendre(
+    'conversation du sous-agent',
+    `P.querySelector('.agent-sous-ecran .agent-texte')`
+  )
+  x.note(`conversation : ${JSON.stringify(await x.textes('.agent-sous-ecran .agent-fil > *'))}`)
+  await x.capture('41-conversation')
+  await x.cliquer('.agent-sous-tete button')
+  await x.attendre('retour', `!P.querySelector('.en-sous-agent')`)
+  await x.repos()
+  await x.capture('42-retour')
+}
+
+// Les réglages, écrits dans le dossier de données à part : vue par défaut à
+// chaud (sans toucher un panneau basculé à la main), polices, page des réglages.
+async function reglages(x: Outils, donnees: string): Promise<void> {
+  const poser = async (vueAgent: object): Promise<void> => {
+    writeFileSync(join(donnees, 'reglages.json'), JSON.stringify({ vueAgent }))
+    await x.pause(1200)
+  }
+  const vue = (): Promise<boolean> => x.panneau(`!!P.querySelector('.vue-agent')`)
+  await poser({ vueParDefaut: 'agent' })
+  x.note(`shell, défaut agent : vue agent ${await vue()}`)
+  x.envoyer(`cd '${x.dossier}' && claude --model haiku --permission-mode default`)
+  await x.attendre('vue agent par défaut', `P.querySelector('.agent-choix')`, 20_000)
+  x.touches('down', 'enter')
+  await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 15_000)
+  await poser({ vueParDefaut: 'terminal' })
+  x.note(`défaut terminal : vue agent ${await vue()}`)
+  await x.bascule(1)
+  await x.pause(500)
+  await poser({
+    vueParDefaut: 'terminal',
+    taille: 18,
+    interligne: 1.8,
+    policeCode: 'Menlo',
+    tailleCode: 16
+  })
+  x.note(`basculé à la main, défaut terminal : vue agent ${await vue()}`)
+  await x.ecrire('Réponds exactement : Bonjour avec `du code`')
+  await x.attendre('réponse', `P.querySelector('.agent-texte')`)
+  await x.repos()
+  x.note(
+    `style : ${await x.panneau(`(() => { const c = (s) => { const e = P.querySelector(s); const g = e && getComputedStyle(e); return g ? [g.fontSize, g.lineHeight, g.fontFamily] : null }; return JSON.stringify([c('.agent-texte'), c('.agent-texte code')]) })()`)}`
+  )
+  await x.capture('50-police')
+  x.ouvrirReglages()
+  await x.pause(1500)
+  await x.capture('51-rubrique')
+}
+
+// Un outil à trois instants (début, en cours, fini), une modification, puis le
+// réglage coupé. La fenêtre peut être en arrière-plan : on lui fait croire
+// qu'elle est devant (seul le terminal de test est affiché).
+async function animations(x: Outils, donnees: string): Promise<void> {
+  const devant = (quoi: 'focus' | 'blur'): Promise<unknown> =>
+    x.panneau(`window.dispatchEvent(new Event('${quoi}'))`)
+  const lire = async (quoi: string): Promise<void> =>
+    x.note(
+      `animations ${quoi} : ${await x.panneau(`JSON.stringify({ classe: P.querySelector('.vue-agent').className, ligne: P.querySelector('.agent-travail').hidden ? null : P.querySelector('.agent-travail').innerText, bord: getComputedStyle(P.querySelector('.agent-saisie')).borderColor, jeu: [...new Set(P.getAnimations({ subtree: true }).map((a) => (a.animationName ?? a.transitionProperty) + ':' + a.playState))] })`)}`
+    )
+  await devant('focus')
+  await x.ecrire('Lance avec Bash la commande exacte : sleep 8 && touch fin.txt')
+  await x.attendre('au travail', `P.querySelector('.vue-agent.au-travail')`)
+  await lire('début du tour')
+  await x.capture('60-reflechit')
+  await x.attendre('autorisation', `P.querySelector('.agent-option')`)
+  await lire('carte')
+  await x.capture('61-carte')
+  await x.cliquer('.agent-option')
+  await x.attendre(
+    'outil en cours',
+    `P.querySelector('.au-travail .en-cours') && !P.querySelector('.agent-option')`
+  )
+  await devant('focus')
+  await lire('outil au début')
+  await x.capture('62-outil-debut')
+  await x.pause(3000)
+  await lire('outil en cours')
+  await x.capture('63-outil-en-cours')
+  await devant('blur')
+  await lire('en arrière-plan')
+  await devant('focus')
+  await x.attendre('outil fini', `P.querySelector('.vient-de-finir')`, 30_000)
+  await lire('outil fini')
+  await x.capture('64-outil-fini')
+  await x.repos()
+  await x.pause(600)
+  await lire('au repos')
+  await x.ecrire('Écris avec Write le fichier a.txt avec trois lignes : un, deux, trois')
+  await x.attendre('modification autorisée', `P.querySelector('.agent-option')`)
+  await x.cliquer('.agent-option')
+  await x.attendre('modification', `P.querySelector('.agent-diff')`)
+  await x.repos()
+  await x.capture('65-modification')
+  writeFileSync(join(donnees, 'reglages.json'), '{ "vueAgent": { "animations": false } }')
+  await x.pause(1200)
+  await x.ecrire('Compte de 1 à 60 en toutes lettres')
+  await x.attendre('au travail', `P.querySelector('.vue-agent.au-travail')`)
+  await x.pause(500)
+  await lire('coupées')
+  await x.capture('66-coupees')
+  await x.repos()
+}

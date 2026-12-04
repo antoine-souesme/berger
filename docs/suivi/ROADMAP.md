@@ -111,3 +111,11 @@ Pouvoir se passer de l'app Herdr.
 - Les réglages : thème de l'application et thème de l'éditeur séparés, polices,
   raccourcis.
 - Ce qui manque à l'usage, Antoine le corrige au fil de l'eau, hors phase.
+
+## Hors phase : la vue agent
+
+Spec : `docs/superpowers/specs/2026-12-03-vue-agent-design.md` (demande d'Antoine
+du 3 décembre 2026). Bilan : `docs/notes/bilan-vue-agent.md`.
+
+- Dans un panneau de Claude Code, passer du terminal à une conversation de la
+  même session, et revenir. Faite, sur la branche `feature/vue-agent`.

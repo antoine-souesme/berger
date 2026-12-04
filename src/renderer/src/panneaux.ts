@@ -18,6 +18,15 @@ import { icone } from './icones'
 import { dialogueOuvert } from './dialogue'
 import { ouvrirMenu } from './menus'
 import { aLeClavier, donnerClavier, raisonArret, vueTerminal } from './terminal'
+import {
+  basculeVue,
+  donnerClavierAgent,
+  enVueAgent,
+  oublierVuesAgentSauf,
+  peutVueAgent,
+  poserVueAgent,
+  terminalChoisi
+} from './vue-agent'
 
 const zone = (): HTMLElement => document.getElementById('zone-terminaux')!
 let signature = ''
@@ -83,6 +92,7 @@ function remplirBandeau(bandeau: HTMLElement, bloc: Bloc): void {
     icone(t?.programme.icone ?? 'terminal', couleur),
     nom,
     dossier,
+    ...(peutVueAgent(adresse) ? [basculeVue(adresse)] : []),
     croixPanneau()
   )
 }
@@ -293,17 +303,28 @@ export function dessinerOnglet(space: VueSpace, onglet: VueOnglet): void {
       if (bloc) remplirBandeau(p.querySelector('.bandeau')!, bloc)
     }
   }
+  oublierVuesAgentSauf(new Set(adressesAffichees(onglet)))
+  for (const p of zone().querySelectorAll<HTMLElement>('.panneau')) {
+    const a = blocs.find((b) => b.id === p.dataset['panneau'])?.content?.terminal
+    if (a) poserVueAgent(p.querySelector('.corps')!, a)
+  }
   const clavier = panneauClavier(onglet)
   for (const p of zone().querySelectorAll<HTMLElement>('.panneau'))
     p.classList.toggle('clavier', p.dataset['panneau'] === clavier?.id)
   // Le clavier va au terminal du panneau choisi quand ce choix change.
-  const cle = `${onglet.id}/${clavier?.id}`
   const adresse = clavier?.content?.terminal
+  const agent = !!adresse && enVueAgent(adresse)
+  const cle = `${onglet.id}/${clavier?.id}/${agent}`
   if (cle !== dernierClavier && adresse) {
     const actif = document.activeElement
     // Un dialogue ouvert ou un champ de saisie gardent le clavier.
     const occupe = dialogueOuvert() || (actif instanceof HTMLInputElement && actif.id !== 'filtre')
-    if (!occupe && !aLeClavier(adresse)) donnerClavier(adresse)
+    // Claude vient de se fermer sous la frappe : le clavier ne passe pas au shell.
+    const perdue =
+      !agent && !terminalChoisi(adresse) && dernierClavier === `${onglet.id}/${clavier?.id}/true`
+    if (!occupe && agent) donnerClavierAgent(adresse)
+    else if (perdue) (actif as HTMLElement | null)?.blur()
+    else if (!occupe && !aLeClavier(adresse)) donnerClavier(adresse)
     dernierClavier = cle
   }
 }
@@ -311,6 +332,7 @@ export function dessinerOnglet(space: VueSpace, onglet: VueOnglet): void {
 export function viderZoneTerminaux(): void {
   signature = ''
   dernierClavier = ''
+  oublierVuesAgentSauf(new Set())
   zone().replaceChildren()
 }
 

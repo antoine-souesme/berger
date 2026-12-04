@@ -11,6 +11,7 @@ import { basename, join } from 'path'
 import { app, Menu, type BrowserWindow } from 'electron'
 import { tmpdir } from 'os'
 import { execFile, spawnSync } from 'child_process'
+import { jouerAgent } from './scenario-agent'
 
 // Vérification sans clic (développement seulement), avec des captures.
 //
@@ -182,6 +183,11 @@ export function jouerScenario(w: BrowserWindow, lireSpace: LireSpace): void {
         }
       ])
     )
+    return
+  }
+
+  if (scenario === 'agent') {
+    void jouerAgent({ w, capture, lireSpace })
     return
   }
 

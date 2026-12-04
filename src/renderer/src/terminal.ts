@@ -205,6 +205,15 @@ export function appliquerTerminal(couleurs: CouleursTerminal, police: Reglages['
   }
 }
 
+// Si le réglage le veut, le texte part dans le presse-papiers, avec sa bulle.
+export function copierSelection(texte: string): void {
+  if (!POLICE.copierSelection || !texte) return
+  void navigator.clipboard
+    .writeText(texte)
+    .then(() => notifier('copie', 'Texte copié', apercuTexte(texte)))
+    .catch(() => {})
+}
+
 // Le texte sélectionné à la souris part dans le presse-papiers quand le bouton
 // est relâché (même hors du terminal). Seule la sélection de xterm compte : un
 // programme qui prend la souris (Claude Code en plein écran) fait la sienne et
@@ -218,13 +227,7 @@ function brancherCopieSelection(el: HTMLElement, xterm: Terminal): void {
         'mouseup',
         () =>
           setTimeout(() => {
-            if (!POLICE.copierSelection || !xterm.hasSelection()) return
-            const texte = xterm.getSelection()
-            if (!texte) return
-            void navigator.clipboard
-              .writeText(texte)
-              .then(() => notifier('copie', 'Texte copié', apercuTexte(texte)))
-              .catch(() => {})
+            if (xterm.hasSelection()) copierSelection(xterm.getSelection())
           }),
         { once: true, capture: true }
       )
@@ -309,7 +312,7 @@ function ouvrirLien(ev: MouseEvent, url: string): void {
   if (lienWeb(url)) window.berger.envoyer('berger:ouvrir-lien', { url })
 }
 
-function ouvrirFichier(cible: CibleFichier): void {
+export function ouvrirFichier(cible: CibleFichier): void {
   liensFichiers?.ouvrir(cible)
 }
 
@@ -372,17 +375,19 @@ async function liensDeFichiers(adresse: string, xterm: Terminal, y: number): Pro
   return liens
 }
 
+// Ce qu'on peut déposer : fichiers du Finder, chemins de l'explorateur, liens.
+export function accepteDepot(ev: DragEvent): boolean {
+  const types = ev.dataTransfer?.types ?? []
+  return (
+    types.includes('Files') || types.includes(CHEMINS_GLISSES) || types.includes('text/uri-list')
+  )
+}
+
 // Des fichiers déposés (du Finder ou de l'explorateur) : leurs chemins
 // s'écrivent dans le terminal, comme un collage.
 function brancherDepot(el: HTMLElement, xterm: Terminal): void {
-  const accepte = (ev: DragEvent): boolean => {
-    const types = ev.dataTransfer?.types ?? []
-    return (
-      types.includes('Files') || types.includes(CHEMINS_GLISSES) || types.includes('text/uri-list')
-    )
-  }
   el.addEventListener('dragover', (ev) => {
-    if (!accepte(ev)) return
+    if (!accepteDepot(ev)) return
     ev.preventDefault()
     ev.stopPropagation()
     ev.dataTransfer!.dropEffect = 'copy'
@@ -393,7 +398,7 @@ function brancherDepot(el: HTMLElement, xterm: Terminal): void {
   })
   el.addEventListener('drop', (ev) => {
     el.classList.remove('depot')
-    if (!accepte(ev)) return
+    if (!accepteDepot(ev)) return
     ev.preventDefault()
     ev.stopPropagation()
     void cheminsDeposes(ev.dataTransfer!).then((chemins) => {
@@ -408,7 +413,7 @@ function brancherDepot(el: HTMLElement, xterm: Terminal): void {
 // Les chemins d'un dépôt : ceux de l'explorateur, ceux des fichiers du Finder,
 // sinon les liens `file://` ; un fichier sans chemin sur le disque (vignette
 // d'une capture d'écran) est d'abord enregistré à part.
-async function cheminsDeposes(dt: DataTransfer): Promise<string[]> {
+export async function cheminsDeposes(dt: DataTransfer): Promise<string[]> {
   const interne = dt.getData(CHEMINS_GLISSES)
   if (interne) return JSON.parse(interne) as string[]
   const fichiers = [...dt.files]

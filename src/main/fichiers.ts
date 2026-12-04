@@ -1,10 +1,11 @@
-import { clipboard, dialog, ipcMain, shell, type BrowserWindow } from 'electron'
+import { clipboard, dialog, ipcMain, nativeImage, shell, type BrowserWindow } from 'electron'
 import { spawn } from 'child_process'
 import { mkdtemp, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { basename, join } from 'path'
 import type { Coeur } from './coeur'
 import { lireFichier, type Lecture } from './lecture'
+import { estImage } from '../shared/agent-fichiers'
 import type { FichierRacine } from '../shared/recherche'
 import {
   coller,
@@ -45,6 +46,9 @@ const trace = (texte: string): void => {
 
 // Le disque pour la fenêtre : listes, état git, surveillance, actions de
 // l'explorateur, presse-papiers, Finder, VS Code.
+// Côté des vignettes, en pixels (montrées à 96 px sur un écran double).
+const VIGNETTE = 360
+
 function brancherDisque(fenetre: () => BrowserWindow | null): void {
   // La liste des fichiers de chaque racine pour ⌘P, vidée quand la racine change.
   const cache = new Map<string, Promise<string[]>>()
@@ -71,7 +75,8 @@ function brancherDisque(fenetre: () => BrowserWindow | null): void {
         let liste = cache.get(racine)
         if (!liste) {
           liste = tousLesFichiers(racine)
-          cache.set(racine, liste)
+          // Non surveillée, la liste vieillirait.
+          if (surveillees.has(racine)) cache.set(racine, liste)
         }
         return (await liste).map((relatif) => ({ racine, relatif }))
       })
@@ -137,6 +142,15 @@ function brancherDisque(fenetre: () => BrowserWindow | null): void {
     return r.canceled ? null : (r.filePaths[0] ?? null)
   })
   ipcMain.handle('berger:fichiers-seuls', (_e, { chemins }) => fichiersSeuls(chemins))
+  // Une petite image d'un fichier joint à un message (96 px au plus).
+  ipcMain.handle('berger:vignette', async (_e, { chemin }: { chemin: string }) => {
+    if (!estImage(chemin)) return null
+    // Celle du Finder : elle sait lire HEIC, WebP et TIFF.
+    const image = await nativeImage
+      .createThumbnailFromPath(chemin, { width: VIGNETTE, height: VIGNETTE })
+      .catch(() => null)
+    return image && !image.isEmpty() ? image.toDataURL() : null
+  })
   ipcMain.handle('berger:image', (_e, { chemin }) => lireImage(chemin))
 }
 

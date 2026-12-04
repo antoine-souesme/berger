@@ -2,6 +2,7 @@
 // écrit par la fenêtre des réglages et modifiable à la main). Une valeur
 // absente ou invalide prend sa valeur par défaut ; les autres sont gardées.
 import type { ThemeConnu } from './themes'
+import type { VuePanneau } from './vue-panneau'
 import { lireNotifications, type SorteNotification } from './notifications'
 
 export type Reglages = {
@@ -32,6 +33,18 @@ export type Reglages = {
     interligne: number
     espacement: number
     copierSelection: boolean
+  }
+  // Vue agent d'un panneau ; `null` : police de l'interface, ou du terminal (code).
+  vueAgent: {
+    vueParDefaut: VuePanneau
+    animations: boolean
+    police: string | null
+    taille: number
+    graisse: number
+    interligne: number
+    espacement: number
+    policeCode: string | null
+    tailleCode: number
   }
   // Sons des agents ; `fini` et `attente` : un fichier son à la place de celui
   // de macOS (null : celui de macOS).
@@ -77,6 +90,17 @@ export const REGLAGES_PAR_DEFAUT: Reglages = {
     espacement: 0,
     copierSelection: false
   },
+  vueAgent: {
+    vueParDefaut: 'terminal',
+    animations: true,
+    police: null,
+    taille: 13,
+    graisse: 400,
+    interligne: 1.55,
+    espacement: 0,
+    policeCode: null,
+    tailleCode: 12
+  },
   sons: { actifs: true, fini: null, attente: null },
   notifications: lireNotifications(undefined),
   raccourcis: {}
@@ -111,6 +135,8 @@ export function lireReglages(brut: unknown): Reglages {
   const e = objet(o['editeur'])
   const t = objet(o['terminal'])
   const s = objet(o['sons'])
+  const v = objet(o['vueAgent'])
+  // Un texte, ou null (absent ou vide).
   const fichier = (x: unknown): string | null => (typeof x === 'string' && x.trim() ? x : null)
   const d = REGLAGES_PAR_DEFAUT
   const sel = e['couleurSelection']
@@ -142,6 +168,17 @@ export function lireReglages(brut: unknown): Reglages {
       interligne: nombre(t['interligne'], 1, 2, d.terminal.interligne),
       espacement: entier(t['espacement'], -2, 10, d.terminal.espacement),
       copierSelection: booleen(t['copierSelection'], d.terminal.copierSelection)
+    },
+    vueAgent: {
+      vueParDefaut: v['vueParDefaut'] === 'agent' ? 'agent' : d.vueAgent.vueParDefaut,
+      animations: booleen(v['animations'], d.vueAgent.animations),
+      police: fichier(v['police']),
+      taille: entier(v['taille'], 8, 32, d.vueAgent.taille),
+      graisse: graisse(v['graisse'], d.vueAgent.graisse),
+      interligne: nombre(v['interligne'], 1, 2, d.vueAgent.interligne),
+      espacement: entier(v['espacement'], -2, 10, d.vueAgent.espacement),
+      policeCode: fichier(v['policeCode']),
+      tailleCode: entier(v['tailleCode'], 8, 32, d.vueAgent.tailleCode)
     },
     sons: {
       actifs: booleen(s['actifs'], d.sons.actifs),

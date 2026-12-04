@@ -26,6 +26,17 @@ test('défauts', () => {
       espacement: 0,
       copierSelection: false
     },
+    vueAgent: {
+      vueParDefaut: 'terminal',
+      animations: true,
+      police: null,
+      taille: 13,
+      graisse: 400,
+      interligne: 1.55,
+      espacement: 0,
+      policeCode: null,
+      tailleCode: 12
+    },
     sons: { actifs: true, fini: null, attente: null },
     notifications: { copie: true },
     raccourcis: {}
@@ -124,5 +135,20 @@ test('les sons des agents : actifs par défaut, fichiers personnels gardés', ()
     actifs: false,
     fini: '/a/b.mp3',
     attente: null
+  })
+})
+
+test('vue agent : valeurs invalides = défaut, autres gardées', () => {
+  const v = (vueAgent: object) => lireReglages({ vueAgent }).vueAgent
+  expect(v({ taille: 99 }).taille).toBe(13)
+  expect(v({ interligne: 3 }).interligne).toBe(1.55)
+  expect(v({ vueParDefaut: 'x' }).vueParDefaut).toBe('terminal')
+  expect(
+    v({ vueParDefaut: 'agent', animations: false, police: ' ', tailleCode: 14 })
+  ).toMatchObject({
+    vueParDefaut: 'agent',
+    animations: false,
+    police: null,
+    tailleCode: 14
   })
 })

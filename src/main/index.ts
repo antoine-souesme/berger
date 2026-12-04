@@ -10,6 +10,7 @@ import { suivreLaVue } from './vue'
 import { Terminaux } from './terminaux'
 import { brancherFichiers } from './fichiers'
 import { brancherActions } from './actions'
+import { brancherAgent } from './agent'
 import { brancherEtat } from './etat'
 import { poserMenu } from './menu'
 import { jouerScenario } from './scenario'
@@ -159,6 +160,7 @@ app.whenReady().then(() => {
   })
   brancherFichiers(coeur, () => fenetre)
   const actions = brancherActions(coeur, () => fenetre)
+  brancherAgent(coeur, (e) => envoyerA(fenetre, 'berger:agent', e))
   const workspaces = brancherWorkspaces({
     envoyer: (e) => envoyerA(fenetre, 'berger:workspaces', e),
     fermerSpaces: actions.fermerSpaces
