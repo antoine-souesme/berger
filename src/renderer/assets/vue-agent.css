@@ -1518,7 +1518,7 @@
   animation: agent-tremble 250ms ease-in-out;
 }
 .agent-choix.se-leve {
-  animation: agent-arrive 180ms ease-out;
+  animation: agent-fondu 180ms ease-out;
 }
 .agent-choix::after {
   content: '';
