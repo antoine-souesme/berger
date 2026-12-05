@@ -28,7 +28,7 @@ import { rappel } from '../../shared/mentions'
 import type { Mode } from '../../shared/ecran-agent'
 import { comptesDiff, creerDiff } from './agent-diff'
 import { creerRecherche, type RechercheAgent } from './agent-recherche'
-import { creerPermissions, creerReprise, type Ecran } from './agent-ecrans'
+import { creerPermissions, creerReprise, creerUsage, type Ecran } from './agent-ecrans'
 import { commandeReprise, estCommandePermissions } from '../../shared/reprise'
 import { creerJoints, pastilleFichier, type Joints } from './agent-fichiers'
 import { derouler } from './agent-deroule'
@@ -93,7 +93,7 @@ type Vue = {
   derniersFonds: string
   questionVue: string | null
   choix: string | null // la carte affichée, refaite seulement si elle change
-  ecran: Ecran | null // `/resume` ou `/permissions`, à la place de la conversation
+  ecran: Ecran | null // `/resume`, `/permissions` ou `/usage`, à la place de la conversation
   tours: Tours
   epingle: Epingle
   travaille: boolean | null // l'état vu par les tours
@@ -705,12 +705,17 @@ async function envoyerMessage(v: Vue, adresse: string, force = false): Promise<v
     v.commandes.maj()
     return relancer(v, adresse)
   }
-  // Ces deux-là ouvrent chez Claude un écran plein : la vue ouvre le sien.
+  // Ces trois-là ouvrent chez Claude un écran plein : la vue ouvre le sien.
   const reprise = chemins.length ? null : commandeReprise(texte)
-  if (reprise || (!chemins.length && estCommandePermissions(texte))) {
+  const usage = !chemins.length && texte === '/usage'
+  if (reprise || usage || (!chemins.length && estCommandePermissions(texte))) {
     v.saisie.value = ''
     v.commandes.maj()
-    return ouvrirEcran(v, adresse, reprise ? { reprise: reprise.cherche } : 'permissions')
+    return ouvrirEcran(
+      v,
+      adresse,
+      reprise ? { reprise: reprise.cherche } : usage ? 'usage' : 'permissions'
+    )
   }
   v.saisie.value = ''
   v.joints.poser([])
@@ -741,22 +746,28 @@ function fermerEcran(v: Vue): void {
   if (avait) v.saisie.focus()
 }
 
-function ouvrirEcran(v: Vue, adresse: string, quoi: 'permissions' | { reprise: string }): void {
+function ouvrirEcran(
+  v: Vue,
+  adresse: string,
+  quoi: 'permissions' | 'usage' | { reprise: string }
+): void {
   fermerEcran(v)
   const fermer = (): void => fermerEcran(v)
   v.ecran =
     quoi === 'permissions'
       ? creerPermissions(adresse, fermer)
-      : creerReprise(adresse, quoi.reprise, fermer, async (id) => {
-          const r = await window.berger.demander<{ erreur?: string }>(
-            'berger:agent-changer-conversation',
-            { adresse, id, suggestion: v.suggestion }
-          )
-          if (r.erreur) return r.erreur
-          // La conversation affichée repart de zéro quand la session change.
-          fermer()
-          return null
-        })
+      : quoi === 'usage'
+        ? creerUsage(adresse, v.suggestion, fermer)
+        : creerReprise(adresse, quoi.reprise, fermer, async (id) => {
+            const r = await window.berger.demander<{ erreur?: string }>(
+              'berger:agent-changer-conversation',
+              { adresse, id, suggestion: v.suggestion }
+            )
+            if (r.erreur) return r.erreur
+            // La conversation affichée repart de zéro quand la session change.
+            fermer()
+            return null
+          })
   v.fil.after(v.ecran.el)
   v.el.classList.add('en-ecran')
   v.ecran.focus()

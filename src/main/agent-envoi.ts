@@ -2,6 +2,7 @@
 import { lancementEnCours, shellLibre } from '../shared/comptes'
 import { lireChoix, memeChoix, sansCurseur, type Choix } from '../shared/conversation'
 import { lireChampClaude } from '../shared/ecran-agent'
+import { lirePanneauUsage, type PanneauUsage } from '../shared/jauges'
 
 export type Requete = <T>(methode: string, params: object) => Promise<T>
 export type Session = { dossier: string; id: string }
@@ -423,5 +424,60 @@ export function changerConversation(
       text: `/resume ${id}`,
       ...(etat === 'idle' ? { if: 'idle' } : {})
     })
+  })
+}
+
+// `/usage` tapé dans Claude au repos, champ vide : son panneau est lu une fois
+// complet (l'écran ne bouge plus), puis refermé par Échap.
+export function releverUsage(
+  requete: Requete,
+  sessionDe: SessionDe,
+  adresse: string,
+  ouvrir: OuvrirEnvoi,
+  suggestion: string | null = null
+): Promise<PanneauUsage> {
+  const lire = async (): Promise<string> =>
+    (await requete<{ text: string }>('terminal.read', { terminal: adresse, lines: 0 })).text
+  return aLaSuite(adresse, async () => {
+    // Une fois `/usage` parti, son panneau cache le champ : ce n'est pas une erreur.
+    const verifier = async (parti = false): Promise<string> => {
+      const etat = await etatDeClaude(requete, sessionDe, adresse)
+      if (etat !== 'idle' && etat !== 'done')
+        throw new Error('Claude doit être au repos pour lire ses limites.')
+      const ecran = await lire()
+      const champ = lireChampClaude(ecran)
+      if (parti && !champ && lirePanneauUsage(ecran)) return etat
+      const texte = champ?.texte.replace(/\s+/g, ' ').trim() ?? ''
+      if (!champ || champ.file || (texte && ![suggestion, '/usage'].includes(texte)))
+        throw new Error('Le champ du terminal n’est pas vide : efface-le là-bas.')
+      return etat
+    }
+    const etat = await verifier()
+    await ecrire(ouvrir, () => verifier(true), 'terminal.send', {
+      terminal: adresse,
+      text: '/usage',
+      ...(etat === 'idle' ? { if: 'idle' } : {})
+    })
+    // Les limites arrivent d'abord, le détail de ce qui consomme ensuite.
+    let usage: PanneauUsage | null = null
+    let avant = ''
+    let stable = 0
+    for (const fin = Date.now() + 10_000; Date.now() < fin && stable < 3;) {
+      await new Promise((ok) => setTimeout(ok, 250))
+      const ecran = await lire()
+      const lu = lirePanneauUsage(ecran)
+      stable = lu && ecran === avant ? stable + 1 : 0
+      if (lu) usage = lu
+      avant = ecran
+    }
+    // Le panneau est refermé même si on n'a rien pu y lire.
+    for (let essai = 0; essai < 3; essai++) {
+      const ecran = await lire()
+      if (lireChampClaude(ecran) && !lirePanneauUsage(ecran)) break
+      await requete('terminal.keys', { terminal: adresse, keys: ['esc'] })
+      await new Promise((ok) => setTimeout(ok, 300))
+    }
+    if (!usage) throw new Error('Les limites ne se sont pas affichées : regarde le terminal.')
+    return usage
   })
 }

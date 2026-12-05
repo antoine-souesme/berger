@@ -18,6 +18,7 @@ import {
   forcerFile,
   repondreChoix,
   changerConversation,
+  releverUsage,
   type OuvrirEnvoi,
   type Session
 } from './agent-envoi'
@@ -36,7 +37,7 @@ import { INTEGREES } from '../shared/commandes'
 import { commandeLancement, commandeReprise, comptesDe, type Compte } from '../shared/comptes'
 import { enAttente, lireSousAgent, type SousAgent } from '../shared/sous-agents'
 import { commandesEnCours, lirePs, shellAArreter, type CommandeFond } from '../shared/arriere-plan'
-import { lireJauges, type Jauges } from '../shared/jauges'
+import { avecUsage, lireJauges, usageDe, type Jauges, type Usage } from '../shared/jauges'
 import { dossierAffiche } from '../shared/libelles'
 import { miseAJourDispo, versionDuLien } from '../shared/maj-claude'
 import {
@@ -192,6 +193,10 @@ const ouvrirEnvoi: OuvrirEnvoi = async () => {
   return { requete: (m, p) => hc.requete(m, p), fermer: () => hc.fermer() }
 }
 
+// Les limites lues dans le panneau de `/usage`, par compte : elles valent pour
+// toutes ses sessions.
+const usages = new Map<string, { usage: Usage; date: number }>()
+
 // Contexte et limites de la session, écrits par la ligne d'état de Claude Code
 // (`scripts/ligne-etat.sh`). La clé change avec le fichier, et chaque minute (l'âge).
 // Les réglages du compte puis du projet donnent le seuil du résumé automatique.
@@ -206,9 +211,15 @@ async function etatDe(s: SessionLue): Promise<{ cle: string; jauges: Jauges | nu
         join(s.travail, '.claude', 'settings.local.json')
       )
     const reglages = await Promise.all(fichiers.map((f) => readFile(f, 'utf8').catch(() => '')))
-    const jauges = lireJauges(await readFile(chemin, 'utf8'), mtimeMs, Date.now(), reglages)
+    let jauges = lireJauges(await readFile(chemin, 'utf8'), mtimeMs, Date.now(), reglages)
     if (jauges.dossier) jauges.dossier = dossierAffiche(jauges.dossier, homedir())
-    return { cle: `${s.id}/${mtimeMs}/${Math.floor(Date.now() / 60_000)}`, jauges }
+    const releve = usages.get(s.dossier)
+    if (releve && releve.date > mtimeMs)
+      jauges = avecUsage(jauges, releve.usage, releve.date, Date.now())
+    return {
+      cle: `${s.id}/${mtimeMs}/${releve?.date ?? 0}/${Math.floor(Date.now() / 60_000)}`,
+      jauges
+    }
   } catch {
     return { cle: '', jauges: null }
   }
@@ -594,6 +605,24 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       )
     })
   )
+  // `/usage` : le panneau de Claude, lu pour l'écran de la vue ; ses limites
+  // vont aussi dans les jauges.
+  ipcMain.handle('berger:agent-usage', async (_e, { adresse, suggestion }) => {
+    try {
+      const s = await sessionIci(adresse)
+      const panneau = await releverUsage(
+        requete,
+        sessionDe,
+        adresse,
+        ouvrirEnvoi,
+        typeof suggestion === 'string' ? suggestion : null
+      )
+      usages.set(s.dossier, { usage: usageDe(panneau), date: Date.now() })
+      return { panneau }
+    } catch (e) {
+      return { erreur: (e as Error).message }
+    }
+  })
   // `/permissions` : les règles des trois fichiers de réglages de la session.
   const travailDe = (s: SessionLue): string => {
     if (!s.travail) throw new Error('Dossier de la session introuvable.')

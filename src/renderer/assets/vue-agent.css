@@ -1004,7 +1004,7 @@
   border-bottom: 1px solid var(--bord);
 }
 
-/* `/resume` et `/permissions` : un écran à la place de la conversation. La carte
+/* `/resume`, `/permissions` et `/usage` : un écran à la place de la conversation. La carte
    d'une question de Claude reste visible en dessous. */
 .agent-ecran {
   flex: 1;
@@ -1193,6 +1193,59 @@
 }
 .agent-ecran-bouton:hover {
   background: var(--survol);
+}
+
+.agent-ecran.usage .agent-ecran-liste {
+  gap: 4px;
+}
+/* Une seule grille pour toutes les limites : barres et colonnes alignées. */
+.agent-usage-limites {
+  display: grid;
+  grid-template-columns: max-content 1fr 3.5em max-content;
+  align-items: center;
+  gap: 12px 12px;
+  padding: 6px 10px;
+}
+.agent-usage-limite {
+  display: contents;
+  color: var(--vif);
+}
+.agent-usage-limite .agent-barre {
+  width: auto;
+  height: 4px;
+}
+.agent-usage-pct {
+  color: var(--gris-clair);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.agent-usage-remise {
+  color: var(--gris);
+  font-size: 12px;
+}
+.agent-usage-titre {
+  margin-top: 14px;
+  padding: 0 10px;
+  color: var(--vif);
+  font-weight: 600;
+}
+.agent-ecran.usage .agent-ecran-aide {
+  padding: 0 10px;
+}
+.agent-usage-ligne {
+  display: grid;
+  grid-template-columns: 3.5em 1fr;
+  gap: 12px;
+  padding: 3px 10px;
+  color: var(--gris-clair);
+}
+.agent-usage-texte {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+code.agent-usage-texte {
+  font-family: var(--agent-police-code);
+  font-size: var(--agent-taille-code);
 }
 
 /* L'agent travaille : sa ligne, et la lueur au bord du champ. */
