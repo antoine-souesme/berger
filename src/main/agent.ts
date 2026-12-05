@@ -37,7 +37,7 @@ import { INTEGREES } from '../shared/commandes'
 import { commandeLancement, commandeReprise, comptesDe, type Compte } from '../shared/comptes'
 import { enAttente, lireSousAgent, type SousAgent } from '../shared/sous-agents'
 import { commandesEnCours, lirePs, shellAArreter, type CommandeFond } from '../shared/arriere-plan'
-import { avecUsage, lireJauges, type Jauges, type Usage } from '../shared/jauges'
+import { avecUsage, lireJauges, usageDe, type Jauges, type Usage } from '../shared/jauges'
 import { dossierAffiche } from '../shared/libelles'
 import { miseAJourDispo, versionDuLien } from '../shared/maj-claude'
 import {
@@ -605,20 +605,24 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: Envoi) => void): void {
       )
     })
   )
-  // `/usage` : les limites du compte, lues chez Claude puis montrées dans les jauges.
-  ipcMain.handle('berger:agent-usage', (_e, { adresse, suggestion }) =>
-    repondre(async () => {
+  // `/usage` : le panneau de Claude, lu pour l'écran de la vue ; ses limites
+  // vont aussi dans les jauges.
+  ipcMain.handle('berger:agent-usage', async (_e, { adresse, suggestion }) => {
+    try {
       const s = await sessionIci(adresse)
-      const usage = await releverUsage(
+      const panneau = await releverUsage(
         requete,
         sessionDe,
         adresse,
         ouvrirEnvoi,
         typeof suggestion === 'string' ? suggestion : null
       )
-      usages.set(s.dossier, { usage, date: Date.now() })
-    })
-  )
+      usages.set(s.dossier, { usage: usageDe(panneau), date: Date.now() })
+      return { panneau }
+    } catch (e) {
+      return { erreur: (e as Error).message }
+    }
+  })
   // `/permissions` : les règles des trois fichiers de réglages de la session.
   const travailDe = (s: SessionLue): string => {
     if (!s.travail) throw new Error('Dossier de la session introuvable.')

@@ -1422,8 +1422,8 @@ async function jauges(x: Outils): Promise<void> {
   await lire('abîmées')
 }
 
-// `/usage` : les jauges vieillies (grisées, sans « il y a ») reprennent les
-// limites lues dans le panneau de Claude, refermé ensuite.
+// `/usage` : l'écran de la vue montre le panneau de Claude (refermé chez lui),
+// et les jauges vieillies (grisées, sans « il y a ») en reprennent les limites.
 async function usage(x: Outils): Promise<void> {
   await x.ecrire('Réponds seulement OK')
   await x.attendre('réponse', `P.querySelector('.agent-texte')`)
@@ -1447,6 +1447,19 @@ async function usage(x: Outils): Promise<void> {
   if (vieilles.some(([t]) => t.includes('il y a'))) throw new Error('« il y a » encore affiché')
   await x.capture('90-usage-avant')
   await x.ecrire('/usage')
+  await x.attendre(
+    'écran /usage',
+    `P.querySelector('.agent-ecran.usage .agent-usage-limite')`,
+    20_000
+  )
+  x.note(
+    `écran /usage : ${JSON.stringify(await x.textes('.agent-ecran.usage .agent-ecran-liste > *'))}`
+  )
+  const message = await x.textes('.agent-ecran.usage .agent-ecran-message.erreur')
+  if (message.length) throw new Error(`erreur : ${message.join(' | ')}`)
+  await x.capture('91-usage-ecran')
+  await x.cliquer('.agent-ecran.usage .agent-sous-tete .agent-icone')
+  await x.attendre('écran fermé', `!P.querySelector('.agent-ecran')`, 3000)
   // Le contexte est propre à la session : seules les limites du compte reviennent.
   await x.attendre(
     'relevées',
@@ -1457,7 +1470,7 @@ async function usage(x: Outils): Promise<void> {
   const erreurs = await x.textes('.agent-note.erreur')
   if (erreurs.length) throw new Error(`erreur : ${erreurs.join(' | ')}`)
   await x.pause(1500)
-  await x.capture('91-usage-apres')
+  await x.capture('92-usage-apres')
 }
 
 // Un message d'information de Claude Code (ici, une commande inconnue) : une note.

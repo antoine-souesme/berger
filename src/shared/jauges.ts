@@ -122,24 +122,123 @@ export function texteAge(ms: number): string {
   return h < 48 ? `il y a ${h} h` : `il y a ${Math.floor(h / 24)} j`
 }
 
-// Le panneau de `/usage` dans Claude Code : la session (5 h) et la semaine (tous
-// modèles), chacune suivie, une ligne plus bas, de « N% used ». Null tant que
-// les deux ne sont pas à l'écran.
+// Le panneau de `/usage` dans Claude Code, tel qu'il est à l'écran : les limites
+// (chacune suivie de « N% used » puis de « Resets … »), ce qui consomme le plus
+// (« 97%  texte », parfois sur deux lignes) et des tableaux « Nom  % of usage ».
+// Null tant que la session et la semaine ne sont pas à l'écran.
+export type Limite = { nom: string; pct: number; remise: string | null }
+export type Conseil = { pct: number; texte: string }
+export type Tableau = { nom: string; lignes: { nom: string; pct: number }[]; reste: number }
+export type PanneauUsage = { limites: Limite[]; conseils: Conseil[]; tableaux: Tableau[] }
 export type Usage = { cinqHeures: number; semaine: number }
-export function lireUsage(ecran: string): Usage | null {
-  const lignes = ecran.split('\n').map((l) => l.trim())
-  const apres = (titre: RegExp): number | null => {
-    const i = lignes.findIndex((l) => titre.test(l))
-    if (i < 0) return null
-    for (const l of lignes.slice(i + 1, i + 3)) {
-      const m = /(\d+(?:\.\d+)?)%\s+used\b/.exec(l)
-      if (m) return Number(m[1])
-    }
-    return null
+
+const MOIS: Record<string, string> = {
+  Jan: 'janv.',
+  Feb: 'févr.',
+  Mar: 'mars',
+  Apr: 'avr.',
+  May: 'mai',
+  Jun: 'juin',
+  Jul: 'juil.',
+  Aug: 'août',
+  Sep: 'sept.',
+  Oct: 'oct.',
+  Nov: 'nov.',
+  Dec: 'déc.'
+}
+
+// « 2:49pm » → « 14 h 49 », « 9pm » → « 21 h ».
+function heure(t: string): string | null {
+  const m = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)$/i.exec(t)
+  if (!m) return null
+  const h = (Number(m[1]) % 12) + (m[3]!.toLowerCase() === 'pm' ? 12 : 0)
+  return m[2] && m[2] !== '00' ? `${h} h ${m[2]}` : `${h} h`
+}
+
+// « Resets Dec 7 at 8:59pm (Europe/Paris) » → « le 7 déc. à 20 h 59 ».
+export function texteRemise(ligne: string): string {
+  const t = ligne.replace(/^Resets\s+/, '').replace(/\s*\([^)]*\)\s*$/, '')
+  const seule = heure(t)
+  if (seule) return `à ${seule}`
+  const m = /^([A-Z][a-z]{2}) (\d{1,2})(?:,? \d{4})?(?: at (.+))?$/.exec(t)
+  const mois = m ? MOIS[m[1]!] : undefined
+  if (m && mois) {
+    const h = m[3] ? heure(m[3]) : null
+    if (!m[3] || h) return `le ${m[2]} ${mois}${h ? ` à ${h}` : ''}`
   }
-  const cinqHeures = apres(/^Current session$/)
-  const semaine = apres(/^Current week \(all models\)$/)
-  return cinqHeures === null || semaine === null ? null : { cinqHeures, semaine }
+  return t
+}
+
+function nomLimite(t: string): string {
+  if (t === 'Current session') return 'Session (5 h)'
+  if (t === 'Current week (all models)') return 'Semaine'
+  const m = /^Current week \((.+)\)$/.exec(t)
+  return m ? `Semaine (${m[1]})` : t
+}
+
+const NOMS_TABLEAUX: Record<string, string> = { Subagents: 'Sous-agents' }
+
+export function lirePanneauUsage(ecran: string): PanneauUsage | null {
+  const lignes = ecran.split('\n').map((l) => l.trim())
+  const limites: Limite[] = []
+  const conseils: Conseil[] = []
+  const tableaux: Tableau[] = []
+  let partie: 'conseils' | 'tableau' | null = null
+  for (const [i, l] of lignes.entries()) {
+    if (/^Current (session|week\b.*)$/.test(l)) {
+      partie = null
+      const suite = lignes.slice(i + 1, i + 4)
+      const pct = suite.map((x) => /(\d+(?:\.\d+)?)%\s+used\b/.exec(x)).find(Boolean)
+      if (!pct) continue
+      const remise = suite.find((x) => /^Resets\b/.test(x))
+      limites.push({
+        nom: nomLimite(l),
+        pct: Number(pct[1]),
+        remise: remise ? texteRemise(remise) : null
+      })
+      continue
+    }
+    if (/^What's contributing to your usage\?$/.test(l)) {
+      partie = 'conseils'
+      continue
+    }
+    const tete = /^(.+?)\s{2,}% of usage$/.exec(l)
+    if (tete) {
+      partie = 'tableau'
+      tableaux.push({ nom: NOMS_TABLEAUX[tete[1]!] ?? tete[1]!, lignes: [], reste: 0 })
+      continue
+    }
+    if (partie === 'conseils') {
+      const m = /^(\d+)%\s{2,}(.+)$/.exec(l)
+      const dernier = conseils.at(-1)
+      if (m) conseils.push({ pct: Number(m[1]), texte: m[2]! })
+      else if (dernier && l) dernier.texte += ` ${l}`
+      else if (dernier) partie = null
+      continue
+    }
+    if (partie === 'tableau') {
+      const t = tableaux.at(-1)!
+      const m = /^(.+?)\s{2,}(\d+)%$/.exec(l)
+      const reste = /^… \+(\d+) rows?$/.exec(l)
+      if (m) t.lignes.push({ nom: m[1]!, pct: Number(m[2]) })
+      else if (reste) t.reste = Number(reste[1])
+      else if (l) partie = null
+    }
+  }
+  const session = limites.find((x) => x.nom === 'Session (5 h)')
+  const semaine = limites.find((x) => x.nom === 'Semaine')
+  if (!session || !semaine) return null
+  return { limites, conseils, tableaux: tableaux.filter((t) => t.lignes.length) }
+}
+
+export function usageDe(p: PanneauUsage): Usage {
+  const pct = (nom: string): number => p.limites.find((x) => x.nom === nom)?.pct ?? 0
+  return { cinqHeures: pct('Session (5 h)'), semaine: pct('Semaine') }
+}
+
+export function lireUsage(ecran: string): Usage | null {
+  const p = lirePanneauUsage(ecran)
+  return p ? usageDe(p) : null
 }
 
 // Un relevé de `/usage` plus récent que la ligne d'état la remplace.
