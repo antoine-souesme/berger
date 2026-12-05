@@ -234,6 +234,7 @@ export async function jouerAgent(o: {
       if (etapes.includes('relance')) await relance(outils)
       if (etapes.includes('reprise')) await reprise(outils)
       if (etapes.includes('permissions')) await permissions(outils)
+      if (etapes.includes('usage')) await usage(outils)
       // En dernier : Claude s'y ferme.
       if (etapes.includes('base')) await base(outils)
     }
@@ -1419,6 +1420,44 @@ async function jauges(x: Outils): Promise<void> {
   writeFileSync(fichier, '{"abîmé')
   await x.pause(2500)
   await lire('abîmées')
+}
+
+// `/usage` : les jauges vieillies (grisées, sans « il y a ») reprennent les
+// limites lues dans le panneau de Claude, refermé ensuite.
+async function usage(x: Outils): Promise<void> {
+  await x.ecrire('Réponds seulement OK')
+  await x.attendre('réponse', `P.querySelector('.agent-texte')`)
+  await x.repos()
+  await x.attendre('jauges', `P.querySelectorAll('.agent-jauge').length >= 2`, 20_000)
+  const lire = async (): Promise<string[][]> =>
+    x.panneau(
+      `[...P.querySelectorAll('.agent-jauge')].map((e) => [e.innerText, e.title, e.className])`
+    )
+  const racine = join(homedir(), '.cache', 'berger', 'etat')
+  const fichier = readdirSync(racine)
+    .filter((n) => n.endsWith('.json'))
+    .map((n) => join(racine, n))
+    .find((f) => readFileSync(f, 'utf8').includes(x.dossier))
+  if (!fichier) throw new Error('fichier d’état de la session introuvable')
+  const avant = Date.now() / 1000 - 12 * 60
+  utimesSync(fichier, avant, avant)
+  await x.attendre('vieillies', `P.querySelector('.agent-jauge.vieille')`, 5000)
+  const vieilles = await lire()
+  x.note(`jauges vieilles : ${JSON.stringify(vieilles)}`)
+  if (vieilles.some(([t]) => t.includes('il y a'))) throw new Error('« il y a » encore affiché')
+  await x.capture('90-usage-avant')
+  await x.ecrire('/usage')
+  // Le contexte est propre à la session : seules les limites du compte reviennent.
+  await x.attendre(
+    'relevées',
+    `[...P.querySelectorAll('.agent-jauge')].slice(1).every((e) => !e.classList.contains('vieille'))`,
+    20_000
+  )
+  x.note(`jauges après /usage : ${JSON.stringify(await lire())}`)
+  const erreurs = await x.textes('.agent-note.erreur')
+  if (erreurs.length) throw new Error(`erreur : ${erreurs.join(' | ')}`)
+  await x.pause(1500)
+  await x.capture('91-usage-apres')
 }
 
 // Un message d'information de Claude Code (ici, une commande inconnue) : une note.

@@ -1,5 +1,5 @@
 // Sous le champ de message : le modèle et son effort, puis les jauges contexte, 5 h, semaine. Sans
-// valeur, la jauge est absente ; une vieille valeur est grisée avec son âge.
+// valeur, la jauge est absente ; une vieille valeur est grisée, son âge dans la bulle.
 import { EFFORTS, MODELES, MODES, MODES_PROPOSES, type Mode } from '../../shared/ecran-agent'
 import { ouvrirMenu } from './menus'
 import { AGE_MAX, texteAge, type Jauge, type Jauges } from '../../shared/jauges'
@@ -20,7 +20,8 @@ function jauge(nom: string, j: Jauge | null, rougeAuDela: number | null): HTMLEl
       ? ''
       : ` · remise à zéro ${new Date(j.remise).toLocaleString('fr-FR', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`
   const seuil = j.seuil === undefined ? '' : ` · résumé automatique à ${Math.round(j.seuil)} %`
-  g.title = `${nom} : ${pct} %${seuil}${remise}`
+  const age = vieille ? ` · relevé ${texteAge(j.age)}` : ''
+  g.title = `${nom} : ${pct} %${seuil}${remise}${age}`
   const libelle = document.createElement('span')
   libelle.textContent = nom
   const barre = document.createElement('span')
@@ -36,7 +37,7 @@ function jauge(nom: string, j: Jauge | null, rougeAuDela: number | null): HTMLEl
     barre.append(trait)
   }
   const valeur = document.createElement('span')
-  valeur.textContent = `${pct} %` + (vieille ? ` · ${texteAge(j.age)}` : '')
+  valeur.textContent = `${pct} %`
   g.append(libelle, barre, valeur)
   return [g]
 }

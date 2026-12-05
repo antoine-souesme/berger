@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { lireJauges, texteAge } from '../src/shared/jauges'
+import { avecUsage, lireJauges, lireUsage, texteAge } from '../src/shared/jauges'
 
 const T = 1_796_000_000_000
 const json = (o: object): string => JSON.stringify(o)
@@ -120,4 +120,32 @@ test('lireJauges : sans réglage, seuil déduit du pourcentage de Claude Code', 
     lireJauges(ligne({ total_input_tokens: 9_000, used_percentage: 1 }), T, T).contexte?.seuil
   ).toBeUndefined()
   expect(lireJauges(ligne({ used_percentage: 9 }), T, T).contexte?.seuil).toBeUndefined()
+})
+
+test('lireUsage : la session et la semaine du panneau /usage', () => {
+  const ecran = [
+    '  Settings  Status   Config   Usage   Stats',
+    '  Current session',
+    '  █████                                              10% used',
+    '  Resets 2:49pm (Europe/Paris)',
+    '  Current week (all models)',
+    '  █████████████████████████████████████████████      90% used',
+    '  Resets Dec 7 at 8:59pm (Europe/Paris)',
+    '  Current week (Fable)',
+    '                                                     0% used'
+  ].join('\n')
+  expect(lireUsage(ecran)).toEqual({ cinqHeures: 10, semaine: 90 })
+  expect(lireUsage('  Current session\n  Loading…')).toBeNull()
+  expect(lireUsage('❯ \n  Opus 5.5 (medium) • 5h 9%')).toBeNull()
+})
+
+test('avecUsage : remplace les pourcentages, garde la remise à zéro', () => {
+  const j = lireJauges(
+    JSON.stringify({ rate_limits: { five_hour: { used_percentage: 9, resets_at: 1000 } } }),
+    0,
+    0
+  )
+  const r = avecUsage(j, { cinqHeures: 12, semaine: 91 }, 5000, 8000)
+  expect(r.cinqHeures).toEqual({ pct: 12, remise: 1_000_000, age: 3000 })
+  expect(r.semaine).toEqual({ pct: 91, remise: null, age: 3000 })
 })

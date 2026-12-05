@@ -705,6 +705,17 @@ async function envoyerMessage(v: Vue, adresse: string, force = false): Promise<v
     v.commandes.maj()
     return relancer(v, adresse)
   }
+  // Le panneau de `/usage` est lu par Berger, et ses limites vont dans les jauges.
+  if (!chemins.length && texte === '/usage') {
+    v.saisie.value = ''
+    v.commandes.maj()
+    const r = await window.berger.demander<{ erreur?: string }>('berger:agent-usage', {
+      adresse,
+      suggestion: v.suggestion
+    })
+    if (r.erreur) montrerErreur(v, r.erreur)
+    return
+  }
   // Ces deux-là ouvrent chez Claude un écran plein : la vue ouvre le sien.
   const reprise = chemins.length ? null : commandeReprise(texte)
   if (reprise || (!chemins.length && estCommandePermissions(texte))) {
