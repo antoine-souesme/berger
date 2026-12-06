@@ -694,8 +694,8 @@ function claudeLance(session: string): boolean {
 }
 
 // Berger relancé (BERGER_SCENARIO_REPRENDRE) : le panneau d'agent est à sa place, seul
-// dans son onglet, avec sa conversation lue dans le journal ; aucun Claude n'est lancé
-// avant le premier message, qui continue la conversation.
+// dans son onglet, avec sa conversation lue dans le journal ; son Claude est relancé dès
+// qu'il est affiché, sur la même conversation, que le premier message continue.
 async function relanceBerger2(x: Outils): Promise<void> {
   const doc = await x.lireSpace()
   const blocs = (doc?.tabs ?? []).flatMap((o) => blocsDe(o.root))
@@ -710,8 +710,8 @@ async function relanceBerger2(x: Outils): Promise<void> {
   x.note(`messages : ${JSON.stringify(await x.textes('.agent-moi'))}`)
   await x.pause(2000)
   const lance = session ? claudeLance(session) : false
-  x.note(`session ${session}, Claude lancé avant le premier message : ${lance}`)
-  if (lance) throw new Error('Claude lancé sans message')
+  x.note(`session ${session}, Claude relancé à l'affichage : ${lance}`)
+  if (!lance) throw new Error('Claude pas relancé à l’affichage')
   await x.capture('a1-apres-relance')
   await x.regler('modele', 'haiku')
   await x.ecrire('Quel mot t’ai-je demandé de retenir ? Réponds en un seul mot, sans outil.')

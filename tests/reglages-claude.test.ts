@@ -46,4 +46,12 @@ test('le modèle de départ : variable, réglage, puis celui par défaut', () =>
     'claude-sonnet-4-6'
   )
   expect(modeleDeDepart(undefined, [], [])).toBe(null)
+  expect(modeleDeDepart(undefined, [{ model: 'haiku[1m]' }], MODELES)).toBe('claude-haiku-5-5[1m]')
+  expect(
+    effortDesReglages(
+      undefined,
+      [{ effortLevel: 'medium', modelSettings: { 'claude-haiku-5-5': { effortLevel: 'high' } } }],
+      modeleDeDepart(undefined, [{ model: 'haiku[1m]' }], MODELES)
+    )
+  ).toBe('high')
 })

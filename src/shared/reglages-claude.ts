@@ -48,6 +48,10 @@ export function modeleDeDepart(
     .map((f) => (f && typeof f === 'object' ? (f as { model?: unknown }).model : undefined))
     .find((m): m is string => typeof m === 'string' && m.length > 0)
   const choix = variable || reglage || 'default'
-  const ligne = modeles.find((m) => m.value === choix)
-  return ligne ? (ligne.resolvedModel ?? ligne.value) : choix === 'default' ? null : choix
+  // `opus[1m]` : l'alias, et la grande fenêtre de contexte gardée à la fin.
+  const suffixe = /\[.*\]$/.exec(choix)?.[0] ?? ''
+  const alias = choix.slice(0, choix.length - suffixe.length)
+  const ligne = modeles.find((m) => m.value === alias)
+  if (ligne) return (ligne.resolvedModel ?? ligne.value) + suffixe
+  return alias === 'default' ? null : choix
 }

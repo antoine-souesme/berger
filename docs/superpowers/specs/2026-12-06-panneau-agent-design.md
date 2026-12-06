@@ -165,9 +165,10 @@ programme à part).
 - Lancement paresseux (choix) : un panneau d'agent ouvert depuis l'écran de choix
   lance Claude tout de suite ; un panneau retrouvé au démarrage de Berger montre
   sa conversation (lue dans le journal) au repos, et ne relance Claude, avec
-  `resume`, qu'au premier message, changement de réglage ou commande qui en a
-  besoin. Ainsi, rouvrir Berger avec dix panneaux d'agent ne lance pas dix
-  Claude.
+  `resume`, que quand il est affiché (ou au premier message, réglage ou commande).
+  Ainsi, rouvrir Berger avec dix panneaux d'agent ne lance que ceux qu'on regarde
+  (corrigé après essai d'Antoine le 6 décembre 2026 : sans Claude, l'en-tête et
+  les réglages manquaient, et une commande d'avant semblait encore tourner).
 - Fermer un panneau d'agent arrête son Claude. S'il travaille ou attend une
   réponse, Berger demande d'abord confirmation (choix).
 - Quitter Berger (⌘Q, mise à jour, `npm run install-app`) arrête tous les Claude.

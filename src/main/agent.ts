@@ -238,13 +238,15 @@ export function brancherAgent(
     const e = agents.etat(panneau)
     if (e) return sessionDeHote(e)
     const p = agents.props(panneau)
+    // Pas de Claude lancé : tout ce qu'un Claude d'avant faisait en arrière-plan
+    // (commandes, sous-agents) est mort avec lui.
     return p?.session
       ? {
           dossier: p.compte,
           id: p.session,
           travail: p.dossier,
           version: null,
-          debut: null
+          debut: Date.now()
         }
       : null
   }
@@ -360,6 +362,10 @@ export function brancherAgent(
     }
     suivis.set(adresse, s)
     void boucle(adresse, s)
+    // Un panneau d'agent affiché a son Claude, comme Claude Code reprend sa session à
+    // l'ouverture : en-tête, réglages et commandes en arrière-plan sont ceux du vrai.
+    const panneau = panneauDeAdresse(adresse)
+    if (panneau) agents.lancer(panneau)
   })
   ipcMain.on('berger:agent-oublier', (_e, { adresse }: { adresse: string }) => {
     suivis.delete(adresse)
