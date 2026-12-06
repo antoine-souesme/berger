@@ -295,7 +295,13 @@ export function creerHote(o: OptionsHote): Hote {
   }
 
   // Claude retire sa demande (signal `abort`) : la carte disparaît, sans réponse de plus.
-  function suivreAbandon(a: Attente, signal: AbortSignal | undefined): void {
+  // Déjà retirée à son arrivée : elle n'est jamais montrée. Vrai si elle est retirée.
+  function suivreAbandon(a: Attente, signal: AbortSignal | undefined): boolean {
+    if (signal?.aborted) {
+      repondus.add(a.demande.id)
+      a.annuler('Annulé.', false)
+      return true
+    }
     signal?.addEventListener('abort', () => {
       const i = attentes.indexOf(a)
       if (i < 0) return
@@ -304,6 +310,7 @@ export function creerHote(o: OptionsHote): Hote {
       a.annuler('Annulé.', false)
       apresReponse()
     })
+    return false
   }
 
   const canUseTool: CanUseTool = (outil, entree, { signal, suggestions }) =>
@@ -315,8 +322,8 @@ export function creerHote(o: OptionsHote): Hote {
         annuler: (message, interrupt) =>
           resoudre({ behavior: 'deny', message, ...(interrupt ? { interrupt: true } : {}) })
       }
+      if (suivreAbandon(a, signal)) return
       attentes.push(a)
-      suivreAbandon(a, signal)
       diffuser()
     })
 
@@ -347,8 +354,8 @@ export function creerHote(o: OptionsHote): Hote {
         },
         annuler: () => finir({ behavior: 'cancelled' })
       }
+      if (suivreAbandon(a, signal)) return
       attentes.push(a)
-      suivreAbandon(a, signal)
       diffuser()
     })
   }
@@ -829,8 +836,17 @@ export function creerHote(o: OptionsHote): Hote {
           if (etat.travaille || attentes.length) return ko(x.n, 'Claude travaille.')
           if (!q) ouvrir(etat.session)
           const r = q!
+          // Les plugins d'abord : Claude les refuse s'il a du travail de fond, et rien
+          // d'autre n'est alors rechargé.
+          let plugins
+          try {
+            plugins = await r.reloadPlugins({ refuseIfBusy: true })
+          } catch (e) {
+            if ((e as { errorCode?: string }).errorCode === 'reload_plugins_busy')
+              return ko(x.n, 'Claude travaille.')
+            throw e
+          }
           const skills = await r.reloadSkills()
-          const plugins = await r.reloadPlugins({ refuseIfBusy: true })
           await r.reloadOutputStyles()
           return ok(x.n, {
             skills: skills?.skills?.length ?? 0,

@@ -11,10 +11,11 @@ function monter(
     lever?: Error
     rewind?: (message: string, options?: { dryRun?: boolean }) => unknown
     rendus?: Record<string, unknown>
+    leve?: Record<string, Error>
     reflexion?: 'resumee' | 'masquee' | 'coupee'
   } = {}
 ) {
-  const sdk = fauxSdk({ lever: o.lever, rewind: o.rewind, rendus: o.rendus })
+  const sdk = fauxSdk({ lever: o.lever, rewind: o.rewind, rendus: o.rendus, leve: o.leve })
   const etats: EtatHote[] = []
   let finis = 0
   const hote = creerHote({
@@ -856,4 +857,38 @@ test('réflexion redonnée à la relance', async () => {
   expect(hote.etat().reflexion).toBe('masquee')
   await hote.ordre({ n: 3, type: 'reprendre', session: 's-autre' })
   expect(r().options.thinking).toEqual({ type: 'adaptive', display: 'omitted' })
+})
+
+test('recharger refusé quand Claude a du travail de fond : rien de rechargé', async () => {
+  const occupe = Object.assign(new Error('Session busy'), { errorCode: 'reload_plugins_busy' })
+  const { hote, r } = monter({ leve: { reloadPlugins: occupe } })
+  expect(await hote.ordre({ n: 1, type: 'recharger' })).toEqual({
+    type: 'resultat',
+    n: 1,
+    ok: false,
+    erreur: 'Claude travaille.'
+  })
+  expect(r().appels.some((a) => a.quoi === 'reloadSkills' || a.quoi === 'reloadOutputStyles')).toBe(
+    false
+  )
+})
+
+test('dialogue déjà annulé à son arrivée : aucune carte', async () => {
+  const { hote, r } = monter()
+  const d = r().dialogue('refusal_fallback_prompt', REFUS, true)
+  expect(hote.etat().demande).toBeNull()
+  expect(await d.reponse).toEqual({ behavior: 'cancelled' })
+})
+
+test('autorisation déjà annulée à son arrivée : aucune carte', async () => {
+  const { hote, r } = monter()
+  const c = new AbortController()
+  c.abort()
+  const p = (r().options.canUseTool as (o: string, e: object, x: object) => Promise<unknown>)(
+    'Bash',
+    { command: 'ls' },
+    { signal: c.signal }
+  )
+  expect(hote.etat().demande).toBeNull()
+  expect(await p).toMatchObject({ behavior: 'deny' })
 })

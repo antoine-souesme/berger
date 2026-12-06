@@ -25,7 +25,8 @@ export type FausseRequete = {
   // Un dialogue de Claude (`onUserDialog`) ; `annuler` : Claude le retire (signal `abort`).
   dialogue(
     genre: string,
-    payload: Record<string, unknown>
+    payload: Record<string, unknown>,
+    dejaAnnule?: boolean
   ): {
     reponse: Promise<unknown>
     annuler(): void
@@ -51,6 +52,8 @@ export function fauxSdk(
     prewarmLeve?: Error
     // Ce que rendent les méthodes des écrans (`mcpServerStatus`, `supportedAgents`…).
     rendus?: Record<string, unknown>
+    // Les méthodes qui lèvent (rejet de la promesse).
+    leve?: Record<string, Error>
   } = {}
 ): {
   query: (p: { prompt: AsyncIterable<Message>; options: Options }) => unknown
@@ -143,8 +146,9 @@ export function fauxSdk(
           suggestions
         })
       },
-      dialogue(genre, payload) {
+      dialogue(genre, payload, dejaAnnule = false) {
         const c = new AbortController()
+        if (dejaAnnule) c.abort()
         const f = options.onUserDialog as (
           r: { dialogKind: string; payload: Record<string, unknown> },
           o: { signal: AbortSignal; requestId: string }
@@ -164,6 +168,7 @@ export function fauxSdk(
       (quoi: string, rendu?: unknown) =>
       async (...args: unknown[]): Promise<unknown> => {
         r.appels.push({ quoi, args })
+        if (o.leve?.[quoi]) throw o.leve[quoi]
         return rendu
       }
     const objet = {

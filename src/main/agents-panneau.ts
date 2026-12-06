@@ -69,7 +69,8 @@ export function creerAgentsPanneau(o: {
   trace?: (ligne: string) => void
   // Les Claude d'avance : un par compte des panneaux de ce Berger, pris par un panneau neuf.
   reserve?: Reserve
-  // L'affichage de la réflexion par défaut (réglages de Berger), lu à chaque lancement.
+  // L'affichage de la réflexion par défaut (réglages de Berger), lu quand le Claude d'un
+  // panneau est démarré (Berger ouvert ou panneau relancé).
   reflexion?: () => Reflexion
 }): AgentsPanneau {
   const entrees = new Map<string, Entree>()
