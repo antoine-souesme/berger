@@ -124,6 +124,7 @@ type Attente = {
 function fileEntree(): AsyncIterable<SDKUserMessage> & {
   pousser(m: SDKUserMessage): void
   remettre(m: SDKUserMessage[]): void
+  revoquer(): void
   fermer(): void
 } {
   const tampon: SDKUserMessage[] = []
@@ -142,6 +143,12 @@ function fileEntree(): AsyncIterable<SDKUserMessage> & {
     },
     remettre(m) {
       tampon.unshift(...m)
+      reveiller()
+    },
+    // Le lecteur en cours s'arrête tout de suite : il ne prend plus rien, même réveillé
+    // avant que le suivant ne commence à lire.
+    revoquer() {
+      lecteur++
       reveiller()
     },
     fermer() {
@@ -514,6 +521,7 @@ export function creerHote(o: OptionsHote): Hote {
             } catch {
               // déjà fermée
             }
+            entree.revoquer()
             entree.remettre(lus)
             lancer(null, undefined, false)
           }

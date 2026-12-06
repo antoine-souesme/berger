@@ -5,14 +5,23 @@ import { fauxSdk } from './faux/sdk'
 
 const COMPTE = '/m/.claude-antoine'
 
-function monter(o: { claude?: () => string; prewarmLeve?: Error } = {}) {
+function monter(
+  o: {
+    claude?: () => string
+    prewarmLeve?: Error
+    maintenant?: () => number
+    modifie?: (compte: string) => number
+  } = {}
+) {
   const sdk = fauxSdk({ prewarmLeve: o.prewarmLeve })
   const traces: string[] = []
   const reserve = creerReserve({
     prewarm: sdk.prewarm as unknown as PrewarmFn,
     claude: o.claude ?? (() => '/v/2.1.337'),
     maison: '/m',
-    trace: (l) => traces.push(l)
+    trace: (l) => traces.push(l),
+    maintenant: o.maintenant,
+    modifie: o.modifie ?? (() => 0)
   })
   const prete = async (n = 1): Promise<void> => {
     await vi.waitFor(() => expect(sdk.reserves).toHaveLength(n))
@@ -226,4 +235,60 @@ test('option_not_applied : pas de relance, le modèle redonné', async () => {
     { quoi: 'setModel', args: ['haiku'] },
     { quoi: 'setModel', args: ['haiku'] }
   ])
+})
+
+test('prise refusée pendant que Claude attend la file : aucun message volé', async () => {
+  const { sdk, lancer } = hoteAvecReserve()
+  await vi.waitFor(() => expect(sdk.reserves).toHaveLength(1))
+  await new Promise((ok) => setTimeout(ok, 0))
+  const hote = lancer()
+  await hote.ordre({ n: 1, type: 'envoyer', texte: 'un' })
+  await vi.waitFor(() => expect(sdk.reserves[0].requete!.recus).toHaveLength(1))
+  // La lecture du Claude d'avance attend le message suivant quand la prise est refusée.
+  sdk.reserves[0].refuser('project_settings_not_claimable')
+  await vi.waitFor(() => expect(sdk.requetes).toHaveLength(1))
+  await hote.ordre({ n: 2, type: 'envoyer', texte: 'deux' })
+  await vi.waitFor(() => expect(sdk.requetes[0].recus).toHaveLength(2))
+  expect(sdk.requetes[0].recus.map((m) => (m.message as { content: string }).content)).toEqual([
+    'un',
+    'deux'
+  ])
+  expect(sdk.reserves[0].requete!.recus).toHaveLength(1)
+})
+
+test('réglages du compte changés depuis : refait', async () => {
+  let modifie = 0
+  const { reserve, sdk, prete } = monter({ maintenant: () => 1000, modifie: () => modifie })
+  reserve.preparer(COMPTE)
+  await prete()
+  modifie = 2000
+  expect(reserve.prendre(COMPTE, claim, relaisVide())).toBeNull()
+  expect(sdk.reserves[0].fermee).toBe(true)
+  await prete(2)
+})
+
+test('trop vieux : refait', async () => {
+  let t = 0
+  const { reserve, sdk, prete } = monter({ maintenant: () => t })
+  reserve.preparer(COMPTE)
+  await prete()
+  t = 16 * 60_000
+  expect(reserve.prendre(COMPTE, claim, relaisVide())).toBeNull()
+  expect(sdk.reserves[0].fermee).toBe(true)
+  await prete(2)
+})
+
+test('vieillit sans être pris : remplacé de lui-même', async () => {
+  vi.useFakeTimers()
+  try {
+    const { reserve, sdk } = monter()
+    reserve.preparer(COMPTE)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(sdk.reserves).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(15 * 60_000)
+    expect(sdk.reserves[0].fermee).toBe(true)
+    expect(sdk.reserves).toHaveLength(2)
+  } finally {
+    vi.useRealTimers()
+  }
 })

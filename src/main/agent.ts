@@ -19,7 +19,13 @@ import {
   reglesDe
 } from './agent-reprise'
 import { imagesAEnvoyer } from '../shared/agent-fichiers'
-import { couperLignes, pointDeRetour, type ApercuRetour, type QuoiRetour } from '../shared/retour'
+import {
+  couperLignes,
+  enchainerRetour,
+  pointDeRetour,
+  type ApercuRetour,
+  type QuoiRetour
+} from '../shared/retour'
 import { GENRES, PORTEES, type Genre, type Portee } from '../shared/permissions'
 import { listerCommandes } from './commandes'
 import { INTEGREES, commandesDeHote, reunir } from '../shared/commandes'
@@ -639,14 +645,12 @@ export function brancherAgent(
       const q = quoi as QuoiRetour
       // Le point d'abord : rien n'est touché si le message n'est plus là.
       const point = q === 'code' ? null : await pointDuJournal(adresse, message)
-      let valeur: ApercuRetour | undefined
-      if (q !== 'conversation') {
-        valeur = (await ordre(adresse, { type: 'retour-code', message })) as ApercuRetour
-        if (!valeur?.canRewind)
-          throw new Error(valeur?.error || 'Les fichiers n’ont pas pu revenir.')
-      }
-      if (q !== 'code') await ordre(adresse, { type: 'retour-conversation', point })
-      return { ok: true, valeur }
+      await enchainerRetour(q, {
+        code: async () => (await ordre(adresse, { type: 'retour-code', message })) as ApercuRetour,
+        conversation: async () =>
+          void (await ordre(adresse, { type: 'retour-conversation', point }))
+      })
+      return { ok: true }
     } catch (e) {
       return { erreur: (e as Error).message }
     }

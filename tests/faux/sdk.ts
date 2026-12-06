@@ -134,7 +134,9 @@ export function fauxSdk(
         })
       }
     }
+    // Comme le vrai SDK : la file n'est lue qu'une fois le processus lancé.
     void (async () => {
+      await new Promise((ok) => setTimeout(ok, 0))
       for await (const m of prompt) r.recus.push(m)
     })()
     const noter =

@@ -111,3 +111,24 @@ function uuidDe(ligne: string): unknown {
     return undefined
   }
 }
+
+// Le retour choisi : le code d'abord (rien d'autre ne bouge s'il échoue), puis la
+// conversation. Si elle échoue après le code, l'erreur dit que les fichiers sont revenus.
+export async function enchainerRetour(
+  quoi: QuoiRetour,
+  faire: { code(): Promise<ApercuRetour>; conversation(): Promise<void> }
+): Promise<void> {
+  if (quoi !== 'conversation') {
+    const r = await faire.code()
+    if (!r?.canRewind) throw new Error(r?.error || 'Les fichiers n’ont pas pu revenir.')
+  }
+  if (quoi === 'code') return
+  try {
+    await faire.conversation()
+  } catch (e) {
+    if (quoi === 'conversation') throw e
+    throw new Error(`Le code est revenu, mais pas la conversation : ${(e as Error).message}`, {
+      cause: e
+    })
+  }
+}

@@ -3,6 +3,7 @@ import {
   brouillonDuMessage,
   choixRetour,
   couperLignes,
+  enchainerRetour,
   noteRestaures,
   estRefusCoupure,
   pointDeRetour,
@@ -109,4 +110,35 @@ test('noteRestaures', () => {
   expect(
     noteRestaures({ canRewind: true, filesChanged: ['a', 'b', 'c'], insertions: 12, deletions: 40 })
   ).toBe('Fichiers restaurés : 3 (+12 −40)')
+})
+
+test('enchainerRetour : le code d’abord, puis la conversation', async () => {
+  const fait: string[] = []
+  const faire = (o: { code?: object; conversation?: Error } = {}) => ({
+    code: async () => {
+      fait.push('code')
+      return { canRewind: true, ...o.code }
+    },
+    conversation: async () => {
+      fait.push('conversation')
+      if (o.conversation) throw o.conversation
+    }
+  })
+  await enchainerRetour('les-deux', faire())
+  await enchainerRetour('code', faire())
+  await enchainerRetour('conversation', faire())
+  expect(fait).toEqual(['code', 'conversation', 'code', 'conversation'])
+  // Code refusé : la conversation ne bouge pas.
+  fait.length = 0
+  await expect(
+    enchainerRetour('les-deux', faire({ code: { canRewind: false, error: 'Pas de sauvegarde.' } }))
+  ).rejects.toThrow('Pas de sauvegarde.')
+  expect(fait).toEqual(['code'])
+  // Code revenu, conversation refusée : il faut le dire.
+  await expect(
+    enchainerRetour('les-deux', faire({ conversation: new Error('Claude travaille.') }))
+  ).rejects.toThrow('Le code est revenu, mais pas la conversation : Claude travaille.')
+  await expect(
+    enchainerRetour('conversation', faire({ conversation: new Error('Claude travaille.') }))
+  ).rejects.toThrow(/^Claude travaille\.$/)
 })

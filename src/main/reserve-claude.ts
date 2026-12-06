@@ -3,6 +3,8 @@
 // (`claim`). L'API est « alpha » : rien de prêt, une version périmée ou une prise refusée
 // retombent sur le lancement habituel, sans rien montrer (journalisé avec BERGER_TRACE).
 import type { SpareProcess } from '@anthropic-ai/claude-agent-sdk'
+import { statSync } from 'fs'
+import { join } from 'path'
 import { optionsDeBase, type Prendre, type Prise, type Relais } from '../hote/hote'
 
 export type { Prise, Relais }
@@ -18,12 +20,26 @@ export type Reserve = {
 
 // Au-delà, `prewarm()` ne marche pas sur cette machine : plus d'essai pour ce compte.
 const ECHECS_MAX = 3
+// Plugins, serveurs MCP, skills et connexion sont figés au lancement : un Claude d'avance
+// plus vieux est remplacé, pour qu'un panneau neuf ait la configuration du moment.
+const AGE_MAX = 15 * 60_000
+
+// Les réglages du compte (plugins, serveurs MCP, hooks) changés depuis ce moment-là (ms).
+const reglagesModifies = (compte: string): number => {
+  try {
+    return statSync(join(compte, 'settings.json')).mtimeMs
+  } catch {
+    return 0
+  }
+}
 
 type Avance = {
   claude: string // l'exécutable figé au lancement
   spare: SpareProcess | null // null tant qu'il démarre
   relais: Relais | null // l'hôte qui l'a pris
   fini: boolean // pris, mort ou fermé
+  depuis: number // prêt depuis (ms)
+  minuterie: ReturnType<typeof setTimeout> | null // remplacé quand il devient trop vieux
 }
 
 export function creerReserve(o: {
@@ -31,13 +47,19 @@ export function creerReserve(o: {
   claude: () => string
   maison: string
   trace?: (ligne: string) => void
+  maintenant?: () => number
+  modifie?: (compte: string) => number // dernière modification des réglages du compte (ms)
 }): Reserve {
+  const maintenant = o.maintenant ?? Date.now
+  const modifie = o.modifie ?? reglagesModifies
   const avances = new Map<string, Avance>()
   const echecs = new Map<string, number>()
   let ferme = false
 
   const jeter = (compte: string, a: Avance): void => {
     a.fini = true
+    if (a.minuterie) clearTimeout(a.minuterie)
+    a.minuterie = null
     if (avances.get(compte) === a) avances.delete(compte)
     try {
       a.spare?.close()
@@ -52,7 +74,14 @@ export function creerReserve(o: {
     const deja = avances.get(compte)
     if (deja && deja.claude === claude) return
     if (deja) jeter(compte, deja)
-    const a: Avance = { claude, spare: null, relais: null, fini: false }
+    const a: Avance = {
+      claude,
+      spare: null,
+      relais: null,
+      fini: false,
+      depuis: 0,
+      minuterie: null
+    }
     avances.set(compte, a)
     // Figées au lancement : elles renvoient vers l'hôte qui prendra ce Claude.
     const relais: Relais = {
@@ -69,7 +98,16 @@ export function creerReserve(o: {
         echecs.delete(compte)
         if (a.fini) return void spare.close()
         a.spare = spare
+        a.depuis = maintenant()
         o.trace?.(`spare ready (${compte})`)
+        a.minuterie = setTimeout(() => {
+          a.minuterie = null
+          if (a.fini || a.relais) return
+          o.trace?.(`spare too old (${compte})`)
+          jeter(compte, a)
+          preparer(compte)
+        }, AGE_MAX)
+        a.minuterie.unref?.()
         // Mort en attendant : rien de prêt ; le prochain besoin en refait un.
         void spare.exited.then(() => {
           if (a.relais || a.fini) return
@@ -92,14 +130,21 @@ export function creerReserve(o: {
       preparer(compte)
       return null
     }
-    // Claude Code mis à jour depuis : l'ancien n'est pas pris, il est refait.
-    if (a.claude !== o.claude()) {
+    // Claude Code mis à jour, réglages du compte changés ou trop vieux : l'ancien n'est
+    // pas pris, il est refait.
+    if (
+      a.claude !== o.claude() ||
+      modifie(compte) > a.depuis ||
+      maintenant() - a.depuis > AGE_MAX
+    ) {
       o.trace?.(`spare outdated (${compte})`)
       jeter(compte, a)
       preparer(compte)
       return null
     }
     avances.delete(compte)
+    if (a.minuterie) clearTimeout(a.minuterie)
+    a.minuterie = null
     a.relais = relais
     let prise: Prise | null = null
     try {
