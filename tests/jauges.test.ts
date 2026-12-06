@@ -16,12 +16,14 @@ test('jaugesDeHote : contexte, limites absentes, remise gardée', () => {
     cinqHeures: null,
     semaine: { pct: 11, remise: 1_796_691_599_604 },
     suggestion: null,
-    erreur: null
-  }
+    erreur: null,
+    abonnement: 'Claude Max'
+  } as EtatHote
   const j = jaugesDeHote(e)
   expect(j.contexte?.pct).toBe(62)
   expect(j.cinqHeures).toBeNull()
   expect(j.semaine).toEqual({ pct: 11, remise: 1_796_691_599_604 })
   expect(j.modele).toBe('claude-opus-5-5')
   expect(j.effort).toBe('high')
+  expect(j.abonnement).toBe('Claude Max')
 })

@@ -9,6 +9,7 @@ export type Jauges = {
   effort: string | null
   version: string | null
   dossier: string | null
+  abonnement: string | null
   contexte: Jauge | null
   cinqHeures: Jauge | null
   semaine: Jauge | null
@@ -22,6 +23,7 @@ export function jaugesDeHote(e: EtatHote): Jauges {
     effort: e.effort,
     version: e.version,
     dossier: e.dossier,
+    abonnement: e.abonnement ?? null,
     contexte: j(e.contexte),
     cinqHeures: j(e.cinqHeures),
     semaine: j(e.semaine)

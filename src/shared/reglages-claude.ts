@@ -1,6 +1,6 @@
-// L'effort avec lequel Claude Code démarre, d'après ses réglages, tant que Claude ne
-// l'a pas dit lui-même (le SDK ne le donne pas au lancement ; il arrive ensuite avec
-// chaque tour, par les hooks).
+// Le modèle et l'effort avec lesquels Claude Code démarre, d'après ses réglages, tant
+// que Claude ne les a pas dits lui-même (le SDK ne les donne qu'au premier message ;
+// l'effort arrive ensuite avec chaque tour, par les hooks).
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 
 const valide = (v: unknown): string | null =>
@@ -34,4 +34,20 @@ export function effortDuHook(entree: unknown): string | null {
   const e = entree as { effort?: { level?: unknown }; agent_id?: unknown } | null
   if (!e || e.agent_id) return null
   return valide(e.effort?.level)
+}
+
+// Le modèle de départ : `ANTHROPIC_MODEL`, sinon le `model` du réglage le plus fort,
+// sinon « default » ; un alias (`opus`, `default`) devient le modèle qu'il désigne
+// dans la liste donnée par Claude au lancement.
+export function modeleDeDepart(
+  variable: string | undefined,
+  fichiers: unknown[],
+  modeles: { value: string; resolvedModel?: string }[]
+): string | null {
+  const reglage = fichiers
+    .map((f) => (f && typeof f === 'object' ? (f as { model?: unknown }).model : undefined))
+    .find((m): m is string => typeof m === 'string' && m.length > 0)
+  const choix = variable || reglage || 'default'
+  const ligne = modeles.find((m) => m.value === choix)
+  return ligne ? (ligne.resolvedModel ?? ligne.value) : choix === 'default' ? null : choix
 }

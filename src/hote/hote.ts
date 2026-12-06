@@ -11,7 +11,8 @@ import type {
   SDKUserMessage
 } from '@anthropic-ai/claude-agent-sdk'
 import { demandeDe, resultatDe } from '../shared/demandes'
-import { effortDesReglages, effortDuHook } from '../shared/effort'
+import { versionDuLien } from '../shared/maj-claude'
+import { effortDesReglages, effortDuHook, modeleDeDepart } from '../shared/reglages-claude'
 import {
   MODES_HOTE,
   type Demande,
@@ -109,7 +110,8 @@ export function creerHote(o: OptionsHote): Hote {
     suggestion: null,
     erreur: null,
     version: null,
-    debut: null
+    debut: null,
+    abonnement: null
   }
   const ecouteurs = new Set<(e: EtatHote) => void>()
   const attentes: Attente[] = []
@@ -291,9 +293,11 @@ export function creerHote(o: OptionsHote): Hote {
     etat.contexte = null
     etatsVus = false
     etat.debut = Date.now()
+    const claude = typeof o.claude === 'function' ? o.claude() : o.claude
+    etat.version = versionDuLien(claude) ?? etat.version
     const options: Options = {
       cwd: o.dossier,
-      pathToClaudeCodeExecutable: typeof o.claude === 'function' ? o.claude() : o.claude,
+      pathToClaudeCodeExecutable: claude,
       settingSources: ['user', 'project', 'local'],
       env: env(),
       canUseTool,
@@ -312,6 +316,7 @@ export function creerHote(o: OptionsHote): Hote {
     try {
       q = o.query({ prompt: file, options })
       void redonner(q)
+      void infosDeDepart(g, q)
     } catch (e) {
       q = null
       etat.erreur = message(e)
@@ -322,9 +327,33 @@ export function creerHote(o: OptionsHote): Hote {
     void lire(g, q)
   }
 
+  const lireReglages = (): Promise<unknown[]> =>
+    (o.reglages?.() ?? Promise.resolve([])).catch(() => [])
+
+  // Dès le lancement, avant tout message (Claude ne dit le reste qu'au premier) :
+  // l'abonnement, le modèle et l'effort de départ, pour l'en-tête et les sélecteurs.
+  async function infosDeDepart(g: number, requete: Query): Promise<void> {
+    try {
+      const r = await requete.initializationResult()
+      if (g !== generation) return
+      etat.abonnement = r.account?.subscriptionType ?? null
+      const modele = modeleDeDepart(
+        process.env['ANTHROPIC_MODEL'],
+        await lireReglages(),
+        r.models ?? []
+      )
+      if (g !== generation) return
+      etat.modele ??= modele // Claude a pu le dire entre-temps : le sien gagne
+      diffuser()
+      if (!etat.effort && !choisis.effort) await effortDeDepart(g, etat.modele)
+    } catch {
+      // Claude ne s'est pas lancé : l'erreur arrive par la lecture des messages
+    }
+  }
+
   // L'effort d'après les réglages, en attendant celui que Claude donne à chaque tour.
   async function effortDeDepart(g: number, modele: string | null): Promise<void> {
-    const fichiers = await (o.reglages?.() ?? Promise.resolve([])).catch(() => [])
+    const fichiers = await lireReglages()
     const e = effortDesReglages(process.env['CLAUDE_CODE_EFFORT_LEVEL'], fichiers, modele)
     if (g !== generation || !e || choisis.effort || e === etat.effort) return
     etat.effort = e

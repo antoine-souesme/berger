@@ -438,7 +438,8 @@ function recevoir(v: Vue, adresse: string, m: EnvoiAgent): void {
     () => void relancer(v, adresse),
     m.artefact ?? null
   )
-  majEntete(v.entete, m.session ? m.jauges : null)
+  // Un panneau d'agent montre son en-tête dès le lancement, avant tout message.
+  majEntete(v.entete, m.session || m.pilote === 'hote' ? m.jauges : null)
   if (m.remise) {
     v.noeuds.clear()
     v.elements.clear()
@@ -446,7 +447,7 @@ function recevoir(v: Vue, adresse: string, m: EnvoiAgent): void {
     const erreurs = [...v.fil.querySelectorAll(':scope > .agent-note.erreur')]
     v.fil.replaceChildren(v.epingle.el, v.entete, ...v.attentes.map((a) => a.el), ...erreurs)
     if (!m.session)
-      v.fil.prepend(
+      v.entete.after(
         el(
           'div',
           'agent-note',
@@ -716,7 +717,11 @@ function majEntete(e: HTMLElement, j: Jauges | null): void {
   e.hidden = !j?.modele && !j?.dossier
   const [titre, modele, dossier] = [...e.querySelector('.agent-entete-lignes')!.children]
   titre.replaceChildren('Claude Code', ...(j?.version ? [el('span', '', ` v${j.version}`)] : []))
-  modele.textContent = [j?.modele && nomModele(j.modele), j?.effort && `effort ${j.effort}`]
+  modele.textContent = [
+    j?.modele && nomModele(j.modele),
+    j?.effort && `effort ${j.effort}`,
+    j?.abonnement
+  ]
     .filter(Boolean)
     .join(' · ')
   dossier.textContent = j?.dossier ?? ''
