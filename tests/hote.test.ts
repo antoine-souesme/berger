@@ -35,6 +35,14 @@ test('compte par défaut sans CLAUDE_CONFIG_DIR', () => {
   vi.unstubAllEnvs()
 })
 
+test('outils d’artifacts allumés comme dans le terminal, sauf choix contraire', () => {
+  vi.stubEnv('CLAUDE_CODE_ARTIFACT', undefined)
+  expect((monter().r().options.env as Record<string, string>).CLAUDE_CODE_ARTIFACT).toBe('1')
+  vi.stubEnv('CLAUDE_CODE_ARTIFACT', '0')
+  expect((monter().r().options.env as Record<string, string>).CLAUDE_CODE_ARTIFACT).toBe('0')
+  vi.unstubAllEnvs()
+})
+
 test('autre compte avec', () => {
   const { r } = monter({ reprendre: 'abc-1' })
   expect((r().options.env as Record<string, string>).CLAUDE_CONFIG_DIR).toBe('/m/.claude-antoine')

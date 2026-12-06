@@ -139,6 +139,9 @@ export function creerHote(o: OptionsHote): Hote {
   const env = (): Record<string, string | undefined> => {
     const e: Record<string, string | undefined> = { ...process.env }
     delete e.ELECTRON_RUN_AS_NODE // sinon les applications Electron lancées par Claude démarrent en Node
+    // Lancé par le SDK, Claude Code n'allume pas ses outils d'artifacts (publication de
+    // pages), qu'il a d'office dans un terminal (vérifié avec la 2.1.337).
+    e.CLAUDE_CODE_ARTIFACT ??= '1'
     if (o.compte === `${o.maison}/.claude`) delete e.CLAUDE_CONFIG_DIR
     else e.CLAUDE_CONFIG_DIR = o.compte
     return e
