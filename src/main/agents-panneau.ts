@@ -6,6 +6,7 @@ import { readFile } from 'fs/promises'
 import { join } from 'path'
 import { creerHote, type Hote, type QueryFn } from '../hote/hote'
 import type { EtatHote, Nouvelle, Ordre } from '../shared/hote'
+import { DIRECT_VIDE, type Direct } from '../shared/direct'
 import {
   panneauxAgent,
   terminalDePanneau,
@@ -18,6 +19,9 @@ export type AgentsPanneau = {
   synchroniser(doc: unknown): void // à chaque relecture du document
   terminaux(): TerminalCore[] // pour suivreLaVue
   etat(panneau: string): EtatHote | null
+  // Ce que son Claude n'annonce qu'en direct ; null sans Claude lancé ici.
+  direct(panneau: string): Direct | null
+  surDirect(f: (panneau: string, d: Direct) => void): () => void
   proprietaire(panneau: string): boolean // props.berger === nom de ce Berger
   props(panneau: string): PropsAgent | null
   place(panneau: string): PlaceAgent | null
@@ -58,6 +62,10 @@ export function creerAgentsPanneau(o: {
   const prevenir = (): void => {
     for (const f of ecouteurs) f()
   }
+  const ecouteursDirect = new Set<(panneau: string, d: Direct) => void>()
+  const prevenirDirect = (e: Entree, d: Direct): void => {
+    for (const f of ecouteursDirect) f(e.place.panneau, d)
+  }
 
   const fermerHote = async (e: Entree): Promise<void> => {
     const h = e.hote
@@ -66,6 +74,7 @@ export function creerAgentsPanneau(o: {
     e.hote = null
     e.etat = null
     e.fini = false
+    if (h) prevenirDirect(e, DIRECT_VIDE)
     if (h) await h.fermer()
   }
 
@@ -144,13 +153,21 @@ export function creerAgentsPanneau(o: {
         e.desabonner?.()
         e.desabonner = null
         e.hote = null
+        prevenirDirect(e, DIRECT_VIDE)
         prevenir()
       }
     })
     e.hote = h
-    e.desabonner = h.surEtat((x) => {
+    const sansEtat = h.surEtat((x) => {
       if (e.hote === h || e.hote === null) surEtat(e, x)
     })
+    const sansDirect = h.surDirect((d) => {
+      if (e.hote === h) prevenirDirect(e, d)
+    })
+    e.desabonner = () => {
+      sansEtat()
+      sansDirect()
+    }
     o.trace?.(`agent panel started ${e.place.panneau} (${p.compte}, ${reprendre ?? 'new'})`)
     return h
   }
@@ -221,6 +238,14 @@ export function creerAgentsPanneau(o: {
     etat: (panneau) => {
       const e = entrees.get(panneau)
       return e && aMoi(e) ? e.etat : null
+    },
+    direct: (panneau) => {
+      const e = entrees.get(panneau)
+      return e && aMoi(e) && e.hote ? e.hote.direct() : null
+    },
+    surDirect(f) {
+      ecouteursDirect.add(f)
+      return () => ecouteursDirect.delete(f)
     },
     proprietaire: (panneau) => {
       const e = entrees.get(panneau)

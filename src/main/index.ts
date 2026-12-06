@@ -210,7 +210,8 @@ app.whenReady().then(() => {
     coeur,
     (e) => envoyerA(fenetre, 'berger:agent', e),
     agents,
-    (panneau, dossier) => actions.placerTerminal(panneau, dossier)
+    (panneau, dossier) => actions.placerTerminal(panneau, dossier),
+    (d) => envoyerA(fenetre, 'berger:agent-direct', d)
   )
   const workspaces = brancherWorkspaces({
     envoyer: (e) => envoyerA(fenetre, 'berger:workspaces', e),
