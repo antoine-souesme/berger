@@ -306,3 +306,30 @@ test('commandes : sans celles du terminal seul', async () => {
     valeur: []
   })
 })
+
+test('relancer garde le modèle, l’effort et le mode choisis', async () => {
+  const { hote, sdk } = monter()
+  await hote.ordre({ n: 1, type: 'regler', quoi: 'modele', valeur: 'haiku' })
+  await hote.ordre({ n: 2, type: 'regler', quoi: 'mode', valeur: 'default' })
+  await hote.ordre({ n: 3, type: 'regler', quoi: 'effort', valeur: 'low' })
+  expect((await hote.ordre({ n: 4, type: 'relancer' })).ok).toBe(true)
+  await vi.waitFor(() =>
+    expect(sdk.requetes[1].appels).toEqual([
+      { quoi: 'setModel', args: ['haiku'] },
+      { quoi: 'setPermissionMode', args: ['default'] },
+      { quoi: 'applyFlagSettings', args: [{ effortLevel: 'low' }] }
+    ])
+  )
+  expect(hote.etat()).toMatchObject({ modele: 'haiku', mode: 'default', effort: 'low' })
+})
+
+test('le mode changé par Claude (fin de plan) remplace le mode choisi', async () => {
+  const { hote, sdk, r } = monter()
+  await hote.ordre({ n: 1, type: 'regler', quoi: 'mode', valeur: 'plan' })
+  r().emettre({ type: 'system', subtype: 'status', status: null, permissionMode: 'acceptEdits' })
+  await vi.waitFor(() => expect(hote.etat().mode).toBe('acceptEdits'))
+  await hote.ordre({ n: 2, type: 'relancer' })
+  await vi.waitFor(() =>
+    expect(sdk.requetes[1].appels).toEqual([{ quoi: 'setPermissionMode', args: ['acceptEdits'] }])
+  )
+})

@@ -132,6 +132,9 @@ export function creerHote(o: OptionsHote): Hote {
   let numero = 0
   let stderr = ''
   let ferme = false
+  // Ce qu'Antoine a choisi pour la session : redonné à chaque Claude relancé
+  // (`/restart`, `/clear`, `/resume`), sinon il reprendrait les réglages par défaut.
+  const choisis: { modele?: string; mode?: PermissionMode; effort?: string } = {}
   let duTerminal = new Set<string>() // commandes qui n'ont de sens que dans l'interface de Claude Code
 
   const copie = (): EtatHote => structuredClone(etat)
@@ -234,6 +237,7 @@ export function creerHote(o: OptionsHote): Hote {
           MODES_HOTE.includes(m.permissionMode as never)
         ) {
           etat.mode = m.permissionMode as EtatHote['mode']
+          if (choisis.mode) choisis.mode = m.permissionMode
           diffuser()
         }
         return
@@ -320,6 +324,7 @@ export function creerHote(o: OptionsHote): Hote {
     if (reprendre) options.resume = reprendre
     try {
       q = o.query({ prompt: file, options })
+      void redonner(q)
     } catch (e) {
       q = null
       etat.erreur = message(e)
@@ -328,6 +333,16 @@ export function creerHote(o: OptionsHote): Hote {
       return
     }
     void lire(g, q)
+  }
+
+  async function redonner(requete: Query): Promise<void> {
+    try {
+      if (choisis.modele) await requete.setModel(choisis.modele)
+      if (choisis.mode) await requete.setPermissionMode(choisis.mode)
+      if (choisis.effort) await requete.applyFlagSettings({ effortLevel: choisis.effort as never })
+    } catch {
+      // Claude ne s'est pas lancé : l'erreur arrive par la lecture des messages
+    }
   }
 
   function fermerRequete(): void {
@@ -401,16 +416,17 @@ export function creerHote(o: OptionsHote): Hote {
           if (!q) return ko(x.n, 'Claude n’est pas lancé.')
           if (x.quoi === 'modele') {
             await q.setModel(x.valeur)
-            etat.modele = x.valeur
+            etat.modele = choisis.modele = x.valeur
           } else if (x.quoi === 'mode') {
             if (!MODES_HOTE.includes(x.valeur as never)) return ko(x.n, 'Mode inconnu.')
             const r = await q.setPermissionMode(x.valeur as PermissionMode)
             const mode = r?.mode ?? x.valeur
+            choisis.mode = mode as PermissionMode
             etat.mode = MODES_HOTE.includes(mode as never) ? (mode as EtatHote['mode']) : etat.mode
           } else {
             if (!EFFORTS.includes(x.valeur)) return ko(x.n, 'Effort inconnu.')
             await q.applyFlagSettings({ effortLevel: x.valeur as never })
-            etat.effort = x.valeur
+            etat.effort = choisis.effort = x.valeur
           }
           diffuser()
           return ok(x.n)

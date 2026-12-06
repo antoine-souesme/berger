@@ -46,7 +46,8 @@ let fini = false
 function finir(code: number): void {
   if (fini) return
   fini = true
-  for (const c of clients) c.destroy()
+  // `end` et non `destroy` : la réponse à `quitter` part avant la fermeture.
+  for (const c of clients) c.end()
   if (prise)
     try {
       unlinkSync(prise)
