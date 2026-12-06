@@ -98,11 +98,12 @@ programme à part).
 - Tant que rien n'est choisi, le panneau n'a ni terminal ni agent : il est rangé
   dans le document comme un panneau de mod en attente (voir plus bas). Le
   fermer ne tue rien.
-- Nouveau réglage « Choix d'office à l'ouverture d'un panneau » (Réglages → Vue
-  agent) : « Terminal » (par défaut) ou « Agent, dernier compte » (choix). Le
-  réglage « Vue par défaut » d'avant la PR #25 (`vueAgent.vueParDefaut`, vue
-  terminal ou vue agent pour un terminal où tourne Claude Code) reste tel quel,
-  à côté : ce sont deux réglages séparés (choix).
+- Le réglage « Vue par défaut » (Réglages → Vue agent, `vueAgent.vueParDefaut`)
+  est supprimé, sans réglage qui le remplace (décidé par Antoine le 6 décembre
+  2026 : « la vue par défaut des paramètres, tu peux la supprimer »). « Terminal »
+  est toujours choisi d'office dans l'écran de choix, et un terminal où tourne
+  Claude Code s'affiche d'abord en terminal ; la bascule montre la vue agent. Une
+  valeur `vueParDefaut` déjà écrite dans `reglages.json` est ignorée.
 
 ### Où est rangé un panneau d'agent
 
