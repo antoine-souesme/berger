@@ -51,7 +51,7 @@ type Outils = {
   capture: (nom: string) => Promise<void>
   cliquer: (selecteur: string, i?: number) => Promise<void>
   cliquerTexte: (selecteur: string, texte: string) => Promise<void>
-  regler: (quoi: 'modele' | 'effort' | 'mode', valeur: string) => Promise<void>
+  regler: (quoi: 'modele' | 'effort' | 'mode' | 'reflexion', valeur: string) => Promise<void>
   textes: (selecteur: string) => Promise<string[]>
   ecrire: (texte: string) => Promise<void>
   envoyer: (texte: string) => Promise<void>
@@ -365,7 +365,7 @@ export async function jouerAgent(o: {
       if (reprendre) {
         if (etapes.includes('relance-berger')) await relanceBerger2(outils)
       } else {
-        preparerDossier(dossier)
+        preparerDossier(dossier, etapes.includes('ecrans'))
         if (etapes.includes('choix')) await choixPanneau(outils, choix)
         else await choisirAgent(outils, choix)
         await ouvrir(outils)
@@ -411,6 +411,8 @@ export async function jouerAgent(o: {
       if (etapes.includes('relance')) await relance(outils)
       if (etapes.includes('reprise')) await reprise(outils)
       if (etapes.includes('permissions')) await permissions(outils)
+      if (etapes.includes('ecrans')) await ecrans(outils)
+      if (etapes.includes('reflexion')) await reflexion(outils)
       if (etapes.includes('autre-berger')) await autreBerger(outils)
       // En dernier : le panneau devient un terminal.
       if (etapes.includes('aller-retour')) await allerRetour(outils)
@@ -577,14 +579,46 @@ async function terminalSimple(x: Outils): Promise<void> {
 }
 
 // Le dossier d'essai : une skill d'essai pour la liste des commandes.
-function preparerDossier(dossier: string): void {
+// `mcp` : un petit serveur MCP d'essai (stdio), déclaré dans `.mcp.json` du dossier d'essai
+// et accepté dans ses réglages locaux (jamais dans ceux du compte).
+function preparerDossier(dossier: string, mcp = false): void {
   const skill = join(dossier, '.claude', 'skills', 'essai-ok')
   mkdirSync(skill, { recursive: true })
   writeFileSync(
     join(skill, 'SKILL.md'),
     '---\nname: essai-ok\ndescription: Commande d’essai\n---\nRéponds seulement OK, sans outil.\n'
   )
+  if (!mcp) return
+  const serveur = join(dossier, 'serveur-mcp.cjs')
+  writeFileSync(serveur, SERVEUR_MCP)
+  writeFileSync(
+    join(dossier, '.mcp.json'),
+    JSON.stringify({ mcpServers: { [MCP_ESSAI]: { command: 'node', args: [serveur] } } }, null, 2)
+  )
+  writeFileSync(
+    join(dossier, '.claude', 'settings.local.json'),
+    JSON.stringify({ enabledMcpjsonServers: [MCP_ESSAI] }, null, 2)
+  )
 }
+
+const MCP_ESSAI = 'berger-essai'
+// Un serveur MCP minimal : un outil `bonjour`.
+const SERVEUR_MCP = `const rl = require('readline').createInterface({ input: process.stdin })
+const envoyer = (m) => process.stdout.write(JSON.stringify(m) + '\\n')
+rl.on('line', (l) => {
+  let m
+  try { m = JSON.parse(l) } catch { return }
+  if (m.id === undefined) return
+  const ok = (result) => envoyer({ jsonrpc: '2.0', id: m.id, result })
+  if (m.method === 'initialize')
+    ok({ protocolVersion: (m.params && m.params.protocolVersion) || '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'berger-essai', version: '1.0.0' } })
+  else if (m.method === 'tools/list')
+    ok({ tools: [{ name: 'bonjour', description: 'Dit bonjour', inputSchema: { type: 'object', properties: {} } }] })
+  else if (m.method === 'tools/call') ok({ content: [{ type: 'text', text: 'Bonjour' }] })
+  else if (m.method === 'ping') ok({})
+  else envoyer({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'inconnu' } })
+})
+`
 
 const COMPTE_ESSAI = join(homedir(), '.claude-antoine')
 
@@ -2509,4 +2543,164 @@ async function demarrage(x: Outils, prete?: (compte: string) => boolean): Promis
   )
   await x.repos()
   await x.capture(`demarrage-${prete ? 'avec' : 'sans'}`)
+}
+
+// Ferme l'écran ouvert par Échap, sans toucher à Claude.
+async function fermerEcran(x: Outils): Promise<void> {
+  await x.panneau(`P.querySelector('.agent-ecran').dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`)
+  await x.attendre('écran fermé', `!P.querySelector('.agent-ecran')`, 3000)
+}
+
+// `/mcp`, `/agents`, `/context`, `/cost`, `/status` et `/reload` : les écrans de la vue,
+// jamais envoyés à Claude. Le serveur MCP d'essai est coupé puis rallumé.
+async function ecrans(x: Outils): Promise<void> {
+  await x.ecrire('Réponds seulement OK, sans outil.')
+  await x.attendre('réponse', `P.querySelector('.agent-texte')`, 90_000)
+  await x.repos()
+  await x.pause(1500)
+  const etatMcp = (): Promise<string> =>
+    x.panneau(
+      `P.querySelector('.agent-mcp[data-serveur=${JSON.stringify(MCP_ESSAI)}] .agent-mcp-etat')?.textContent ?? ''`
+    )
+  // /mcp
+  await x.ecrire('/mcp')
+  await x.attendre(
+    'serveur d’essai',
+    `P.querySelector('.agent-mcp[data-serveur=${JSON.stringify(MCP_ESSAI)}]')`,
+    20_000
+  )
+  await x.attendre(
+    'serveur connecté',
+    `P.querySelector('.agent-mcp[data-serveur=${JSON.stringify(MCP_ESSAI)}] .agent-mcp-etat.connecte')`,
+    30_000
+  )
+  x.note(`serveurs : ${JSON.stringify(await x.textes('.agent-mcp-tete'))}`)
+  await x.capture('90-mcp')
+  const action = (a: string): string =>
+    `.agent-mcp[data-serveur=${JSON.stringify(MCP_ESSAI)}] button[data-action=${JSON.stringify(a)}]`
+  await x.cliquer(action('couper'))
+  await x.attendre(
+    'serveur coupé',
+    `P.querySelector('.agent-mcp[data-serveur=${JSON.stringify(MCP_ESSAI)}] .agent-mcp-etat.coupe')`,
+    20_000
+  )
+  await x.capture('91-mcp-coupe')
+  await x.cliquer(action('rallumer'))
+  await x.attendre(
+    'serveur rallumé',
+    `P.querySelector('.agent-mcp[data-serveur=${JSON.stringify(MCP_ESSAI)}] .agent-mcp-etat.connecte')`,
+    30_000
+  )
+  x.note(`état après rallumage : ${await etatMcp()}`)
+  await fermerEcran(x)
+  // /agents : un clic met @agent-<nom> dans le champ.
+  await x.ecrire('/agents')
+  await x.attendre('agents', `P.querySelector('.agent-ecran.agents .agent-agent')`, 20_000)
+  x.note(
+    `agents : ${JSON.stringify((await x.textes('.agent-agent .agent-conversation-titre')).slice(0, 8))}`
+  )
+  await x.capture('92-agents')
+  await x.panneau(`(() => { const c = P.querySelector('.agent-ecran.agents .agent-ecran-champ');
+    c.value = 'general'; c.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+  await x.pause(300)
+  await x.cliquer('.agent-agent')
+  await x.attendre('écran fermé', `!P.querySelector('.agent-ecran')`, 3000)
+  const champ = await x.panneau<string>(`P.querySelector('.vue-agent textarea').value`)
+  await verifier(x, '@agent- dans le champ', /^@agent-\S+ $/.test(champ), champ)
+  await x.capture('93-agent-choisi')
+  await x.panneau(`(() => { const c = P.querySelector('.vue-agent textarea'); c.value = '';
+    c.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+  // /context, puis la jauge du contexte.
+  await x.ecrire('/context')
+  await x.attendre('contexte', `P.querySelector('.agent-contexte-total')`, 30_000)
+  x.note(
+    `contexte : ${JSON.stringify(await x.textes('.agent-contexte-total, .agent-contexte-ligne'))}`
+  )
+  await x.capture('94-context')
+  await fermerEcran(x)
+  if (await x.panneau<boolean>(`!!P.querySelector('.agent-jauge.ouvre')`)) {
+    await x.cliquer('.agent-jauge.ouvre')
+    await x.attendre('contexte par la jauge', `P.querySelector('.agent-contexte-total')`, 30_000)
+    await fermerEcran(x)
+  } else x.note('pas de jauge du contexte')
+  // /cost
+  await x.ecrire('/cost')
+  await x.attendre('coût', `P.querySelector('.agent-cout-prix')`, 20_000)
+  x.note(`coût : ${JSON.stringify(await x.textes('.agent-ecran.cout .agent-ecran-corps'))}`)
+  await x.capture('95-cost')
+  await fermerEcran(x)
+  // /status, et son lien vers /mcp.
+  await x.ecrire('/status')
+  await x.attendre('état', `P.querySelector('.agent-ecran.statut .agent-infos')`, 20_000)
+  x.note(`état : ${JSON.stringify(await x.textes('.agent-infos'))}`)
+  await x.capture('96-status')
+  await x.cliquer('.agent-infos-lien')
+  await x.attendre('/mcp par le lien', `P.querySelector('.agent-ecran.mcp')`, 5000)
+  await fermerEcran(x)
+  // /reload : une bulle.
+  await x.ecrire('/reload')
+  await x.attendre(
+    'bulle du rechargement',
+    `[...document.querySelectorAll('.notification')].some((b) => /recharg/i.test(b.innerText))`,
+    30_000
+  )
+  await x.pause(600)
+  x.note(
+    `bulles : ${JSON.stringify(await x.js(`[...document.querySelectorAll('.notification')].map((b) => b.innerText)`))}`
+  )
+  await x.capture('97-reload')
+  const envoyes = (await x.textes('.agent-moi')).filter((t) =>
+    /^\/(mcp|agents|context|cost|status|reload)\b/.test(t.trim())
+  )
+  await verifier(x, 'aucune commande envoyée à Claude', !envoyes.length, envoyes.join(', '))
+}
+
+// Le choix « Réflexion » sous le champ : résumée (le texte de la réflexion se déplie),
+// masquée, coupée.
+async function reflexion(x: Outils): Promise<void> {
+  await x.attendre(
+    'choix de la réflexion',
+    `P.querySelector('.agent-modele[data-quoi="reflexion"]')`,
+    10_000
+  )
+  x.note(
+    `choix : ${await x.panneau<string>(`P.querySelector('.agent-modele[data-quoi="reflexion"]').textContent`)}`
+  )
+  await x.cliquer('.agent-modele[data-quoi="reflexion"]')
+  await x.pause(400)
+  await x.capture('98-reflexion-menu')
+  await x.js(
+    `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`
+  )
+  await x.pause(300)
+  // Un calcul neuf à chaque fois : sinon Claude reprend le résultat sans réfléchir.
+  const question = (a: number, b: number): string =>
+    `Réfléchis soigneusement avant de répondre : combien font ${a} × ${b} ? Réponds seulement le nombre, sans outil.`
+  for (const [valeur, nom, a, b] of [
+    ['resumee', 'résumée', 1234, 5678],
+    ['masquee', 'masquée', 4321, 8765],
+    ['coupee', 'coupée', 2468, 1357]
+  ] as const) {
+    await x.regler('reflexion', valeur)
+    await x.attendre(
+      `réflexion ${nom}`,
+      `P.querySelector('.agent-modele[data-quoi="reflexion"]')?.textContent === ${JSON.stringify(`réflexion ${nom}`)}`,
+      5000
+    )
+    const avant = await x.panneau<number>(`P.querySelectorAll('.agent-reflexion').length`)
+    await x.ecrire(question(a, b))
+    await x.attendre('réponse', `!P.querySelector('.agent-moi.en-attente')`, 90_000)
+    await x.repos()
+    await x.pause(2000)
+    const r = await x.panneau<{ n: number; texte: string }>(`(() => {
+      const l = [...P.querySelectorAll('.agent-reflexion')].slice(${avant})
+      const d = l.at(-1)?.querySelector('details')
+      if (d) d.open = true
+      return { n: l.length, texte: l.at(-1)?.querySelector('.agent-reflexion-texte')?.textContent ?? '' }
+    })()`)
+    x.note(`réflexion ${nom} : ${r.n} bloc(s), texte ${JSON.stringify(r.texte.slice(0, 160))}`)
+    await x.pause(300)
+    await x.capture(`99-reflexion-${valeur}`)
+  }
 }

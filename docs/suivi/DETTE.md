@@ -38,3 +38,12 @@ Une entrée par point, la plus récente en haut.
 - **Ce qui est différé** : la relance tape `claude --resume <session>` (avec le compte) ; les options du lancement d'origine (`--permission-mode`, `--model`…) ne sont pas reprises. Vu dans le scénario : le mode « Manuel » revient en « Auto » après relance.
 - **Pourquoi** : la spec ne demande que la même session et le même compte.
 - **Ce qu'il faudrait faire** : relire `foreground.argv` du terminal avant `/exit` et reprendre les options sûres (mode, modèle) dans `commandeReprise`.
+
+
+### Réflexion « Coupée » sans effet avec Claude Code 2.1.337
+
+- **Bloc** : `mission`.
+- **Origine** : plan `2026-12-06-agent-ecrans-commandes.md`, tâche 5.
+- **Ce qui est différé** : « Coupée » lance Claude avec `thinking: { type: 'disabled' }` et appelle `setMaxThinkingTokens(0)` pendant la session, comme le dit le SDK. Vu en vrai (Haiku 5.5 et Sonnet, essai direct par le SDK) : Claude réfléchit quand même, seul le texte de la réflexion n'est plus montré. Le choix reste proposé.
+- **Pourquoi** : c'est Claude Code qui ignore l'arrêt ; rien à corriger côté Berger.
+- **Ce qu'il faudrait faire** : à la prochaine version de Claude Code (skill `maj-claude-code`), revérifier ; si l'arrêt reste ignoré, retirer « Coupée » de la ligne sous le champ et des réglages (`REFLEXIONS` de `src/shared/hote.ts`).

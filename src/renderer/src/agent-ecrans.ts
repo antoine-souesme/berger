@@ -655,6 +655,15 @@ export function creerCout(adresse: string, fermer: () => void, abonnement: boole
   return ecranSansChamp(ecran)
 }
 
+const FOURNISSEURS: Record<string, string> = {
+  firstParty: 'Anthropic',
+  bedrock: 'Amazon Bedrock',
+  vertex: 'Google Vertex AI',
+  foundry: 'Microsoft Foundry',
+  gateway: 'Passerelle d’entreprise'
+}
+const fournisseur = (p: string | undefined): string | null => (p ? (FOURNISSEURS[p] ?? p) : null)
+
 type Statut = {
   compte?: {
     email?: string
@@ -709,7 +718,7 @@ export function creerStatut(adresse: string, fermer: () => void, ouvrirMcp: () =
       ['Compte', c.email ?? null],
       ['Organisation', c.organization ?? null],
       ['Abonnement', c.subscriptionType ?? null],
-      ['Connexion', c.tokenSource ?? c.apiKeySource ?? c.apiProvider ?? null],
+      ['Connexion', c.tokenSource ?? c.apiKeySource ?? fournisseur(c.apiProvider)],
       ['Dossier du compte', v.compteDossier ?? null],
       ['Dossier de travail', v.dossier ?? null],
       ['Conversation', session],

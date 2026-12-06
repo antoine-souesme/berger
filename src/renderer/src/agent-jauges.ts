@@ -18,12 +18,12 @@ function jauge(
   if (!j) return []
   const pct = Math.max(0, Math.floor(j.pct))
   const g = document.createElement(ouvrir ? 'button' : 'span')
+  g.className = 'agent-jauge'
   if (ouvrir) {
     ;(g as HTMLButtonElement).type = 'button'
     g.classList.add('ouvre')
     g.addEventListener('click', ouvrir)
   }
-  g.className = 'agent-jauge'
   g.classList.toggle('rouge', rougeAuDela !== null && j.pct > rougeAuDela)
   const remise =
     j.remise === null
