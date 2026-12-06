@@ -103,6 +103,7 @@ export function fauxSdk(o: { lever?: Error } = {}): {
       },
       applyFlagSettings: noter('applyFlagSettings'),
       stopTask: noter('stopTask'),
+      backgroundTasks: noter('backgroundTasks', true),
       // Pas noté : demandé à chaque lancement.
       initializationResult: async () => ({
         account: { subscriptionType: 'Claude Max' },

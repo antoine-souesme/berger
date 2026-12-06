@@ -1,7 +1,7 @@
 // Les raccourcis de Berger : un écouteur en phase de capture, avant le
 // terminal et l'éditeur. La table et le partage des touches sont dans
 // `src/shared/raccourcis.ts`.
-import { chercherAgent, enVueAgent, versSaisieAgent } from './vue-agent'
+import { arrierePlanDepuis, chercherAgent, enVueAgent, versSaisieAgent } from './vue-agent'
 import { adresseDuBloc } from '../../shared/panneau-agent'
 import { agentVoisin } from '../../shared/agents'
 import { ongletN, ongletVoisin, type PlaceAgent } from '../../shared/onglets'
@@ -55,6 +55,7 @@ function cibleDe(el: Element | null): Cible {
   if (el?.closest('#editeur')) return 'editeur'
   if (el?.closest('#arbre') && el.tagName !== 'INPUT') return 'explorateur'
   if (el?.closest('.xterm')) return 'terminal'
+  if (el?.closest('.vue-agent')) return 'agent'
   return 'autre'
 }
 
@@ -166,6 +167,9 @@ function executer(a: ActionClavier): void {
       return
     case 'reglages.ouvrir':
       ouvrirReglages()
+      return
+    case 'agent.arrierePlan':
+      arrierePlanDepuis(document.activeElement)
       return
     case 'rien':
       return

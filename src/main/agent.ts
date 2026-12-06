@@ -18,6 +18,7 @@ import {
   fichiersReglages,
   reglesDe
 } from './agent-reprise'
+import { imagesAEnvoyer } from '../shared/agent-fichiers'
 import { GENRES, PORTEES, type Genre, type Portee } from '../shared/permissions'
 import { listerCommandes } from './commandes'
 import { INTEGREES, commandesDeHote, reunir } from '../shared/commandes'
@@ -28,7 +29,8 @@ import { jaugesDeHote, type Jauges } from '../shared/jauges'
 import { dossierAffiche } from '../shared/libelles'
 import { miseAJourDispo, versionDuLien } from '../shared/maj-claude'
 import type { EtatHote, Nouvelle, Ordre } from '../shared/hote'
-import { panneauDeAdresse } from '../shared/panneau-agent'
+import { adresseAgent, panneauDeAdresse } from '../shared/panneau-agent'
+import type { Direct } from '../shared/direct'
 import type { EnvoiAgent, Pilote } from '../shared/vue-agent-pilote'
 import {
   artefactLie,
@@ -220,9 +222,17 @@ export function brancherAgent(
   agents: AgentsPanneau,
   // « Ouvrir dans le terminal » : le bloc du panneau devient un terminal neuf, dans ce
   // dossier ; rend son adresse.
-  versTerminal: (panneau: string, dossier: string) => Promise<string>
+  versTerminal: (panneau: string, dossier: string) => Promise<string>,
+  // Ce que Claude n'annonce qu'en direct, à part de l'état (`berger:agent-direct`).
+  envoyerDirect: (d: { adresse: string; direct: Direct }) => void
 ): void {
   const suivis = new Map<string, Suivi>()
+  // Seulement pour les panneaux affichés (suivis) et pilotés ici ; un panneau qui revient
+  // reçoit le direct courant à `berger:agent-suivre`.
+  agents.surDirect((panneau, direct) => {
+    const adresse = adresseAgent(panneau)
+    if (suivis.has(adresse)) envoyerDirect({ adresse, direct })
+  })
   // Le Claude d'un panneau a changé : sa vue est relevée tout de suite.
   agents.surChangement(() => {
     for (const s of suivis.values()) s.reveil?.()
@@ -366,6 +376,8 @@ export function brancherAgent(
     // l'ouverture : en-tête, réglages et commandes en arrière-plan sont ceux du vrai.
     const panneau = panneauDeAdresse(adresse)
     if (panneau) agents.lancer(panneau)
+    const direct = panneau ? agents.direct(panneau) : null
+    if (direct) envoyerDirect({ adresse, direct })
   })
   ipcMain.on('berger:agent-oublier', (_e, { adresse }: { adresse: string }) => {
     suivis.delete(adresse)
@@ -395,12 +407,34 @@ export function brancherAgent(
     return r.valeur
   }
 
-  ipcMain.handle('berger:agent-envoyer', (_e, { adresse, texte }) =>
+  // `images` : les chemins des images jointes, envoyées aussi comme images quand Claude
+  // peut les voir (leur chemin reste dans le texte).
+  ipcMain.handle('berger:agent-envoyer', (_e, { adresse, texte, images }) =>
     repondre(async () => {
       if (typeof texte !== 'string' || !texte.trim()) throw new Error('Message vide.')
-      await ordre(adresse, { type: 'envoyer', texte })
+      const chemins = Array.isArray(images)
+        ? images.filter((c): c is string => typeof c === 'string' && c.startsWith('/'))
+        : []
+      const blocs = await imagesAEnvoyer(chemins, {
+        taille: async (c) => (await stat(c)).size,
+        base64: async (c) => (await readFile(c)).toString('base64')
+      })
+      await ordre(adresse, { type: 'envoyer', texte, ...(blocs.length ? { images: blocs } : {}) })
     })
   )
+  // Une commande ou un sous-agent qui bloque le tour passe en arrière-plan (`outil` :
+  // son tool_use_id ; sans lui, tout ce qui bloque, comme ⌃B dans Claude Code).
+  ipcMain.handle('berger:agent-arriere-plan', async (_e, { adresse, outil }) => {
+    try {
+      const valeur = await ordre(adresse, {
+        type: 'arriere-plan',
+        ...(typeof outil === 'string' && outil ? { outil } : {})
+      })
+      return { ok: true, valeur: valeur === true }
+    } catch (e) {
+      return { erreur: (e as Error).message }
+    }
+  })
   ipcMain.handle('berger:agent-arreter', (_e, { adresse }) =>
     repondre(() => ordre(adresse, { type: 'arreter' }))
   )

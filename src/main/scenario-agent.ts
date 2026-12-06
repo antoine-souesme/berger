@@ -62,6 +62,8 @@ type Outils = {
   ouvrirReglages: () => void
   cacher: (oui: boolean) => void
   lettre: (c: string) => void
+  // Une touche avec ses modificateurs (⌃B…), donnée à la fenêtre d'essai seule.
+  touche: (code: string, modificateurs: ('control' | 'shift' | 'alt' | 'meta')[]) => void
   deposer: (type: string, x: number, y: number, files: string[]) => Promise<unknown>
   souris: (
     type: 'mouseDown' | 'mouseMove' | 'mouseUp',
@@ -315,6 +317,10 @@ export async function jouerAgent(o: {
         wc.sendInputEvent({ type: 'char', keyCode: c })
         wc.sendInputEvent({ type: 'keyUp', keyCode: c })
       },
+      touche: (code, modifiers) => {
+        wc.sendInputEvent({ type: 'keyDown', keyCode: code, modifiers })
+        wc.sendInputEvent({ type: 'keyUp', keyCode: code, modifiers })
+      },
       deposer: (type, x, y, files) => {
         if (!wc.debugger.isAttached()) wc.debugger.attach('1.3')
         return wc.debugger.sendCommand('Input.dispatchDragEvent', {
@@ -392,6 +398,12 @@ export async function jouerAgent(o: {
       if (etapes.includes('suit')) await suit(outils)
       if (etapes.includes('artefact')) await artefact(outils)
       if (etapes.includes('suggestion')) await suggestion(outils)
+      if (etapes.includes('direct')) await direct(outils)
+      if (etapes.includes('arriere-plan')) await arrierePlan(outils)
+      if (etapes.includes('image-directe')) await imageDirecte(outils)
+      if (etapes.includes('refus')) await refus(outils)
+      if (etapes.includes('outils-artefacts')) await outilsArtefacts(outils)
+      if (etapes.includes('resume-sous-agent')) await resumeSousAgent(outils)
       if (etapes.includes('relance')) await relance(outils)
       if (etapes.includes('reprise')) await reprise(outils)
       if (etapes.includes('permissions')) await permissions(outils)
@@ -2097,4 +2109,229 @@ async function permissions(x: Outils): Promise<void> {
   await x.attendre('écran fermé', `!P.querySelector('.agent-ecran')`, 3000)
   await x.pause(800)
   x.note(`état après Échap : ${await x.etatColonne()}`)
+}
+
+// Une attente du scénario qui n'est pas tenue : capture, puis arrêt.
+async function verifier(x: Outils, quoi: string, ok: boolean, detail = ''): Promise<void> {
+  if (ok) return x.note(`vérifié : ${quoi}${detail ? ` (${detail})` : ''}`)
+  await x.capture(`rate-${quoi.replace(/[^a-z0-9]+/gi, '-')}`)
+  throw new Error(`RATÉ : ${quoi}${detail ? ` (${detail})` : ''}`)
+}
+
+// Survole la ligne de l'outil en cours : ses boutons se montrent.
+async function survolerOutil(x: Outils): Promise<void> {
+  const r = await x.panneau<{ x: number; y: number } | null>(`(() => {
+    const s = P.querySelector('.agent-outil.en-cours > details > summary')
+    if (!s) return null
+    const b = s.getBoundingClientRect()
+    return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }
+  })()`)
+  if (r) x.souris('mouseMove', r.x, r.y)
+  await x.pause(300)
+}
+
+// Texte au fil de l'eau : au moins deux étapes du texte en cours avant le bloc du journal,
+// qui reprend le même nœud ; à la fin, un seul bloc de cette réponse dans le fil.
+async function direct(x: Outils): Promise<void> {
+  await x.panneau(`(() => {
+    const vus = (window.__direct = [])
+    const debut = performance.now()
+    const pas = () => {
+      const t = [...P.querySelectorAll('.agent-fil > .agent-texte')].at(-1)
+      const ici = t && t.textContent.includes('MOUTON-')
+      if (ici && !t.dataset.id && !t.dataset.essai) t.dataset.essai = '1'
+      if (ici) vus.push((t.dataset.id ? 'j' : 'd') + t.textContent.length)
+      if (performance.now() - debut < 120000) requestAnimationFrame(pas)
+    }
+    requestAnimationFrame(pas)
+  })()`)
+  await x.ecrire(
+    'Sans aucun outil, écris vingt lignes numérotées, chacune de la forme « MOUTON-N : » suivie d’une phrase de douze mots sur les moutons. Rien d’autre.'
+  )
+  await x.attendre(
+    'texte en direct',
+    `[...P.querySelectorAll('.agent-fil > .agent-texte:not([data-id])')].some((t) => t.textContent.includes('MOUTON-'))`,
+    60_000
+  )
+  await x.pause(400)
+  await x.capture('direct-en-cours')
+  await x.repos()
+  await x.pause(3500)
+  await x.capture('direct-fini')
+  const vus = JSON.parse(await x.panneau<string>(`JSON.stringify(window.__direct)`)) as string[]
+  const enDirect = [...new Set(vus.filter((v) => v.startsWith('d')))]
+  const premierJournal = vus.findIndex((v) => v.startsWith('j'))
+  x.note(`étapes en direct : ${enDirect.length} (${enDirect.slice(0, 8).join(' ')} …)`)
+  await verifier(
+    x,
+    'au moins deux étapes en direct avant le journal',
+    enDirect.length >= 2 && vus.findIndex((v) => v.startsWith('d')) < premierJournal,
+    `${enDirect.length} étapes, journal à l’image ${premierJournal}`
+  )
+  const blocs = await x.panneau<{ n: number; repris: boolean; reste: number }>(`(() => {
+    const l = [...P.querySelectorAll('.agent-fil .agent-texte')].filter((t) => t.textContent.includes('MOUTON-'))
+    return { n: l.length, repris: l[0]?.dataset.essai === '1' && !!l[0]?.dataset.id, reste: P.querySelectorAll('.agent-fil > .agent-texte:not([data-id])').length }
+  })()`)
+  await verifier(
+    x,
+    'un seul bloc de la réponse, celui du direct repris par le journal',
+    blocs.n === 1 && blocs.repris && blocs.reste === 0,
+    JSON.stringify(blocs)
+  )
+}
+
+// Une commande qui bloque passe en arrière-plan : par le bouton de sa ligne, puis par ⌃B.
+// (`sleep 30` seul est refusé par le Bash de Claude Code, qui propose Monitor.)
+async function arrierePlan(x: Outils): Promise<void> {
+  for (const n of [1, 2]) {
+    const debut = Date.now()
+    await x.ecrire(
+      `Lance avec Bash la commande exacte « perl -e 'sleep 30' ; echo FIN-${n} », au premier plan (sans run_in_background), puis réponds seulement FINI-${n}.`
+    )
+    for (let i = 0; i < 2; i++) {
+      await x.attendre(
+        'commande ou autorisation',
+        `P.querySelector('.agent-option') || P.querySelector('.agent-outil.en-cours')`,
+        90_000
+      )
+      if (!(await x.panneau<boolean>(`!!P.querySelector('.agent-option')`))) break
+      await x.cliquer('.agent-option')
+      await x.pause(1000)
+    }
+    await x.attendre(
+      'temps écoulé de la commande',
+      `P.querySelector('.agent-outil.en-cours .agent-ecoule')`,
+      20_000
+    )
+    await x.attendre(
+      'bouton Mettre en arrière-plan',
+      `P.querySelector('.agent-outil.en-cours .agent-arriere-plan')`,
+      10_000
+    )
+    await survolerOutil(x)
+    x.note(`ligne : ${JSON.stringify(await x.textes('.agent-outil.en-cours > details > summary'))}`)
+    await x.capture(`arriere-plan-${n}-avant`)
+    if (n === 1) await x.cliquer('.agent-outil.en-cours .agent-arriere-plan')
+    else {
+      await x.panneau(`P.querySelector('.vue-agent textarea').focus()`)
+      x.touche('B', ['control'])
+    }
+    await x.attendre(
+      `réponse FINI-${n}`,
+      `[...P.querySelectorAll('.agent-texte')].some((t) => t.textContent.includes('FINI-${n}'))`,
+      40_000
+    )
+    await x.repos()
+    const duree = Date.now() - debut
+    await x.pause(1500)
+    const fonds = await x.textes('.agent-fonds summary, .agent-fond')
+    x.note(`commandes en arrière-plan : ${JSON.stringify(fonds)}`)
+    await x.capture(`arriere-plan-${n}-apres`)
+    await verifier(
+      x,
+      `tour fini avant la commande (${n === 1 ? 'bouton' : '⌃B'})`,
+      duree < 30_000 + 15_000 &&
+        (await x.panneau<boolean>(
+          `[...P.querySelectorAll('.agent-fond')].some((f) => f.textContent.includes('FIN-${n}'))`
+        )),
+      `${Math.round(duree / 1000)} s depuis l’envoi`
+    )
+  }
+}
+
+// Une image jointe part comme image : Claude dit sa couleur sans outil.
+async function imageDirecte(x: Outils): Promise<void> {
+  const octets = await x.panneau<string>(`(() => {
+    const c = document.createElement('canvas')
+    c.width = c.height = 32
+    const g = c.getContext('2d')
+    g.fillStyle = '#e00000'
+    g.fillRect(0, 0, 32, 32)
+    return c.toDataURL('image/png').split(',')[1]
+  })()`)
+  const image = join(x.dossier, 'carre.png')
+  writeFileSync(image, Buffer.from(octets, 'base64'))
+  await x.panneau(`(() => {
+    const dt = new DataTransfer()
+    dt.setData('application/x-berger-chemins', ${JSON.stringify(JSON.stringify([image]))})
+    P.querySelector('.vue-agent').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }))
+  })()`)
+  await x.attendre('vignette', `P.querySelector('.agent-joint img')`, 10_000)
+  const outilsAvant = await x.panneau<number>(`P.querySelectorAll('.agent-outil').length`)
+  await x.ecrire(
+    'Sans utiliser aucun outil (ne lis pas le fichier), de quelle couleur est l’image jointe ? Réponds en un seul mot.'
+  )
+  await x.attendre('réponse', `!P.querySelector('.agent-moi.en-attente')`, 60_000)
+  await x.repos()
+  await x.pause(1000)
+  await x.capture('image-directe')
+  const reponse = (await x.textes('.agent-texte')).at(-1) ?? ''
+  const outils =
+    (await x.panneau<number>(`P.querySelectorAll('.agent-outil').length`)) - outilsAvant
+  x.note(`réponse : ${JSON.stringify(reponse)}, outils utilisés : ${outils}`)
+  x.note(`message : ${JSON.stringify((await x.textes('.agent-moi')).at(-1))}`)
+  await verifier(x, 'couleur vue sans outil', /rouge|red/i.test(reponse) && outils === 0, reponse)
+}
+
+// Une règle `deny` refuse un outil sans rien demander : la ligne le dit.
+async function refus(x: Outils): Promise<void> {
+  const reglages = join(x.dossier, '.claude', 'settings.local.json')
+  mkdirSync(join(x.dossier, '.claude'), { recursive: true })
+  writeFileSync(reglages, JSON.stringify({ permissions: { deny: ['Bash(touch:*)'] } }, null, 2))
+  await x.pause(2500)
+  try {
+    await x.ecrire(
+      'Lance avec Bash la commande exacte « touch refuse.txt », une seule fois, sans autre essai, puis réponds seulement FINI.'
+    )
+    await x.attendre(
+      'refus ou autorisation',
+      `P.querySelector('.agent-refus') || P.querySelector('.agent-option')`,
+      90_000
+    )
+    if (await x.panneau<boolean>(`!!P.querySelector('.agent-option')`)) {
+      await x.cliquerTexte('.agent-option', 'Non')
+      await verifier(x, 'refus automatique', false, 'une autorisation a été demandée')
+    }
+    await x.repos()
+    await x.pause(1000)
+    const r = await x.panneau<{ titre: string; raison: string; ligne: string }>(`(() => {
+      const b = P.querySelector('.agent-refus')
+      const o = b.closest('.agent-outil')
+      o.querySelector('details').open = true
+      return { titre: b.title, raison: o.querySelector('.agent-refus-raison')?.textContent ?? '', ligne: o.querySelector('summary').innerText }
+    })()`)
+    x.note(`refus : ${JSON.stringify(r)}`)
+    await x.pause(300)
+    await x.capture('refus')
+    await verifier(x, 'bandeau « Refusé automatiquement »', /Refusé automatiquement/.test(r.ligne))
+  } finally {
+    writeFileSync(reglages, JSON.stringify({}, null, 2))
+  }
+}
+
+// Les outils d'artifacts sont là dans un panneau d'agent (commit 27f8500).
+async function outilsArtefacts(x: Outils): Promise<void> {
+  await x.ecrire(
+    'Sans utiliser d’outil, liste seulement les noms exacts des outils à ta disposition (y compris différés) dont le nom contient « artifacts », un par ligne.'
+  )
+  await x.attendre('réponse', `!P.querySelector('.agent-moi.en-attente')`, 60_000)
+  await x.repos()
+  const t = (await x.textes('.agent-texte')).at(-1) ?? ''
+  x.note(`outils : ${JSON.stringify(t)}`)
+  await verifier(x, 'publish_files présent', t.includes('mcp__claude-artifacts__publish_files'))
+}
+
+// Un sous-agent un peu long : son dernier résumé (donné en direct) sous son nom.
+async function resumeSousAgent(x: Outils): Promise<void> {
+  await x.regler('mode', 'auto')
+  await x.ecrire(
+    "Lance un seul sous-agent (outil Agent, type general-purpose) avec la consigne « Avec Bash, lance l'une après l'autre les commandes perl -e 'sleep 20' ; echo un, puis perl -e 'sleep 20' ; echo deux, puis perl -e 'sleep 20' ; echo trois, puis réponds OK », puis réponds FINI."
+  )
+  await x.attendre('sous-agent', `P.querySelector('.agent-sous-agent')`, 90_000)
+  await x.cliquer('.agent-sous-agents summary')
+  await x.attendre('résumé du sous-agent', `P.querySelector('.agent-sous-resume')`, 90_000)
+  x.note(`liste : ${JSON.stringify(await x.textes('.agent-sous-agent'))}`)
+  await x.capture('resume-sous-agent')
+  await x.attendre('tour fini', `!P.querySelector('.vue-agent.au-travail')`, 180_000)
+  await x.regler('mode', 'default')
 }

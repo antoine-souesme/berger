@@ -192,3 +192,38 @@ test('arrêter un panneau ferme son Claude', async () => {
   expect(r().fermee).toBe(true)
   expect(agents.etat('p1')).toBeNull()
 })
+
+test('le direct d’un panneau : celui de son Claude, vide à l’arrêt, rien pour un autre Berger', async () => {
+  const { agents, r } = monter()
+  agents.synchroniser(
+    doc([
+      { id: 'p1', props: props() },
+      { id: 'p2', props: props({ berger: 'Berger-dev' }) }
+    ])
+  )
+  const recus: { panneau: string; texte: string | null }[] = []
+  agents.surDirect((panneau, d) => recus.push({ panneau, texte: d.texte?.texte ?? null }))
+  expect(agents.direct('p1')).toBeNull()
+  agents.lancer('p1')
+  r().emettre({
+    type: 'stream_event',
+    parent_tool_use_id: null,
+    event: { type: 'message_start', message: { id: 'm1' } }
+  })
+  r().emettre({
+    type: 'stream_event',
+    parent_tool_use_id: null,
+    event: { type: 'content_block_start', index: 0, content_block: { type: 'text' } }
+  })
+  r().emettre({
+    type: 'stream_event',
+    parent_tool_use_id: null,
+    event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Oui' } }
+  })
+  await vi.waitFor(() => expect(recus).toEqual([{ panneau: 'p1', texte: 'Oui' }]))
+  expect(agents.direct('p1')?.texte?.texte).toBe('Oui')
+  expect(agents.direct('p2')).toBeNull()
+  await agents.arreter('p1')
+  expect(recus.at(-1)).toEqual({ panneau: 'p1', texte: null })
+  expect(agents.direct('p1')).toBeNull()
+})

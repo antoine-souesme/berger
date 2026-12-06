@@ -6,6 +6,7 @@ import type { Element } from '../../shared/conversation'
 import {
   ajouterSansDoublon,
   decouperMessage,
+  estImage,
   messageAvecFichiers,
   messageArrive
 } from '../../shared/agent-fichiers'
@@ -49,6 +50,9 @@ import { etat, ouvrirChemins, redessiner } from './etat'
 import { icone, momentane } from './icones'
 import { COULEUR_AGENT } from '../../shared/libelles'
 import { copierSelection } from './terminal'
+import { creerTexteDirect, type TexteDirect } from './agent-direct'
+import { dureeOutil, libelleEssai, type Direct } from '../../shared/direct'
+import { notifier } from './notifications'
 
 // Un message envoyé que Claude n'a pas encore pris. Ses fichiers : le journal
 // peut les montrer autrement que leurs chemins (`[Image #1]`).
@@ -102,9 +106,16 @@ type Vue = {
   tours: Tours
   epingle: Epingle
   travaille: boolean | null // l'état vu par les tours
+  texteDirect: TexteDirect // le texte que Claude écrit, en attendant le journal
 }
 
 const vues = new Map<string, Vue>()
+// Ce que Claude n'annonce qu'en direct, par panneau piloté ici : gardé tant que le
+// panneau vit (le journal reste la seule mémoire).
+const directs = new Map<string, Direct>()
+// Une commande ou un sous-agent en cours depuis plus longtemps peut passer en arrière-plan.
+const ARRIERE_PLAN_APRES = 2
+const EN_ARRIERE_PLAN = new Set(['Bash', 'Agent', 'Task'])
 type Brouillon = { texte: string; chemins: string[] }
 // Les messages que Claude n'a pas encore pris, gardés au changement d'onglet.
 const attentesDe = new Map<string, Attente[]>()
@@ -223,7 +234,9 @@ function remplir(n: HTMLElement, e: Element): void {
     remplirMoi(n, e.texte, e.commande)
     // Le menu du modèle ou de l'effort passe par ces commandes : du bruit ici.
     n.hidden = e.texte === '/model' || e.texte === '/effort'
-    for (let i = 0; i < e.images && !e.texte.includes('[Image'); i++)
+    // Une image jointe a déjà sa vignette : seules les autres ont une icône.
+    const vignettes = decouperMessage(e.texte).fichiers.filter(estImage).length
+    for (let i = vignettes; i < e.images && !e.texte.includes('[Image'); i++)
       n.append(icone('image', 'var(--gris-clair)'))
   } else if (e.type === 'texte') {
     n.className = 'agent-texte apercu-markdown'
@@ -443,6 +456,7 @@ function recevoir(v: Vue, adresse: string, m: EnvoiAgent): void {
   if (m.remise) {
     v.noeuds.clear()
     v.elements.clear()
+    // Le texte en direct est reposé après le fil refait (voir majDirect).
     // Une erreur tout juste montrée (relance manquée) reste jusqu'à son effacement.
     const erreurs = [...v.fil.querySelectorAll(':scope > .agent-note.erreur')]
     v.fil.replaceChildren(v.epingle.el, v.entete, ...v.attentes.map((a) => a.el), ...erreurs)
@@ -473,12 +487,17 @@ function recevoir(v: Vue, adresse: string, m: EnvoiAgent): void {
           ? v.attentes.findIndex((a) => messageArrive(a, e.texte, e.images))
           : -1
       const bulle = i >= 0 ? v.attentes.splice(i, 1)[0].el : null
-      neuf = !bulle
-      n = bulle ?? document.createElement('div')
+      // Le texte que Claude écrivait en direct : le bloc du journal prend son nœud, à sa place.
+      const direct = bulle ? null : v.texteDirect.prendre(e, v.elements.values())
+      neuf = !bulle && !direct
+      n = bulle ?? direct ?? document.createElement('div')
       n.dataset['id'] = e.id
       v.noeuds.set(e.id, n)
-      const premiere = v.attentes[0]?.el
-      if (premiere) v.fil.insertBefore(n, premiere)
+      // Ce qui vient du journal passe avant le texte en direct et les messages en attente.
+      const premiere = v.texteDirect.premier() ?? v.attentes[0]?.el
+      if (direct?.isConnected) {
+        // reste où il est
+      } else if (premiere) v.fil.insertBefore(n, premiere)
       else if (!bulle) v.fil.append(n)
     }
     remplir(n, e)
@@ -492,7 +511,7 @@ function recevoir(v: Vue, adresse: string, m: EnvoiAgent): void {
       arrives = true
     }
   }
-  majTravail(v, adresse)
+  majDirect(v, adresse)
   for (const [id, n] of v.noeuds) {
     if (v.noeuds.size <= ELEMENTS_MAX) break
     v.noeuds.delete(id)
@@ -857,7 +876,8 @@ async function partir(adresse: string, attente: Attente): Promise<void> {
   const { texte, chemins } = attente
   const r = await window.berger.demander<{ erreur?: string }>('berger:agent-envoyer', {
     adresse,
-    texte: messageAvecFichiers(texte, chemins)
+    texte: messageAvecFichiers(texte, chemins),
+    images: chemins.filter(estImage)
   })
   // Le compteur montre le temps depuis ce message, même si Claude travaillait déjà.
   const v = vues.get(adresse)
@@ -949,10 +969,14 @@ function majTravail(v: Vue, adresse: string): void {
   suivreGroupesActifs(v.fil, travaille)
   if (v.travaille !== enCours(adresse)) majTours(v, adresse)
   if (!travaille) return
-  // Pendant /compact, le journal ne dit rien avant la fin.
-  v.travail.action.textContent = v.attentes.some((a) => /^\/compact\b/.test(a.texte))
-    ? 'Résume la conversation'
-    : activite([...v.elements.values()])
+  // Pendant /compact, le journal ne dit rien avant la fin. Un nouvel essai de Claude
+  // (serveur surchargé) passe devant, avec son décompte.
+  const essai = v.pilote === 'hote' ? directs.get(adresse)?.essai : null
+  v.travail.action.textContent = essai
+    ? libelleEssai(essai, Date.now())
+    : v.attentes.some((a) => /^\/compact\b/.test(a.texte))
+      ? 'Résume la conversation'
+      : activite([...v.elements.values()])
   v.travail.duree.textContent = [dureeTour(Date.now() - v.debutTour!), texteJetons(v.jetons)]
     .filter(Boolean)
     .join(' · ')
@@ -1005,7 +1029,10 @@ function creer(adresse: string): Vue {
     travail: creerTravail(),
     debutTour: null,
     envoyeA: null,
-    boucle: setInterval(() => majTravail(v, adresse), 1000),
+    boucle: setInterval(() => {
+      majTravail(v, adresse)
+      majOutilsDirect(v, adresse)
+    }, 1000),
     attentes: attentesDe.get(adresse) ?? [],
     sousAgents: creerSousAgents(racine, adresse, remplir),
     fonds: creerFonds(racine, adresse),
@@ -1037,7 +1064,15 @@ function creer(adresse: string): Vue {
     epingle: creerEpingle(fil, elements, () => {
       v.main = performance.now()
     }),
-    travaille: null
+    travaille: null,
+    texteDirect: creerTexteDirect(
+      (n, texte) => remplir(n, { type: 'texte', id: '', texte }),
+      (n) => {
+        const premiere = v.attentes[0]?.el
+        if (premiere) v.fil.insertBefore(n, premiere)
+        else v.fil.append(n)
+      }
+    )
   }
   // Seul un geste d'Antoine décroche le fil du bas. Fenêtre derrière une autre ou
   // ralentie, une glissade peut s'arrêter à mi-chemin : le fil suit quand même.
@@ -1172,6 +1207,106 @@ window.berger.ecouter('berger:agent', (m) => {
   const v = vues.get(m.adresse)
   if (v) recevoir(v, m.adresse, m)
 })
+
+window.berger.ecouter('berger:agent-direct', (m: { adresse: string; direct: Direct }) => {
+  directs.set(m.adresse, m.direct)
+  const v = vues.get(m.adresse)
+  if (!v) return
+  majDirect(v, m.adresse)
+  majTravail(v, m.adresse)
+})
+
+// Le direct posé sur la conversation : le texte en cours, les lignes d'outils, les
+// résumés des sous-agents. Rien en lecture seule (l'autre Berger n'a que le journal).
+function majDirect(v: Vue, adresse: string): void {
+  const d = v.pilote === 'hote' ? (directs.get(adresse) ?? null) : null
+  if (v.texteDirect.poser(d?.texte ?? null, v.elements.values())) descendre(v)
+  majOutilsDirect(v, adresse)
+  v.sousAgents.resumes(d?.resumes ?? {})
+}
+
+// Sur la ligne d'un outil : son temps écoulé, le refus automatique, et le bouton qui le
+// met en arrière-plan (au survol).
+function majOutilsDirect(v: Vue, adresse: string): void {
+  const d = v.pilote === 'hote' ? (directs.get(adresse) ?? null) : null
+  const lignes = new Set(v.fil.querySelectorAll<HTMLElement>('.agent-outil.en-cours, .avec-direct'))
+  for (const id of Object.keys(d?.refus ?? {})) {
+    const n = v.noeuds.get(id)
+    if (n) lignes.add(n)
+  }
+  for (const n of lignes) {
+    const id = n.dataset['id'] ?? ''
+    const e = v.elements.get(id)
+    const s = n.querySelector<HTMLElement>(':scope > details > summary')
+    const fin = s?.querySelector(':scope > .agent-fin')
+    if (e?.type !== 'outil' || !s || !fin) continue
+    const enCours = e.resultat === null
+    // Donné par Claude (tool_progress), sinon compté depuis le début de la commande.
+    const debut = d?.debuts[id]
+    const secondes =
+      d?.outils[id] ?? (debut !== undefined ? (Date.now() - debut) / 1000 : undefined)
+    // Le temps écoulé, à droite.
+    const duree = enCours && secondes !== undefined ? dureeOutil(secondes) : null
+    let ecoule = s.querySelector<HTMLElement>(':scope > .agent-ecoule')
+    if (duree) {
+      if (!ecoule) {
+        ecoule = el('span', 'agent-ecoule')
+        fin.before(ecoule)
+      }
+      ecoule.textContent = duree
+    } else ecoule?.remove()
+    // Refusé sans rien demander : la raison au survol et en dépliant.
+    const raison = d?.refus[id]
+    if (raison && !s.querySelector(':scope > .agent-refus')) {
+      const b = el('span', 'agent-refus', 'Refusé automatiquement')
+      b.title = raison
+      fin.before(b)
+      s.after(el('div', 'agent-refus-raison', raison))
+    }
+    // Mettre en arrière-plan : une commande ou un sous-agent qui bloque depuis plus de 2 s.
+    const depuis = secondes ?? (e.moment ? (Date.now() - e.moment) / 1000 : 0)
+    const possible =
+      enCours && EN_ARRIERE_PLAN.has(e.nom) && depuis > ARRIERE_PLAN_APRES && !e.parMoi
+    let bouton = s.querySelector<HTMLButtonElement>(':scope > .agent-arriere-plan')
+    if (possible && !bouton) {
+      bouton = el('button', 'agent-arriere-plan', 'Mettre en arrière-plan') as HTMLButtonElement
+      bouton.type = 'button'
+      bouton.title = 'Mettre en arrière-plan (⌃B)'
+      bouton.addEventListener('click', (ev) => {
+        ev.preventDefault()
+        ev.stopPropagation()
+        bouton!.disabled = true
+        void mettreEnArrierePlan(adresse, id)
+      })
+      fin.before(bouton)
+    } else if (!possible) bouton?.remove()
+    n.classList.toggle('avec-direct', !!(duree || possible))
+  }
+}
+
+// Une commande ou un sous-agent (`outil`), ou tout ce qui bloque le tour, passe en
+// arrière-plan ; Claude reprend la main. S'il refuse, une bulle le dit.
+async function mettreEnArrierePlan(adresse: string, outil?: string): Promise<void> {
+  const r = await window.berger.demander<{ valeur?: boolean; erreur?: string }>(
+    'berger:agent-arriere-plan',
+    { adresse, ...(outil ? { outil } : {}) }
+  )
+  if (r.erreur) notifier('arrierePlan', 'Mise en arrière-plan impossible', r.erreur)
+  else if (!r.valeur)
+    notifier(
+      'arrierePlan',
+      'Rien à mettre en arrière-plan',
+      outil ? 'Cette commande ne bloque plus Claude.' : 'Aucune commande ne bloque Claude.'
+    )
+}
+
+// ⌃B dans la vue agent : tout ce qui bloque le tour passe en arrière-plan.
+export function arrierePlanDepuis(cible: globalThis.Element | null): void {
+  const racine = cible?.closest('.vue-agent')
+  for (const [adresse, v] of vues)
+    if (v.el === racine && v.pilote === 'hote' && v.el.classList.contains('au-travail'))
+      void mettreEnArrierePlan(adresse)
+}
 
 // La fenêtre revient sous les yeux : ce qui est arrivé entre-temps est en bas.
 for (const quand of ['visibilitychange', 'focus'] as const)

@@ -131,3 +131,7 @@ du 3 décembre 2026). Bilan : `docs/notes/bilan-vue-agent.md`.
   Branche `feature/panneau-agent`. Correction du 6 décembre 2026 : un Claude Code lancé
   dans un terminal reste un simple terminal (ni bascule ni vue agent), dans la colonne
   avec son état. Branche `fix/terminal-sans-vue-agent`.
+- Ce que Claude dit en direct (spec `docs/superpowers/specs/2026-12-06-agent-direct-design.md`,
+  bilan `docs/notes/bilan-agent-direct.md`) : texte au fil de l'eau, nouvel essai, temps
+  écoulé des commandes, résumé des sous-agents, refus automatique, mise en arrière-plan
+  (bouton et ⌃B), images jointes envoyées comme images. Branche `feature/agent-direct`.

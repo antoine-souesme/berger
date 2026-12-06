@@ -32,6 +32,58 @@ export function messageArrive(
 export const estImage = (chemin: string): boolean =>
   /\.(png|jpe?g|gif|webp|bmp|tiff?|heic)$/i.test(chemin)
 
+// Une image jointe que Claude peut voir : partie comme image (en plus de son chemin dans
+// le texte) si son format convient et qu'elle fait moins de 5 Mo une fois en base64 (la
+// limite de l'API, soit 3,75 Mo sur le disque) ; sinon null (chemin seul).
+const IMAGE_MAX = (5 * 1024 * 1024 * 3) / 4
+const MEDIAS: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp'
+}
+export function mediaImage(chemin: string, taille: number): string | null {
+  const ext = /\.([a-z]+)$/i.exec(chemin)?.[1]?.toLowerCase() ?? ''
+  return MEDIAS[ext] && taille <= IMAGE_MAX ? MEDIAS[ext] : null
+}
+
+// Le vrai type d'une image, lu dans ses premiers octets (en base64) : une photo enregistrée
+// en `.png` est un JPEG, et l'API refuse une image dont le type annoncé ne va pas.
+export function mediaDuContenu(base64: string): string | null {
+  let o: string
+  try {
+    o = atob(base64.slice(0, 24))
+  } catch {
+    return null
+  }
+  if (o.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png'
+  if (o.startsWith('\xff\xd8\xff')) return 'image/jpeg'
+  if (o.startsWith('GIF87a') || o.startsWith('GIF89a')) return 'image/gif'
+  if (o.startsWith('RIFF') && o.slice(8, 12) === 'WEBP') return 'image/webp'
+  return null
+}
+
+// Les images jointes à envoyer comme images, lues par le processus principal (le rendu
+// n'a pas le disque). Une image illisible ou supprimée est sautée : elle part en chemin seul.
+export async function imagesAEnvoyer(
+  chemins: string[],
+  lire: { taille(c: string): Promise<number>; base64(c: string): Promise<string> }
+): Promise<{ media: string; donnees: string }[]> {
+  const images: { media: string; donnees: string }[] = []
+  for (const c of chemins) {
+    try {
+      if (!mediaImage(c, await lire.taille(c))) continue
+      const donnees = await lire.base64(c)
+      const media = mediaDuContenu(donnees)
+      if (media) images.push({ media, donnees })
+    } catch {
+      // chemin seul
+    }
+  }
+  return images
+}
+
 // Un message envoyé, découpé pour l'affichage : les chemins absolus en tête
 // (les fichiers joints) à part, puis le texte où les autres chemins sont
 // repérés. Un chemin s'arrête à la première espace non échappée ; la

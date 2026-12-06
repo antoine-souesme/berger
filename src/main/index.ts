@@ -210,7 +210,8 @@ app.whenReady().then(() => {
     coeur,
     (e) => envoyerA(fenetre, 'berger:agent', e),
     agents,
-    (panneau, dossier) => actions.placerTerminal(panneau, dossier)
+    (panneau, dossier) => actions.placerTerminal(panneau, dossier),
+    (d) => envoyerA(fenetre, 'berger:agent-direct', d)
   )
   const workspaces = brancherWorkspaces({
     envoyer: (e) => envoyerA(fenetre, 'berger:workspaces', e),
@@ -248,8 +249,10 @@ app.whenReady().then(() => {
     if (agentsFermes) return
     e.preventDefault()
     agentsFermes = true
+    // Au tour suivant : rappelé pendant `will-quit` (aucun Claude à arrêter, tout est
+    // déjà fini), `app.quit()` serait ignoré et Berger ne quitterait pas.
     void Promise.race([agents.fermerTout(), new Promise((ok) => setTimeout(ok, 3000))]).then(() =>
-      app.quit()
+      setTimeout(() => app.quit(), 0)
     )
   })
 

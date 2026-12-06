@@ -3,15 +3,19 @@ import { apercuTexte, lireNotifications, SORTES_NOTIFICATIONS } from '../src/sha
 
 test('sortes : « Texte copié » allumée par défaut', () => {
   expect(SORTES_NOTIFICATIONS.map((s) => [s.id, s.nom, s.parDefaut])).toEqual([
-    ['copie', 'Texte copié', true]
+    ['copie', 'Texte copié', true],
+    ['arrierePlan', 'Mise en arrière-plan refusée', true]
   ])
 })
 
 test('réglage : absent ou invalide = défaut, clés inconnues ignorées', () => {
-  expect(lireNotifications(undefined)).toEqual({ copie: true })
-  expect(lireNotifications({ copie: false })).toEqual({ copie: false })
-  expect(lireNotifications({ copie: 'non', autre: true })).toEqual({ copie: true })
-  expect(lireNotifications([false])).toEqual({ copie: true })
+  expect(lireNotifications(undefined)).toEqual({ copie: true, arrierePlan: true })
+  expect(lireNotifications({ copie: false })).toEqual({ copie: false, arrierePlan: true })
+  expect(lireNotifications({ copie: 'non', autre: true })).toEqual({
+    copie: true,
+    arrierePlan: true
+  })
+  expect(lireNotifications([false])).toEqual({ copie: true, arrierePlan: true })
 })
 
 test('aperçu : première ligne non vide, sans espaces de bord', () => {

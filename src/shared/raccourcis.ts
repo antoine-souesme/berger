@@ -16,6 +16,7 @@ export type ActionClavier =
   | { type: 'space.n'; n: number }
   | { type: 'space.voisin'; pas: 1 | -1 }
   | { type: 'agent.voisin'; pas: 1 | -1 }
+  | { type: 'agent.arrierePlan' }
   | { type: 'panneau.diviser'; sens: Sens }
   | { type: 'panneau.fermer' }
   | { type: 'panneau.agrandir' }
@@ -48,7 +49,7 @@ export type Touche = {
   altKey: boolean
   shiftKey: boolean
 }
-export type Cible = 'terminal' | 'editeur' | 'explorateur' | 'autre'
+export type Cible = 'terminal' | 'editeur' | 'explorateur' | 'agent' | 'autre'
 
 // Les touches de l'explorateur, quand il a le clavier (comme dans VS Code).
 const TOUCHES_EXPLORATEUR: Record<string, ActionClavier> = {
@@ -129,6 +130,12 @@ export const COMMANDES: Commande[] = [
   cmd('space.precedent', 'Space précédent', { type: 'space.voisin', pas: -1 }, 'cmd-alt-['),
   cmd('agent.suivant', 'Agent suivant', { type: 'agent.voisin', pas: 1 }, 'cmd-]'),
   cmd('agent.precedent', 'Agent précédent', { type: 'agent.voisin', pas: -1 }, 'cmd-['),
+  cmd(
+    'agent.arrierePlan',
+    'Mettre en arrière-plan (vue agent)',
+    { type: 'agent.arrierePlan' },
+    'ctrl-b'
+  ),
   cmd('panneau.fermer', 'Fermer le panneau', { type: 'panneau.fermer' }, 'cmd-shift-w'),
   cmd('panneau.agrandir', 'Agrandir le panneau', { type: 'panneau.agrandir' }, 'cmd-shift-enter'),
   ...NOMS_DIRECTION.map(([direction, nom, de, touche]) =>
@@ -347,6 +354,8 @@ export function actionDe(
   const action = touches ? table.get(touches) : undefined
   if (!action) return null
   if (cible === 'editeur') return PRIS_A_L_EDITEUR.has(action.type) ? action : null
+  // ⌃B : seulement dans la vue agent (ailleurs, la touche reste au terminal).
+  if (action.type === 'agent.arrierePlan') return cible === 'agent' ? action : null
   // ⌥Z : seulement quand l'éditeur ou l'explorateur a le clavier.
   if (action.type === 'editeur.retourLigne') return cible === 'explorateur' ? action : null
   if (
