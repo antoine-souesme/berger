@@ -1,35 +1,4 @@
-/* Vue agent d'un panneau (vue-agent.ts), posée sur son terminal. */
-.bascule-vue {
-  margin-left: auto;
-  display: flex;
-  flex-shrink: 0;
-  padding: 1px;
-  border: 1px solid var(--bord);
-  border-radius: 6px;
-}
-.bascule-vue + .fermer-panneau {
-  margin-left: 0;
-}
-.bascule-vue button {
-  width: 22px;
-  height: 18px;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 4px;
-  padding: 0;
-  background: none;
-  color: var(--gris);
-  cursor: pointer;
-}
-.bascule-vue button:hover {
-  color: var(--vif);
-}
-.bascule-vue button.actif {
-  background: var(--actif);
-  color: var(--vif);
-  cursor: default;
-}
+/* Vue agent d'un panneau d'agent (vue-agent.ts). */
 .agent-icone {
   width: 22px;
   height: 20px;
@@ -46,13 +15,6 @@
 .agent-icone:hover {
   background: var(--survol);
   color: var(--vif);
-}
-/* Sous la vue agent, le terminal reste branché et garde sa taille, mais il est
-   poussé hors de la fenêtre : xterm ne voit plus son élément et cesse de
-   dessiner ; il redessine tout d'un coup au retour. */
-.en-vue-agent > .xterm-hote {
-  visibility: hidden;
-  transform: translateX(-100000px);
 }
 .vue-agent {
   outline: 0;
@@ -446,9 +408,6 @@
 .agent-option:hover {
   background: var(--survol);
 }
-.agent-option kbd {
-  color: var(--gris-clair);
-}
 .agent-option-textes {
   display: flex;
   flex-direction: column;
@@ -828,15 +787,6 @@
   border-radius: 2px;
   background: var(--actif);
 }
-.agent-barre .seuil {
-  position: absolute;
-  top: -2px;
-  width: 1px;
-  height: 7px;
-  margin-left: -0.5px;
-  background: var(--texte, currentColor);
-  opacity: 0.7;
-}
 .agent-barre span {
   display: block;
   height: 100%;
@@ -848,13 +798,6 @@
 }
 .agent-jauge.rouge .agent-barre span {
   background: var(--rouge);
-}
-.agent-jauge.vieille {
-  color: var(--gris);
-  opacity: 0.6;
-}
-.agent-jauge.vieille .agent-barre span {
-  background: var(--gris);
 }
 :is(.agent-sous-agents, .agent-fonds) {
   margin: 0 12px 8px;
@@ -1194,59 +1137,6 @@
   background: var(--survol);
 }
 
-.agent-ecran.usage .agent-ecran-liste {
-  gap: 4px;
-}
-/* Une seule grille pour toutes les limites : barres et colonnes alignées. */
-.agent-usage-limites {
-  display: grid;
-  grid-template-columns: max-content 1fr 3.5em max-content;
-  align-items: center;
-  gap: 12px 12px;
-  padding: 6px 10px;
-}
-.agent-usage-limite {
-  display: contents;
-  color: var(--vif);
-}
-.agent-usage-limite .agent-barre {
-  width: auto;
-  height: 4px;
-}
-.agent-usage-pct {
-  color: var(--gris-clair);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-.agent-usage-remise {
-  color: var(--gris);
-  font-size: 12px;
-}
-.agent-usage-titre {
-  margin-top: 14px;
-  padding: 0 10px;
-  color: var(--vif);
-  font-weight: 600;
-}
-.agent-ecran.usage .agent-ecran-aide {
-  padding: 0 10px;
-}
-.agent-usage-ligne {
-  display: grid;
-  grid-template-columns: 3.5em 1fr;
-  gap: 12px;
-  padding: 3px 10px;
-  color: var(--gris-clair);
-}
-.agent-usage-texte {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-code.agent-usage-texte {
-  font-family: var(--agent-police-code);
-  font-size: var(--agent-taille-code);
-}
-
 /* L'agent travaille : sa ligne, et la lueur au bord du champ. */
 .agent-travail {
   display: flex;
@@ -1404,10 +1294,6 @@ code.agent-usage-texte {
 .vue-agent .deroule .mot.vu {
   opacity: 1;
 }
-.vue-agent.entre-en-vue,
-.corps.retour-terminal > .xterm-hote {
-  animation: agent-fondu 150ms ease-out;
-}
 .vue-agent :is(.agent-outil details, .agent-sous-agents, .agent-fonds)::details-content {
   height: 0;
   overflow: hidden;
@@ -1497,8 +1383,7 @@ code.agent-usage-texte {
   .vue-agent,
   .vue-agent *,
   .vue-agent *::after,
-  .vue-agent *::details-content,
-  .corps.retour-terminal > .xterm-hote {
+  .vue-agent *::details-content {
     animation: none !important;
     transition: none !important;
   }

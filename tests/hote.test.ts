@@ -307,3 +307,11 @@ test('le mode changé par Claude (fin de plan) remplace le mode choisi', async (
     expect(sdk.requetes[1].appels).toEqual([{ quoi: 'setPermissionMode', args: ['acceptEdits'] }])
   )
 })
+
+test('en-tête dès le lancement, avant tout message', async () => {
+  const { hote } = monter()
+  await vi.waitFor(() => expect(hote.etat().abonnement).toBe('Claude Max'))
+  expect(hote.etat().modele).toBe('claude-opus-5-5')
+  expect(hote.etat().version).toBe('2.1.337')
+  expect(hote.etat().session).toBe(null)
+})

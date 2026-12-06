@@ -35,10 +35,7 @@ const doc = (blocs: { id: string; props: PropsAgent }[]): unknown => ({
   ]
 })
 
-function monter(
-  berger = 'Berger',
-  avant: (p: PropsAgent) => Promise<void> = async () => {}
-) {
+function monter(berger = 'Berger', avant: (p: PropsAgent) => Promise<void> = async () => {}) {
   const sdk = fauxSdk()
   const ecrits: { place: PlaceAgent; props: PropsAgent }[] = []
   const agents = creerAgentsPanneau({
@@ -131,6 +128,8 @@ test('session : une écriture ratée est refaite au prochain état', async () =>
   const erreur = vi.spyOn(console, 'error').mockImplementation(() => {})
   agents.synchroniser(doc([{ id: 'p1', props: props() }]))
   agents.lancer('p1')
+  // Les infos de départ (abonnement, modèle) sont parties : le prochain état est le nôtre.
+  await new Promise((ok) => setTimeout(ok, 20))
   r().emettre({ type: 'system', subtype: 'init', session_id: 's2', model: 'claude-haiku' })
   await new Promise((ok) => setTimeout(ok, 20))
   expect(ecrits).toHaveLength(0)

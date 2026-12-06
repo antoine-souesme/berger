@@ -1,7 +1,6 @@
-// La vue agent : suit le journal de la conversation de Claude Code. Dans un panneau
-// d'agent (adresse `agent:<bloc>`), Claude est piloté par Berger lui-même
-// (`agents-panneau.ts`), sans terminal ; un Claude Code lancé dans un terminal est
-// piloté par la lecture de son écran et la frappe de ses touches, par herdr-core.
+// La vue agent d'un panneau d'agent (adresse `agent:<bloc>`) : suit le journal de la
+// conversation de son Claude, piloté par Berger lui-même (`agents-panneau.ts`), sans
+// terminal. Un Claude Code lancé dans un terminal reste un simple terminal du core.
 import { ipcMain } from 'electron'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
@@ -10,21 +9,7 @@ import { homedir } from 'os'
 import { join } from 'path'
 import type { Coeur } from './coeur'
 import { Hc } from './hc'
-import {
-  arreterTour,
-  changerConversation,
-  envoyerMessage,
-  forcerFile,
-  lancerClaude,
-  relancerClaude,
-  releverUsage,
-  repondreChoix,
-  reprendreFile,
-  shellPret,
-  type OuvrirEnvoi,
-  type Session
-} from './agent-envoi'
-import { reglerAgent } from './agent-reglage'
+import { lancerClaude, shellPret, type OuvrirEnvoi } from './agent-envoi'
 import type { AgentsPanneau } from './agents-panneau'
 import {
   changerRegle,
@@ -38,28 +23,17 @@ import { listerCommandes } from './commandes'
 import { INTEGREES, commandesDeHote, reunir } from '../shared/commandes'
 import { commandeLancement, commandeReprise, comptesDe, type Compte } from '../shared/comptes'
 import { enAttente, lireSousAgent, type SousAgent } from '../shared/sous-agents'
-import { commandesEnCours, lirePs, shellAArreter } from '../shared/arriere-plan'
-import {
-  avecUsage,
-  jaugesDeHote,
-  lireJauges,
-  usageDe,
-  type Jauges,
-  type Usage
-} from '../shared/jauges'
-import { lireMode, modeHoteDe } from '../shared/ecran-agent'
+import { commandesEnCours } from '../shared/arriere-plan'
+import { jaugesDeHote, type Jauges } from '../shared/jauges'
 import { dossierAffiche } from '../shared/libelles'
 import { miseAJourDispo, versionDuLien } from '../shared/maj-claude'
-import type { EtatHote, ModeHote, Nouvelle, Ordre } from '../shared/hote'
+import type { EtatHote, Nouvelle, Ordre } from '../shared/hote'
 import { panneauDeAdresse } from '../shared/panneau-agent'
 import type { EnvoiAgent, Pilote } from '../shared/vue-agent-pilote'
 import {
   artefactLie,
   jetonsDuTour,
-  lireChoix,
   lireEntrees,
-  memeChoix,
-  type Choix,
   type Element,
   type SuiviJournal
 } from '../shared/conversation'
@@ -74,18 +48,16 @@ type Suivi = {
   journal: SuiviJournal
   premier: boolean
   reveil: (() => void) | null // relève tout de suite (le Claude du panneau a changé)
-  // Claude en terminal : le choix lu à l'écran, et le mode écrit sous son champ.
-  choix: Choix | null
-  bloque: boolean
-  mode: ModeHote | null
 }
 
-// `debut` : démarrage du processus de Claude ; `statut` : `busy`, `idle`, `shell`…
-type SessionLue = Session & {
+// `dossier` : celui du compte ; `travail` : celui de la conversation ; `debut` :
+// démarrage du processus de Claude.
+type SessionLue = {
+  dossier: string
+  id: string
   travail: string | null
   version: string | null
   debut: number | null
-  statut: string | null
 }
 
 const RYTHME = 600
@@ -112,31 +84,6 @@ export async function comptesProposes(): Promise<Compte[]> {
   return l.filter((_c, i) => ok[i])
 }
 
-// Claude Code écrit `sessions/<pid>.json` dans le dossier de son compte.
-async function sessionDe(pid: number): Promise<SessionLue | null> {
-  const trouvees: (SessionLue & { date: number })[] = []
-  for (const { dossier } of await comptes()) {
-    const chemin = join(dossier, 'sessions', `${pid}.json`)
-    try {
-      const { mtimeMs } = await stat(chemin)
-      const s = JSON.parse(await readFile(chemin, 'utf8'))
-      if (s.pid === pid && /^[\w-]+$/.test(s.sessionId))
-        trouvees.push({
-          dossier,
-          id: s.sessionId,
-          travail: typeof s.cwd === 'string' ? s.cwd : null,
-          version: typeof s.version === 'string' ? s.version : null,
-          debut: typeof s.startedAt === 'number' ? s.startedAt : null,
-          statut: typeof s.status === 'string' ? s.status : null,
-          date: mtimeMs
-        })
-    } catch {
-      // Pas ce compte.
-    }
-  }
-  return trouvees.sort((a, b) => b.date - a.date)[0] ?? null
-}
-
 // La dernière version installée : cible du lien `~/.local/bin/claude`. Rien n'est
 // demandé au réseau. `BERGER_VERSION_CLAUDE` la remplace, pour vérifier.
 async function versionInstallee(): Promise<string | null> {
@@ -150,7 +97,7 @@ async function versionInstallee(): Promise<string | null> {
 }
 
 // Le journal est rangé par dossier de départ : on le cherche par son nom.
-async function journalDe(s: Session): Promise<string | null> {
+async function journalDe(s: SessionLue): Promise<string | null> {
   const racine = join(s.dossier, 'projects')
   for (const projet of await readdir(racine).catch(() => [] as string[])) {
     const chemin = join(racine, projet, `${s.id}.jsonl`)
@@ -181,38 +128,6 @@ async function nouvellesLignes(s: Suivi): Promise<string[]> {
 const ouvrirEnvoi: OuvrirEnvoi = async () => {
   const hc = await Hc.ouvrir()
   return { requete: (m, p) => hc.requete(m, p), fermer: () => hc.fermer() }
-}
-
-// Les limites lues dans le panneau de `/usage` d'un Claude en terminal, par compte :
-// elles valent pour toutes ses sessions.
-const usages = new Map<string, { usage: Usage; date: number }>()
-
-// Contexte et limites de la session, écrits par la ligne d'état de Claude Code
-// (`scripts/ligne-etat.sh`). La clé change avec le fichier, et chaque minute (l'âge).
-// Les réglages du compte puis du projet donnent le seuil du résumé automatique.
-async function etatDe(s: SessionLue): Promise<{ cle: string; jauges: Jauges | null }> {
-  const chemin = join(homedir(), '.cache', 'berger', 'etat', `${s.id}.json`)
-  try {
-    const { mtimeMs } = await stat(chemin)
-    const fichiers = [join(s.dossier, 'settings.json')]
-    if (s.travail)
-      fichiers.push(
-        join(s.travail, '.claude', 'settings.json'),
-        join(s.travail, '.claude', 'settings.local.json')
-      )
-    const reglages = await Promise.all(fichiers.map((f) => readFile(f, 'utf8').catch(() => '')))
-    let jauges = lireJauges(await readFile(chemin, 'utf8'), mtimeMs, Date.now(), reglages)
-    if (jauges.dossier) jauges.dossier = dossierAffiche(jauges.dossier, homedir())
-    const releve = usages.get(s.dossier)
-    if (releve && releve.date > mtimeMs)
-      jauges = avecUsage(jauges, releve.usage, releve.date, Date.now())
-    return {
-      cle: `${s.id}/${mtimeMs}/${releve?.date ?? 0}/${Math.floor(Date.now() / 60_000)}`,
-      jauges
-    }
-  } catch {
-    return { cle: '', jauges: null }
-  }
 }
 
 // Les sous-agents sont rangés à côté du journal, dans le dossier de la session.
@@ -295,20 +210,9 @@ const sessionDeHote = (e: EtatHote): SessionLue | null =>
         id: e.session,
         travail: e.dossier,
         version: e.version,
-        debut: e.debut,
-        statut: null
+        debut: e.debut
       }
     : null
-
-type Fiche = {
-  foreground?: { pid: number; argv?: string[] } | null
-  status?: { state?: string; app?: string } | null
-}
-
-// Claude Code tourne au premier plan, même avant d'avoir écrit sa session (la
-// confiance d'un dossier neuf se demande avant).
-const claudeAuPremierPlan = (t: Fiche): boolean =>
-  t.status?.app === 'claude' || t.foreground?.argv?.[0]?.split('/').pop() === 'claude'
 
 export function brancherAgent(
   coeur: Coeur,
@@ -321,17 +225,12 @@ export function brancherAgent(
   const suivis = new Map<string, Suivi>()
   // Le Claude d'un panneau a changé : sa vue est relevée tout de suite.
   agents.surChangement(() => {
-    for (const [adresse, s] of suivis) if (panneauDeAdresse(adresse)) s.reveil?.()
+    for (const s of suivis.values()) s.reveil?.()
   })
   const requete = <T>(methode: string, params: object): Promise<T> => {
     if (!coeur.requetes) return Promise.reject(new Error('Déconnecté de herdr-core.'))
     return coeur.requetes.requete<T>(methode, params)
   }
-  const fiche = (adresse: string): Promise<Fiche> =>
-    requete<Fiche>('terminal.get', { terminal: adresse })
-  // L'écran seul : lire l'historique ferait défiler le programme.
-  const lireEcran = async (adresse: string): Promise<string> =>
-    (await requete<{ text: string }>('terminal.read', { terminal: adresse, lines: 0 })).text
 
   // La conversation d'un panneau d'agent : celle de son Claude lancé, sinon celle de
   // ses props (Claude pas encore relancé, ou piloté par un autre Berger).
@@ -339,41 +238,34 @@ export function brancherAgent(
     const e = agents.etat(panneau)
     if (e) return sessionDeHote(e)
     const p = agents.props(panneau)
+    // Pas de Claude lancé : tout ce qu'un Claude d'avant faisait en arrière-plan
+    // (commandes, sous-agents) est mort avec lui.
     return p?.session
       ? {
           dossier: p.compte,
           id: p.session,
           travail: p.dossier,
           version: null,
-          debut: null,
-          statut: null
+          debut: Date.now()
         }
       : null
   }
 
   const relever = async (adresse: string, s: Suivi): Promise<void> => {
     const panneau = panneauDeAdresse(adresse)
-    // Jamais de requête au core pour un panneau d'agent : il n'a pas de terminal.
-    const t: Fiche = panneau ? {} : await fiche(adresse)
+    if (!panneau) return
     let pilote: Pilote = null
-    let etatHote: EtatHote | null = null
-    let session: SessionLue | null
     let pilotePar: string | null = null
-    if (panneau) {
-      const props = agents.props(panneau)
-      if (props) {
-        pilote = agents.proprietaire(panneau) ? 'hote' : 'lecture'
-        if (pilote === 'lecture') pilotePar = props.berger
-      }
-      etatHote = agents.etat(panneau)
-      session = sessionDuPanneau(panneau)
-    } else {
-      session = t.foreground ? await sessionDe(t.foreground.pid) : null
-      if (session || claudeAuPremierPlan(t)) pilote = 'terminal'
+    const props = agents.props(panneau)
+    if (props) {
+      pilote = agents.proprietaire(panneau) ? 'hote' : 'lecture'
+      if (pilote === 'lecture') pilotePar = props.berger
     }
+    const etatHote = agents.etat(panneau)
+    const session = sessionDuPanneau(panneau)
     let remise = s.premier
     const cle = session ? `${session.dossier}/${session.id}` : null
-    // Autre session (`/clear`, Claude relancé) : on repart de zéro.
+    // Autre session (`/clear`, `/resume`, Claude relancé) : on repart de zéro.
     if (cle !== s.session || s.premier) {
       Object.assign(s, {
         session: cle,
@@ -392,35 +284,15 @@ export function brancherAgent(
     if (remise) elements = [...s.elements.values()].slice(-ELEMENTS_MAX)
     const jetons = jetonsDuTour(s.journal)
     const artefact = artefactLie(s.journal)
-    // Claude en terminal : l'état « bloqué » du core peut lâcher un instant alors que la
-    // question est toujours à l'écran ; tant qu'on y lit la même, on reste bloqué, sinon
-    // la carte disparaît et se relève en boucle.
-    let choix: Choix | null = null
-    let bloque = false
-    let modeEcran: ModeHote | null = null
-    if (pilote === 'terminal') {
-      const bloqueCore = t.status?.state === 'blocked'
-      const ecran = await lireEcran(adresse)
-      const lu = bloqueCore || s.choix ? lireChoix(ecran) : null
-      bloque = bloqueCore || (s.bloque && !!lu && memeChoix(lu, s.choix))
-      choix = bloque ? lu : null
-      // Caché par une question ou une liste : le dernier vu reste.
-      const m = lireMode(ecran)
-      modeEcran = m ? modeHoteDe(m) : remise ? null : s.mode
-    }
     let jauges: Jauges | null = null
-    let cleJauges = ''
     if (etatHote) {
-      jauges = jaugesDeHote(etatHote, Date.now())
+      jauges = jaugesDeHote(etatHote)
       if (jauges.dossier) jauges.dossier = dossierAffiche(jauges.dossier, homedir())
-      cleJauges = JSON.stringify(jauges)
-    } else if (session) ({ cle: cleJauges, jauges } = await etatDe(session))
+    }
     const sousAgents = s.fichier ? await sousAgentsDe(s.fichier, session?.debut ?? null) : []
     const fonds = session ? commandesEnCours(s.journal.fonds, session.debut) : []
     const miseAJour = session ? miseAJourDispo(session.version, await versionInstallee()) : null
     if (suivis.get(adresse) !== s) return
-    Object.assign(s, { choix, bloque, mode: modeEcran })
-    const etatCore = t.status?.state
     const envoi: EnvoiAgent = {
       adresse,
       pilote,
@@ -432,14 +304,9 @@ export function brancherAgent(
       jetons,
       artefact,
       miseAJour,
-      attente: pilote === 'terminal' && session?.statut === 'shell',
-      travaille: etatHote
-        ? etatHote.travaille || !!etatHote.demande
-        : etatCore === 'working' || etatCore === 'blocked',
+      travaille: !!etatHote && (etatHote.travaille || !!etatHote.demande),
       demande: etatHote?.demande ?? null,
-      bloque,
-      choix,
-      mode: etatHote?.mode ?? modeEcran,
+      mode: etatHote?.mode ?? null,
       modele: etatHote?.modele ?? null,
       effort: etatHote?.effort ?? null,
       jauges,
@@ -447,14 +314,14 @@ export function brancherAgent(
       pilotePar,
       erreur: etatHote?.erreur ?? null
     }
-    const derniere = JSON.stringify({ ...envoi, elements: null, remise: null, jauges: cleJauges })
+    const derniere = JSON.stringify({ ...envoi, elements: null, remise: null })
     if (!remise && !elements.length && derniere === s.derniere) return
     Object.assign(s, { derniere, premier: false })
     envoyer(envoi)
   }
 
-  // Une boucle par terminal suivi ; elle s'arrête quand il n'est plus suivi. Un
-  // changement de l'hôte la réveille tout de suite.
+  // Une boucle par panneau suivi ; elle s'arrête quand il n'est plus suivi. Un
+  // changement de son Claude la réveille tout de suite.
   const boucle = async (adresse: string, s: Suivi): Promise<void> => {
     while (suivis.get(adresse) === s) {
       try {
@@ -481,7 +348,7 @@ export function brancherAgent(
   }
 
   ipcMain.on('berger:agent-suivre', (_e, { adresse }: { adresse: string }) => {
-    if (typeof adresse !== 'string' || !/^(agent:)?[\w-]+$/.test(adresse)) return
+    if (typeof adresse !== 'string' || !/^agent:[\w-]+$/.test(adresse)) return
     const s: Suivi = {
       derniere: '',
       session: null,
@@ -491,13 +358,14 @@ export function brancherAgent(
       elements: new Map(),
       journal: { dernier: 0 },
       premier: true,
-      reveil: null,
-      choix: null,
-      bloque: false,
-      mode: null
+      reveil: null
     }
     suivis.set(adresse, s)
     void boucle(adresse, s)
+    // Un panneau d'agent affiché a son Claude, comme Claude Code reprend sa session à
+    // l'ouverture : en-tête, réglages et commandes en arrière-plan sont ceux du vrai.
+    const panneau = panneauDeAdresse(adresse)
+    if (panneau) agents.lancer(panneau)
   })
   ipcMain.on('berger:agent-oublier', (_e, { adresse }: { adresse: string }) => {
     suivis.delete(adresse)
@@ -527,61 +395,20 @@ export function brancherAgent(
     return r.valeur
   }
 
-  // Un panneau d'agent (sinon : Claude en terminal, par ses touches).
-  const parHote = (adresse: string): boolean => panneauDeAdresse(adresse) !== null
-  const terminalSeul = (adresse: string): void => {
-    if (parHote(adresse)) throw new Error('Pas pour un panneau d’agent.')
-  }
-
   ipcMain.handle('berger:agent-envoyer', (_e, { adresse, texte }) =>
     repondre(async () => {
       if (typeof texte !== 'string' || !texte.trim()) throw new Error('Message vide.')
-      if (parHote(adresse)) await ordre(adresse, { type: 'envoyer', texte })
-      else await envoyerMessage(requete, sessionDe, adresse, texte, ouvrirEnvoi)
+      await ordre(adresse, { type: 'envoyer', texte })
     })
   )
-  // Claude en terminal rend le message coupé avant toute réponse.
-  ipcMain.handle('berger:agent-arreter', async (_e, { adresse }) => {
-    try {
-      if (parHote(adresse)) {
-        await ordre(adresse, { type: 'arreter' })
-        return { ok: true }
-      }
-      return { texte: await arreterTour(requete, sessionDe, adresse, ouvrirEnvoi) }
-    } catch (e) {
-      return { erreur: (e as Error).message }
-    }
-  })
+  ipcMain.handle('berger:agent-arreter', (_e, { adresse }) =>
+    repondre(() => ordre(adresse, { type: 'arreter' }))
+  )
   ipcMain.handle('berger:agent-repondre', (_e, { adresse, id, reponse }) =>
     repondre(() => ordre(adresse, { type: 'repondre', id, reponse }))
   )
   ipcMain.handle('berger:agent-regler', (_e, { adresse, quoi, valeur }) =>
-    repondre(() =>
-      parHote(adresse)
-        ? ordre(adresse, { type: 'regler', quoi, valeur })
-        : reglerAgent(requete, sessionDe, adresse, { quoi, valeur }, ouvrirEnvoi)
-    )
-  )
-  // Claude en terminal : ⌃↵, ↑ dans le champ vide, un choix de son écran.
-  ipcMain.handle('berger:agent-forcer', (_e, { adresse }) =>
-    repondre(async () => {
-      terminalSeul(adresse)
-      await forcerFile(requete, sessionDe, adresse, ouvrirEnvoi)
-    })
-  )
-  ipcMain.handle('berger:agent-reprendre', async (_e, { adresse }) => {
-    try {
-      terminalSeul(adresse)
-      return { texte: await reprendreFile(requete, sessionDe, adresse, ouvrirEnvoi) }
-    } catch (e) {
-      return { erreur: (e as Error).message }
-    }
-  })
-  ipcMain.handle('berger:agent-choisir', (_e, { adresse, choix, touche, texte }) =>
-    repondre(async () => {
-      terminalSeul(adresse)
-      await repondreChoix(requete, sessionDe, adresse, choix, touche, ouvrirEnvoi, texte)
-    })
+    repondre(() => ordre(adresse, { type: 'regler', quoi, valeur }))
   )
   // La conversation d'un sous-agent, relue tant qu'elle est ouverte : le journal
   // n'est relu que s'il a grandi.
@@ -625,37 +452,14 @@ export function brancherAgent(
       return { texte: '', coupe: false }
     }
   })
-  // Arrête une commande en arrière-plan. Avec l'hôte : par le SDK (`stopTask`). Avec
-  // Claude en terminal : son shell est celui qui a son fichier de sortie ouvert, enfant
-  // direct du Claude de ce terminal ; tout son groupe s'arrête. Claude Code note alors
+  // Arrête une commande en arrière-plan, par le SDK (`stopTask`). Claude Code note alors
   // sa fin, et sa ligne s'en va.
   ipcMain.handle('berger:agent-fond-arreter', (_e, { adresse, id }) =>
     repondre(async () => {
-      const s = suivis.get(adresse)
-      const fond = typeof id === 'string' ? s?.journal.fonds?.[id] : undefined
+      const fond = typeof id === 'string' ? suivis.get(adresse)?.journal.fonds?.[id] : undefined
       if (!fond || !/\/tasks\/[\w-]+\.output$/.test(fond.sortie))
         throw new Error('Commande inconnue.')
-      if (parHote(adresse)) {
-        await ordre(adresse, { type: 'arreter-fond', tache: id })
-        return
-      }
-      const chemin = fond.sortie
-      const t = await fiche(adresse)
-      if (!t.foreground) throw new Error('Claude ne tourne plus dans ce terminal.')
-      const ouverts = await executer('/usr/sbin/lsof', ['-t', chemin]).then(
-        (r) => r.stdout.split('\n').filter((l) => /^\d+$/.test(l.trim())),
-        () => [] as string[]
-      )
-      if (!ouverts.length) throw new Error('La commande est déjà finie.')
-      const { stdout } = await executer('/bin/ps', [
-        '-o',
-        'pid=,ppid=,pgid=',
-        '-p',
-        ouverts.map((l) => l.trim()).join(',')
-      ]).catch((e: { stdout?: string }) => ({ stdout: e.stdout ?? '' }))
-      const pid = shellAArreter(lirePs(stdout), t.foreground.pid)
-      if (!pid) throw new Error('Processus de la commande introuvable.')
-      process.kill(-pid, 'SIGTERM')
+      await ordre(adresse, { type: 'arreter-fond', tache: id })
     })
   )
   // Les commandes de la session : celles du Claude lancé d'un panneau d'agent, sinon
@@ -665,16 +469,10 @@ export function brancherAgent(
       const panneau = panneauDeAdresse(adresse)
       if (panneau && agents.etat(panneau))
         return reunir(INTEGREES, commandesDeHote(await ordre(adresse, { type: 'commandes' })))
-      if (panneau) {
-        const p = agents.props(panneau)
-        if (!p) return INTEGREES
-        const s = sessionDuPanneau(panneau)
-        return await listerCommandes(p.compte, p.dossier, s ? await journalDe(s) : null)
-      }
-      const t = await fiche(adresse)
-      const s = t.foreground ? await sessionDe(t.foreground.pid) : null
-      if (!s?.travail) return INTEGREES
-      return await listerCommandes(s.dossier, s.travail, await journalDe(s))
+      const p = panneau ? agents.props(panneau) : null
+      if (!panneau || !p) return INTEGREES
+      const s = sessionDuPanneau(panneau)
+      return await listerCommandes(p.compte, p.dossier, s ? await journalDe(s) : null)
     } catch {
       return INTEGREES
     }
@@ -690,20 +488,9 @@ export function brancherAgent(
     await lancerClaude(requete, adresse, commande, ouvrirEnvoi)
   }
   // `/restart` et la pastille de mise à jour : le Claude du panneau d'agent est relancé
-  // sur la même conversation. Un Claude en terminal reçoit `/exit`, puis sa reprise est
-  // tapée dans le shell.
-  ipcMain.handle('berger:agent-relancer', (_e, { adresse, suggestion }) =>
-    repondre(async () => {
-      if (parHote(adresse)) return ordre(adresse, { type: 'relancer' })
-      return relancerClaude(
-        requete,
-        sessionDe,
-        adresse,
-        (s) => commandeReprise({ nom: '', dossier: s.dossier }, homedir(), s.id),
-        ouvrirEnvoi,
-        typeof suggestion === 'string' ? suggestion : null
-      )
-    })
+  // sur la même conversation.
+  ipcMain.handle('berger:agent-relancer', (_e, { adresse }) =>
+    repondre(() => ordre(adresse, { type: 'relancer' }))
   )
   // « Ouvrir dans le terminal » : le Claude du panneau d'agent, au repos, s'arrête ; le
   // panneau devient un terminal où le vrai Claude Code reprend la conversation.
@@ -729,28 +516,21 @@ export function brancherAgent(
       return { erreur: (e as Error).message }
     }
   })
-  // La session de ce panneau (d'agent ou de terminal) ; échoue sinon.
-  const sessionIci = async (adresse: string): Promise<SessionLue> => {
+  // La session de ce panneau d'agent ; échoue sinon.
+  const sessionIci = (adresse: string): SessionLue => {
     const panneau = panneauDeAdresse(adresse)
-    if (panneau) {
-      const p = agents.props(panneau)
-      if (!p) throw new Error('Panneau d’agent inconnu.')
-      // `/clear` : pas encore de conversation, mais le compte et le dossier sont là.
-      return (
-        sessionDuPanneau(panneau) ?? {
-          dossier: p.compte,
-          id: '',
-          travail: p.dossier,
-          version: null,
-          debut: null,
-          statut: null
-        }
-      )
-    }
-    const t = await fiche(adresse)
-    const s = t.foreground ? await sessionDe(t.foreground.pid) : null
-    if (!s) throw new Error('Claude Code ne tourne plus dans ce terminal.')
-    return s
+    const p = panneau ? agents.props(panneau) : null
+    if (!panneau || !p) throw new Error('Panneau d’agent inconnu.')
+    // `/clear` : pas encore de conversation, mais le compte et le dossier sont là.
+    return (
+      sessionDuPanneau(panneau) ?? {
+        dossier: p.compte,
+        id: '',
+        travail: p.dossier,
+        version: null,
+        debut: null
+      }
+    )
   }
   // `/resume` : les conversations du même compte et du même dossier.
   const dossierConversations = async (s: SessionLue): Promise<string> => {
@@ -760,51 +540,22 @@ export function brancherAgent(
   }
   ipcMain.handle('berger:agent-conversations', async (_e, { adresse }) => {
     try {
-      const s = await sessionIci(adresse)
+      const s = sessionIci(adresse)
       return { conversations: await conversationsDe(await dossierConversations(s), s.id) }
     } catch (e) {
       return { erreur: (e as Error).message }
     }
   })
   // L'identifiant doit être dans la liste du dossier : rien d'autre n'est repris (ni tapé).
-  ipcMain.handle('berger:agent-changer-conversation', (_e, { adresse, id, suggestion }) =>
+  ipcMain.handle('berger:agent-changer-conversation', (_e, { adresse, id }) =>
     repondre(async () => {
-      const hote = parHote(adresse)
-      const s = await sessionIci(adresse)
+      const s = sessionIci(adresse)
       const liste = await conversationsDe(await dossierConversations(s), s.id)
       if (typeof id !== 'string' || !liste.some((c) => c.id === id))
         throw new Error('Cette conversation n’est plus là.')
-      if (hote) await ordre(adresse, { type: 'reprendre', session: id })
-      else
-        await changerConversation(
-          requete,
-          sessionDe,
-          adresse,
-          id,
-          ouvrirEnvoi,
-          typeof suggestion === 'string' ? suggestion : null
-        )
+      await ordre(adresse, { type: 'reprendre', session: id })
     })
   )
-  // `/usage` d'un Claude en terminal : son panneau, lu pour l'écran de la vue ; ses
-  // limites vont aussi dans les jauges.
-  ipcMain.handle('berger:agent-usage', async (_e, { adresse, suggestion }) => {
-    try {
-      terminalSeul(adresse)
-      const s = await sessionIci(adresse)
-      const panneau = await releverUsage(
-        requete,
-        sessionDe,
-        adresse,
-        ouvrirEnvoi,
-        typeof suggestion === 'string' ? suggestion : null
-      )
-      usages.set(s.dossier, { usage: usageDe(panneau), date: Date.now() })
-      return { panneau }
-    } catch (e) {
-      return { erreur: (e as Error).message }
-    }
-  })
   // `/clear` : une conversation neuve.
   ipcMain.handle('berger:agent-nouvelle', (_e, { adresse }) =>
     repondre(() => ordre(adresse, { type: 'nouvelle' }))
@@ -816,7 +567,7 @@ export function brancherAgent(
   }
   ipcMain.handle('berger:agent-permissions', async (_e, { adresse }) => {
     try {
-      const s = await sessionIci(adresse)
+      const s = sessionIci(adresse)
       const travail = travailDe(s)
       const f = fichiersReglages(s.dossier, travail)
       const fichiers = Object.fromEntries(
@@ -836,7 +587,7 @@ export function brancherAgent(
         typeof regle !== 'string'
       )
         throw new Error('Demande inconnue.')
-      const s = await sessionIci(adresse)
+      const s = sessionIci(adresse)
       await changerRegle(s.dossier, travailDe(s), action, genre, regle, portee)
     })
   )

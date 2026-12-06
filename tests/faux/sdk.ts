@@ -103,6 +103,11 @@ export function fauxSdk(o: { lever?: Error } = {}): {
       },
       applyFlagSettings: noter('applyFlagSettings'),
       stopTask: noter('stopTask'),
+      // Pas noté : demandé à chaque lancement.
+      initializationResult: async () => ({
+        account: { subscriptionType: 'Claude Max' },
+        models: [{ value: 'default', resolvedModel: 'claude-opus-5-5' }]
+      }),
       supportedCommands: noter('supportedCommands', [
         { name: 'compact', description: 'Résume', argumentHint: '' }
       ]),

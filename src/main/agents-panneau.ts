@@ -2,6 +2,8 @@
 // sans terminal. Chaque panneau est un bloc `berger-agent` du document `herdr-app` ;
 // son Claude n'est lancé qu'au besoin (premier message, réglage, commande), sauf depuis
 // l'écran de choix. Un panneau créé par un autre Berger n'est jamais lancé ici.
+import { readFile } from 'fs/promises'
+import { join } from 'path'
 import { creerHote, type Hote, type QueryFn } from '../hote/hote'
 import type { EtatHote, Nouvelle, Ordre } from '../shared/hote'
 import {
@@ -123,6 +125,19 @@ export function creerAgentsPanneau(o: {
       claude: o.claude,
       query: o.query,
       trace: o.trace,
+      reglages: () =>
+        Promise.all(
+          [
+            join(p.dossier, '.claude', 'settings.local.json'),
+            join(p.dossier, '.claude', 'settings.json'),
+            join(p.compte, 'settings.json')
+          ].map((f) =>
+            readFile(f, 'utf8').then(
+              (t) => JSON.parse(t) as unknown,
+              () => null
+            )
+          )
+        ),
       // `quitter`, ou Claude qui ne se lance pas : le prochain besoin le relance.
       fini: () => {
         if (e.hote !== h) return

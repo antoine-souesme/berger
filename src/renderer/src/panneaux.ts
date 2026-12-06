@@ -21,15 +21,12 @@ import { dialogueOuvert } from './dialogue'
 import { ouvrirMenu } from './menus'
 import { aLeClavier, donnerClavier, raisonArret, vueTerminal } from './terminal'
 import {
-  basculeVue,
   donnerClavierAgent,
   enVueAgent,
   oublierVuesAgentSauf,
   ouvrirDansTerminal,
   peutOuvrirDansTerminal,
-  peutVueAgent,
-  poserVueAgent,
-  terminalChoisi
+  poserVueAgent
 } from './vue-agent'
 
 const zone = (): HTMLElement => document.getElementById('zone-terminaux')!
@@ -146,7 +143,6 @@ function remplirBandeau(bandeau: HTMLElement, bloc: Bloc): void {
     icone(t?.programme.icone ?? 'terminal', couleur),
     nom,
     dossier,
-    ...(peutVueAgent(adresse) ? [basculeVue(adresse)] : []),
     croixPanneau()
   )
 }
@@ -431,13 +427,7 @@ export function dessinerOnglet(space: VueSpace, onglet: VueOnglet): void {
     const actif = document.activeElement
     // Un dialogue ouvert ou un champ de saisie gardent le clavier.
     const occupe = dialogueOuvert() || (actif instanceof HTMLInputElement && actif.id !== 'filtre')
-    // Claude vient de se fermer sous la frappe : le clavier ne passe pas au shell.
-    const perdue =
-      !agent &&
-      !terminalChoisi(adresse) &&
-      dernierClavier === `${onglet.id}/${clavier?.id}/${genre}/true`
     if (!occupe && agent) donnerClavierAgent(adresse)
-    else if (perdue) (actif as HTMLElement | null)?.blur()
     else if (!occupe && !aLeClavier(adresse)) donnerClavier(adresse)
     dernierClavier = cle
   }

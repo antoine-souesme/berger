@@ -29,9 +29,17 @@ Par le scénario `agent` (`BERGER_DONNEES` à part, spaces créés puis fermés,
   que le panneau était au repos, puis relancé. L'onglet, qui ne contient que le panneau
   d'agent, revient avec sa conversation lue dans le journal ; aucun Claude n'est lancé avant
   le premier message, qui continue la conversation (le mot retenu est retrouvé).
-- Mode terminal (`terminal,bascule,permission`, plus `frappe`, `file`, `touches`, `usage`
-  et `question` à la tâche 2) : Claude Code dans un terminal garde la vue d'avant la PR #25
-  (lecture de l'écran, frappe des touches).
+- `terminal` : Claude Code lancé dans le terminal d'un space de test reste un simple
+  terminal (ni bascule ni vue agent) et l'agent est dans la colonne.
+
+## Correction du 6 décembre 2026 : un Claude de terminal reste un terminal
+
+« Terminal = herdr-core, vue agent = Agent SDK ». La vue d'avant la PR #25 remise par la
+PR #26 pour un Claude Code lancé dans un terminal (bascule, lecture de l'écran, frappe des
+touches, file « Reprendre » et « Forcer », écran `/usage`, jauges de la ligne d'état,
+suivi du journal par le pid) a été retirée, avec ses tests et ses étapes de scénario.
+`scripts/ligne-etat.sh` n'existe plus : la ligne ajoutée à `~/.claude/statusline-command.sh`
+pour l'appeler (plan du 3 décembre) ne sert plus et peut être retirée.
 
 ## Un space sans terminal
 

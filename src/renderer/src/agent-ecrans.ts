@@ -1,9 +1,7 @@
 // Les écrans que la vue agent ouvre à la place de ceux de Claude Code :
-// `/resume` (reprendre une autre conversation du dossier), `/permissions` et, pour un
-// Claude en terminal, `/usage`.
+// `/resume` (reprendre une autre conversation du dossier) et `/permissions`.
 import { age, filtrerConversations, type Conversation } from '../../shared/reprise'
 import { GENRES, PORTEES, type Genre, type Portee, type Regle } from '../../shared/permissions'
-import type { PanneauUsage } from '../../shared/jauges'
 import { icone } from './icones'
 
 export type Ecran = { el: HTMLElement; focus: () => void }
@@ -312,74 +310,4 @@ export function creerPermissions(adresse: string, fermer: () => void): Ecran {
   dessiner()
   void relire()
   return { el: ecran, focus: () => champ.focus() }
-}
-
-// `/usage` : le panneau de Claude, lu dans son terminal puis refermé, redessiné
-// ici : les limites, puis ce qui consomme le plus.
-export function creerUsage(adresse: string, suggestion: string | null, fermer: () => void): Ecran {
-  const { el: ecran, corps, message } = cadre('Limites', fermer)
-  ecran.classList.add('usage')
-  const retour = ecran.querySelector<HTMLButtonElement>('.agent-sous-tete .agent-icone')
-  const contenu = el('div', 'agent-ecran-liste')
-  corps.append(contenu)
-  const pourcent = (pct: number): HTMLElement => el('span', 'agent-usage-pct', `${pct} %`)
-  const dessiner = (p: PanneauUsage): void => {
-    const limites = p.limites.map((l) => {
-      const ligne = el('div', 'agent-usage-limite')
-      const barre = el('span', 'agent-barre')
-      const plein = el('span')
-      plein.style.width = `${Math.min(100, l.pct)}%`
-      barre.append(plein)
-      ligne.append(
-        el('span', 'agent-usage-nom', l.nom),
-        barre,
-        pourcent(l.pct),
-        el('span', 'agent-usage-remise', l.remise ? `remise à zéro ${l.remise}` : '')
-      )
-      return ligne
-    })
-    const parties: HTMLElement[] = []
-    if (p.conseils.length) {
-      parties.push(
-        el('div', 'agent-usage-titre', 'Ce qui consomme le plus'),
-        el(
-          'div',
-          'agent-ecran-aide',
-          'Estimation sur les dernières 24 heures, pour les sessions de cet ordinateur.'
-        ),
-        ...p.conseils.map((c) => {
-          const ligne = el('div', 'agent-usage-ligne')
-          ligne.append(pourcent(c.pct), el('span', 'agent-usage-texte', c.texte))
-          return ligne
-        })
-      )
-    }
-    for (const t of p.tableaux) {
-      parties.push(el('div', 'agent-usage-titre', t.nom))
-      for (const l of t.lignes) {
-        const ligne = el('div', 'agent-usage-ligne')
-        ligne.append(pourcent(l.pct), el('code', 'agent-usage-texte', l.nom))
-        parties.push(ligne)
-      }
-      if (t.reste)
-        parties.push(el('div', 'agent-ecran-aide', `et ${t.reste} autre${t.reste > 1 ? 's' : ''}`))
-    }
-    const grille = el('div', 'agent-usage-limites')
-    grille.append(...limites)
-    contenu.replaceChildren(grille, ...parties)
-  }
-  message('Lecture des limites dans Claude…')
-  ecran.classList.add('occupe')
-  void window.berger
-    .demander<{ panneau?: PanneauUsage; erreur?: string }>('berger:agent-usage', {
-      adresse,
-      suggestion
-    })
-    .then((r) => {
-      ecran.classList.remove('occupe')
-      if (r.erreur || !r.panneau) return message(r.erreur ?? 'Rien à lire.', true)
-      message('')
-      dessiner(r.panneau)
-    })
-  return { el: ecran, focus: () => retour?.focus() }
 }

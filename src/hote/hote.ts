@@ -11,6 +11,8 @@ import type {
   SDKUserMessage
 } from '@anthropic-ai/claude-agent-sdk'
 import { demandeDe, resultatDe } from '../shared/demandes'
+import { versionDuLien } from '../shared/maj-claude'
+import { effortDesReglages, effortDuHook, modeleDeDepart } from '../shared/reglages-claude'
 import {
   MODES_HOTE,
   type Demande,
@@ -31,6 +33,9 @@ export type OptionsHote = {
   // Après `quitter`, ou quand Claude ne se lance pas (l'erreur est déjà dans l'état).
   fini?: () => void
   trace?: (ligne: string) => void // messages du SDK, pour comprendre un état inattendu
+  // Les réglages de Claude Code, du plus fort au plus faible (local, projet, utilisateur) :
+  // l'effort de départ, que le SDK ne donne pas.
+  reglages?: () => Promise<unknown[]>
 }
 export type Hote = {
   etat(): EtatHote
@@ -105,7 +110,8 @@ export function creerHote(o: OptionsHote): Hote {
     suggestion: null,
     erreur: null,
     version: null,
-    debut: null
+    debut: null,
+    abonnement: null
   }
   const ecouteurs = new Set<(e: EtatHote) => void>()
   const attentes: Attente[] = []
@@ -198,6 +204,7 @@ export function creerHote(o: OptionsHote): Hote {
             etat.mode = m.permissionMode as EtatHote['mode']
           const effort = (m as { effort?: string | null }).effort
           if (effort) etat.effort = effort
+          else if (!choisis.effort) void effortDeDepart(generation, m.model)
           etat.erreur = null
           diffuser()
         } else if (m.subtype === 'session_state_changed') {
@@ -286,14 +293,20 @@ export function creerHote(o: OptionsHote): Hote {
     etat.contexte = null
     etatsVus = false
     etat.debut = Date.now()
+    const claude = typeof o.claude === 'function' ? o.claude() : o.claude
+    etat.version = versionDuLien(claude) ?? etat.version
     const options: Options = {
       cwd: o.dossier,
-      pathToClaudeCodeExecutable: typeof o.claude === 'function' ? o.claude() : o.claude,
+      pathToClaudeCodeExecutable: claude,
       settingSources: ['user', 'project', 'local'],
       env: env(),
       canUseTool,
       includePartialMessages: false,
       promptSuggestions: true,
+      hooks: {
+        PreToolUse: [{ hooks: [hookEffort] }],
+        Stop: [{ hooks: [hookEffort] }]
+      },
       stderr: (d) => {
         const l = d.trim().split('\n').pop()?.trim()
         if (l) stderr = l.slice(0, 300)
@@ -303,6 +316,7 @@ export function creerHote(o: OptionsHote): Hote {
     try {
       q = o.query({ prompt: file, options })
       void redonner(q)
+      void infosDeDepart(g, q)
     } catch (e) {
       q = null
       etat.erreur = message(e)
@@ -311,6 +325,49 @@ export function creerHote(o: OptionsHote): Hote {
       return
     }
     void lire(g, q)
+  }
+
+  const lireReglages = (): Promise<unknown[]> =>
+    (o.reglages?.() ?? Promise.resolve([])).catch(() => [])
+
+  // Dès le lancement, avant tout message (Claude ne dit le reste qu'au premier) :
+  // l'abonnement, le modèle et l'effort de départ, pour l'en-tête et les sélecteurs.
+  async function infosDeDepart(g: number, requete: Query): Promise<void> {
+    try {
+      const r = await requete.initializationResult()
+      if (g !== generation) return
+      etat.abonnement = r.account?.subscriptionType ?? null
+      const modele = modeleDeDepart(
+        process.env['ANTHROPIC_MODEL'],
+        await lireReglages(),
+        r.models ?? []
+      )
+      if (g !== generation) return
+      etat.modele ??= modele // Claude a pu le dire entre-temps : le sien gagne
+      diffuser()
+      if (!etat.effort && !choisis.effort) await effortDeDepart(g, etat.modele)
+    } catch {
+      // Claude ne s'est pas lancé : l'erreur arrive par la lecture des messages
+    }
+  }
+
+  // L'effort d'après les réglages, en attendant celui que Claude donne à chaque tour.
+  async function effortDeDepart(g: number, modele: string | null): Promise<void> {
+    const fichiers = await lireReglages()
+    const e = effortDesReglages(process.env['CLAUDE_CODE_EFFORT_LEVEL'], fichiers, modele)
+    if (g !== generation || !e || choisis.effort || e === etat.effort) return
+    etat.effort = e
+    diffuser()
+  }
+
+  // L'effort réellement appliqué au tour, donné par Claude aux hooks.
+  const hookEffort = async (entree: unknown): Promise<{ continue: true }> => {
+    const e = effortDuHook(entree)
+    if (e && e !== etat.effort) {
+      etat.effort = e
+      diffuser()
+    }
+    return { continue: true }
   }
 
   async function redonner(requete: Query): Promise<void> {
@@ -394,6 +451,7 @@ export function creerHote(o: OptionsHote): Hote {
           if (x.quoi === 'modele') {
             await q.setModel(x.valeur)
             etat.modele = choisis.modele = x.valeur
+            if (!choisis.effort) void effortDeDepart(generation, x.valeur)
           } else if (x.quoi === 'mode') {
             if (!MODES_HOTE.includes(x.valeur as never)) return ko(x.n, 'Mode inconnu.')
             const r = await q.setPermissionMode(x.valeur as PermissionMode)

@@ -48,23 +48,3 @@ export function commandesEnCours(
     .filter((c) => depuis === null || c.debut >= depuis)
     .sort((a, b) => a.debut - b.debut)
 }
-
-// Le shell d'une commande en arrière-plan, parmi les processus qui ont son fichier
-// de sortie ouvert : un enfant direct de Claude, chef de son groupe (on arrête le
-// groupe entier). Aucun autre n'est jamais visé.
-export function shellAArreter(
-  processus: { pid: number; ppid: number; pgid: number }[],
-  claude: number
-): number | null {
-  const l = processus.filter((p) => p.pid > 1 && p.ppid === claude && p.pgid === p.pid)
-  return l.length === 1 ? l[0].pid : null
-}
-
-// La sortie de `ps -o pid=,ppid=,pgid= -p …`.
-export function lirePs(texte: string): { pid: number; ppid: number; pgid: number }[] {
-  return texte
-    .split('\n')
-    .map((l) => l.trim().split(/\s+/).map(Number))
-    .filter((n) => n.length === 3 && n.every((x) => Number.isInteger(x) && x > 0))
-    .map(([pid, ppid, pgid]) => ({ pid, ppid, pgid }))
-}

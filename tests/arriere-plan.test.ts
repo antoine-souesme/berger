@@ -1,11 +1,5 @@
 import { expect, test } from 'vitest'
-import {
-  commandesEnCours,
-  lancement,
-  lirePs,
-  shellAArreter,
-  tacheFinie
-} from '../src/shared/arriere-plan'
+import { commandesEnCours, lancement, tacheFinie } from '../src/shared/arriere-plan'
 import { lireEntrees, type Element, type SuiviJournal } from '../src/shared/conversation'
 
 const outil = { resume: 'Suit la CI', detail: 'gh pr checks 103 --watch' }
@@ -112,26 +106,4 @@ test('lireEntrees : suit le lancement et la fin des commandes en arrière-plan',
     { suivi }
   )
   expect(Object.keys(suivi.fonds ?? {})).toEqual(['d'])
-})
-
-test('shellAArreter : seul l’enfant direct de Claude, chef de son groupe', () => {
-  const ps = lirePs('12967 17584 12967\n16489 12967 12967\n  900   1   900\n')
-  expect(ps).toEqual([
-    { pid: 12967, ppid: 17584, pgid: 12967 },
-    { pid: 16489, ppid: 12967, pgid: 12967 },
-    { pid: 900, ppid: 1, pgid: 900 }
-  ])
-  expect(shellAArreter(ps, 17584)).toBe(12967)
-  expect(shellAArreter(ps, 4242)).toBeNull()
-  expect(shellAArreter([{ pid: 5, ppid: 7, pgid: 3 }], 7)).toBeNull()
-  expect(
-    shellAArreter(
-      [
-        { pid: 5, ppid: 7, pgid: 5 },
-        { pid: 6, ppid: 7, pgid: 6 }
-      ],
-      7
-    )
-  ).toBeNull()
-  expect(lirePs('abc\n\n1 2')).toEqual([])
 })

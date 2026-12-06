@@ -5,8 +5,8 @@ description: Compare la version de Claude Code installée avec la dernière vér
 
 # Nouvelle version de Claude Code et vue agent
 
-La vue agent ne parle pas à Claude Code par une interface stable : elle lit ses
-fichiers et son écran, et imite ce qu'il montre. Une nouvelle version peut donc
+La vue agent (celle des panneaux d'agent, pilotés par l'Agent SDK) lit aussi les
+fichiers de Claude Code, sans interface stable, et imite ce qu'il montre. Une nouvelle version peut donc
 la casser sans prévenir, ou apporter une amélioration qu'elle devrait reprendre.
 Le but : lire ce qui a changé depuis la dernière version vérifiée, trier, le
 prouver dans l'application lancée, et proposer à Antoine.
@@ -18,13 +18,8 @@ prouver dans l'application lancée, et proposer à Antoine.
   `queued_command`, images, artefacts (`src/shared/conversation.ts`,
   `src/main/agent.ts`). Les sous-agents dans `<session>/subagents/`
   (`src/shared/sous-agents.ts`).
-- **`<compte>/sessions/<pid>.json`** : `sessionId`, `cwd`, `version`,
-  `startedAt` (`sessionDe` dans `src/main/agent.ts`).
-- **La ligne d'état** : le JSON gardé par `scripts/ligne-etat.sh`, lu par
-  `src/shared/jauges.ts` (contexte, 5 h, semaine, modèle, effort, version).
-- **L'écran du terminal** : les modes (`manual mode on`, `plan mode on`…), les
-  listes du modèle et de l'effort (`src/shared/ecran-agent.ts`), la suggestion
-  grisée après `❯` (`src/shared/suggestion.ts`), les questions à choix.
+- **L'Agent SDK** : messages et réglages de la session (`src/hote/hote.ts`), modes,
+  modèles et efforts proposés (`src/shared/ecran-agent.ts`).
 - **Les commandes en arrière-plan** : `Bash` avec `run_in_background`, sortie
   dans `…/tasks/<id>.output` (`src/shared/arriere-plan.ts`).
 - **Les commandes** : la liste intégrée (`INTEGREES`, `src/shared/commandes.ts`),

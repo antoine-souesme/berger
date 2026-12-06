@@ -46,6 +46,7 @@ export type EtatHote = {
   erreur: string | null
   version: string | null // version de Claude Code lancée
   debut: number | null // lancement du processus de Claude (ms) : les commandes de fond d'avant sont mortes
+  abonnement: string | null // l'abonnement du compte (« Claude Max »…), donné au lancement
 }
 
 export type Reponse =

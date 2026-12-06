@@ -2,7 +2,6 @@ import { expect, test } from 'vitest'
 import {
   artefactLie,
   jetonsDuTour,
-  lireChoix,
   lireEntrees,
   texteTape,
   type Element,
@@ -80,104 +79,6 @@ test('texteTape : commandes et rappels', () => {
     '/clear'
   )
   expect(texteTape('<system-reminder>x</system-reminder>\nBonjour')).toBe('Bonjour')
-})
-
-test('lireChoix : le texte et les options, sans le reste de l’écran', () => {
-  const ecran = [
-    '1. une liste',
-    '2. ailleurs',
-    '────────────────────',
-    ' Bash command',
-    '   npm test',
-    '',
-    ' Do you want to proceed?',
-    ' ❯ 1. Yes',
-    '   2. No, and tell Claude what to do',
-    '',
-    ' Esc to cancel'
-  ].join('\n')
-  expect(lireChoix(ecran)).toEqual({
-    texte: ' Bash command\n   npm test\n\n Do you want to proceed?',
-    options: [
-      { touche: '1', libelle: 'Yes' },
-      { touche: '2', libelle: 'No, and tell Claude what to do' }
-    ]
-  })
-})
-
-test('lireChoix : rien sans curseur ; des cases à cocher', () => {
-  expect(lireChoix('1. a\n2. b')).toBeNull()
-  expect(
-    lireChoix(
-      '❯ 1. [✔] Pomme\n  2. [ ] Poire\n  3. [ ] Type something\n     Submit\n────────────\n  4. Chat about this'
-    )
-  ).toMatchObject({
-    cases: true,
-    options: [
-      { touche: '1', libelle: 'Pomme', coche: true },
-      { touche: '2', libelle: 'Poire', coche: false }
-    ]
-  })
-})
-
-test('lireChoix : confiance d’un dossier, sans numéros', () => {
-  const ecran = [
-    '─'.repeat(40),
-    ' Accessing workspace:',
-    '',
-    ' Security guide',
-    '',
-    ' ❯ No, exit',
-    '   Yes, I trust this folder',
-    '',
-    ' Enter to confirm · Esc to cancel'
-  ].join('\n')
-  expect(lireChoix(ecran)).toEqual({
-    texte: ' Accessing workspace:\n\n Security guide',
-    options: [
-      { touche: '1', libelle: 'No, exit' },
-      { touche: '2', libelle: 'Yes, I trust this folder' }
-    ],
-    curseur: 0
-  })
-  expect(lireChoix(ecran.replace('Enter to confirm', 'Autre'))).toBeNull()
-})
-
-// Écran réel de Claude Code 2.1.335 (autorisation de Bash).
-test('lireChoix : autorisation réelle, commande entre pointillés et option sur deux lignes', () => {
-  const ecran = [
-    '⏺ Creating essai.txt then waiting 3 seconds',
-    '  ⎿  $ touch essai.txt && sleep 3',
-    '',
-    '─'.repeat(114),
-    ' Bash command',
-    ' Create essai.txt then wait 3 seconds',
-    '╌'.repeat(114),
-    ' touch essai.txt && sleep 3',
-    '╌'.repeat(114),
-    ' Do you want to proceed?',
-    ' ❯ 1. Yes',
-    '   2. Yes, and always allow access to',
-    '      /private/var/folders/jj/8jn6ns855696s7j811pjxt3c0000gn/T/berger-essai-agent-XQanjO from this project',
-    '   3. Yes, and switch to auto mode',
-    '   4. No',
-    '',
-    ' Esc to cancel · Tab to amend · ctrl+x r to report unwanted prompt'
-  ].join('\n')
-  expect(lireChoix(ecran)).toEqual({
-    texte:
-      ' Bash command\n Create essai.txt then wait 3 seconds\n\n touch essai.txt && sleep 3\n\n Do you want to proceed?',
-    options: [
-      { touche: '1', libelle: 'Yes' },
-      {
-        touche: '2',
-        libelle:
-          'Yes, and always allow access to /private/var/folders/jj/8jn6ns855696s7j811pjxt3c0000gn/T/berger-essai-agent-XQanjO from this project'
-      },
-      { touche: '3', libelle: 'Yes, and switch to auto mode' },
-      { touche: '4', libelle: 'No' }
-    ]
-  })
 })
 
 test('un message avec image mis en attente : son texte seul, et l’image comptée', () => {
@@ -319,33 +220,6 @@ test('jetonsDuTour : chaque réponse comptée une fois, remis à zéro par un me
   expect(jetonsDuTour(suivi)).toBe(17)
   lireEntrees(m, [l({ type: 'user', uuid: 'd', message: { content: 'Salut' } })], { suivi })
   expect(jetonsDuTour(suivi)).toBe(0)
-})
-
-test('lireChoix : une question avec descriptions et une réponse libre', () => {
-  const ecran = [
-    '─'.repeat(120),
-    ' ☐ Couleur',
-    'Quelle est ta couleur préférée ?',
-    '❯ 1. Bleu',
-    '     Une couleur calme et stable,',
-    '     souvent associée à la confiance.',
-    '  2. Vert',
-    '     Une couleur naturelle.',
-    '  3. Type something.',
-    '─'.repeat(120),
-    '  4. Chat about this',
-    'Enter to select · ↑/↓ to navigate · Esc to cancel'
-  ].join('\n')
-  expect(lireChoix(ecran)?.options).toEqual([
-    {
-      touche: '1',
-      libelle: 'Bleu',
-      detail: 'Une couleur calme et stable, souvent associée à la confiance.'
-    },
-    { touche: '2', libelle: 'Vert', detail: 'Une couleur naturelle.' },
-    { touche: '3', libelle: 'Type something.', libre: true },
-    { touche: '4', libelle: 'Chat about this' }
-  ])
 })
 
 test('artefactLie : le dernier artefact publié, son titre gardé à la republication', () => {
