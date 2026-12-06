@@ -1,5 +1,7 @@
 // Le retour en arrière d'un panneau d'agent (double Échap de Claude Code) : le point de
 // coupure dans le journal, et ce que dit la carte qui propose le retour.
+import { decouperMessage } from './agent-fichiers'
+import { echapperChemin } from './depot'
 
 // La forme de `RewindFilesResult` de l'Agent SDK.
 export type ApercuRetour = {
@@ -42,11 +44,17 @@ export function choixRetour(
   ]
 }
 
-// « 3 fichiers modifiés depuis (+12 −40) » ; aussi pour la note après « Restaurer le code ».
-export function modifies(a: ApercuRetour): string {
+const lignes = (a: ApercuRetour): string => `(+${a.insertions ?? 0} −${a.deletions ?? 0})`
+
+// « 3 fichiers modifiés depuis (+12 −40) ».
+function modifies(a: ApercuRetour): string {
   const n = a.filesChanged?.length ?? 0
-  return `${n} fichier${n > 1 ? 's' : ''} modifié${n > 1 ? 's' : ''} depuis (+${a.insertions ?? 0} −${a.deletions ?? 0})`
+  return `${n} fichier${n > 1 ? 's' : ''} modifié${n > 1 ? 's' : ''} depuis ${lignes(a)}`
 }
+
+// La note du fil après « Restaurer le code » (d'après l'aperçu : le vrai retour ne le dit pas).
+export const noteRestaures = (a: ApercuRetour): string =>
+  `Fichiers restaurés : ${a.filesChanged?.length ?? 0} ${lignes(a)}`
 
 export function resumeRetour(
   texte: string,
@@ -60,7 +68,46 @@ export function resumeRetour(
   return { titre, detail: modifies(a!) }
 }
 
+// L'erreur de l'hôte quand Claude refuse le point de coupure.
+export const REFUS_COUPURE = 'Claude a refusé de revenir à ce message.'
+
 // Claude refuse le point de coupure : la conversation reste telle quelle, sans nouvel essai
 // (le refus est le même à chaque fois).
 export const estRefusCoupure = (message: string): boolean =>
   message.includes('Resume rejected by --resume-drops-turn:')
+
+// Le message choisi, remis dans le champ après le retour de la conversation : ses fichiers
+// joints (les chemins de tête) à part, le reste en texte. Une image collée sans chemin
+// (`[Image #1]`) ne se retrouve pas.
+export function brouillonDuMessage(texte: string): { texte: string; chemins: string[] } {
+  const { fichiers, morceaux } = decouperMessage(texte)
+  const reste = morceaux
+    .map((m) => (typeof m === 'string' ? m : echapperChemin(m.chemin)))
+    .join('')
+    .replace(/\[Image #\d+\]/g, '')
+    .trim()
+  return { texte: reste, chemins: fichiers }
+}
+
+// Une conversation coupée que Claude n'a pas encore copiée (il ne l'écrit qu'au premier
+// message) : la vue lit l'ancienne jusqu'au point de coupure compris, rien après.
+// `atteinte` : le point a déjà été lu (lectures précédentes du même journal).
+export function couperLignes(
+  lignes: string[],
+  coupe: string | null,
+  atteinte: boolean
+): { lignes: string[]; atteinte: boolean } {
+  if (!coupe) return { lignes, atteinte }
+  if (atteinte) return { lignes: [], atteinte }
+  const marque = `"uuid":"${coupe}"`
+  const i = lignes.findIndex((l) => l.includes(marque) && uuidDe(l) === coupe)
+  return i < 0 ? { lignes, atteinte: false } : { lignes: lignes.slice(0, i + 1), atteinte: true }
+}
+
+function uuidDe(ligne: string): unknown {
+  try {
+    return (JSON.parse(ligne) as { uuid?: unknown } | null)?.uuid
+  } catch {
+    return undefined
+  }
+}

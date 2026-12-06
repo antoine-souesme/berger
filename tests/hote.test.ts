@@ -545,6 +545,7 @@ test('refus de coupure (résultat) : rouvert sans coupure, erreur dite', async (
   expect(sdk.requetes[2].options.resumeSessionAt).toBeUndefined()
   expect(sdk.requetes[2].options.forkSession).toBeUndefined()
   expect(hote.etat().session).toBe('s-1')
+  expect(hote.etat().coupe).toBeNull()
   expect(hote.etat().erreur).toBe('Claude a refusé de revenir à ce message.')
   await new Promise((ok) => setTimeout(ok, 20))
   expect(sdk.requetes).toHaveLength(3) // jamais de nouvel essai
@@ -560,4 +561,34 @@ test('refus de coupure (exception) : rouvert sans coupure', async () => {
   expect(sdk.requetes[2].options.resume).toBe('s-1')
   expect(sdk.requetes[2].options.resumeSessionAt).toBeUndefined()
   expect(hote.etat().erreur).toBe('Claude a refusé de revenir à ce message.')
+})
+
+test('retour de la conversation : la coupure est dans l’état jusqu’à la copie', async () => {
+  const { hote, sdk, r } = monter()
+  r().emettre(init('s-1'))
+  await vi.waitFor(() => expect(hote.etat().session).toBe('s-1'))
+  expect(hote.etat().coupe).toBeNull()
+  await hote.ordre({ n: 1, type: 'retour-conversation', point: 'u2' })
+  expect(hote.etat()).toMatchObject({ session: 's-1', coupe: 'u2' })
+  // Relancé avant tout message : la même coupure.
+  await hote.ordre({ n: 2, type: 'relancer' })
+  expect(sdk.requetes[2].options).toMatchObject({ resume: 's-1', resumeSessionAt: 'u2' })
+  expect(hote.etat().coupe).toBe('u2')
+  r().emettre(init('s-2'))
+  await vi.waitFor(() => expect(hote.etat().session).toBe('s-2'))
+  expect(hote.etat().coupe).toBeNull()
+  await hote.ordre({ n: 3, type: 'relancer' })
+  expect(sdk.requetes[3].options.resume).toBe('s-2')
+  expect(sdk.requetes[3].options.resumeSessionAt).toBeUndefined()
+})
+
+test('retour puis /resume ailleurs : plus de coupure', async () => {
+  const { hote, sdk, r } = monter()
+  r().emettre(init('s-1'))
+  await vi.waitFor(() => expect(hote.etat().session).toBe('s-1'))
+  await hote.ordre({ n: 1, type: 'retour-conversation', point: 'u2' })
+  await hote.ordre({ n: 2, type: 'reprendre', session: 's-9' })
+  expect(hote.etat().coupe).toBeNull()
+  await hote.ordre({ n: 3, type: 'reprendre', session: 's-1' })
+  expect(sdk.requetes[3].options.resumeSessionAt).toBeUndefined()
 })

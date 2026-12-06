@@ -1,5 +1,13 @@
 import { expect, test } from 'vitest'
-import { choixRetour, estRefusCoupure, pointDeRetour, resumeRetour } from '../src/shared/retour'
+import {
+  brouillonDuMessage,
+  choixRetour,
+  couperLignes,
+  noteRestaures,
+  estRefusCoupure,
+  pointDeRetour,
+  resumeRetour
+} from '../src/shared/retour'
 
 const journal = [
   { type: 'user', uuid: 'u1', parentUuid: null },
@@ -76,4 +84,26 @@ test('estRefusCoupure', () => {
   expect(estRefusCoupure('Resume rejected by --resume-drops-turn: x')).toBe(true)
   expect(estRefusCoupure('Erreur : Resume rejected by --resume-drops-turn: x')).toBe(true)
   expect(estRefusCoupure('autre chose')).toBe(false)
+})
+
+test('brouillonDuMessage : fichiers joints à part, texte remis', () => {
+  expect(brouillonDuMessage('/a/b/c.png /a/d\\ e.txt Regarde /x/y/z.ts, puis [Image #1]')).toEqual({
+    texte: 'Regarde /x/y/z.ts, puis',
+    chemins: ['/a/b/c.png', '/a/d e.txt']
+  })
+  expect(brouillonDuMessage('Corrige le test')).toEqual({ texte: 'Corrige le test', chemins: [] })
+})
+
+test('couperLignes : jusqu’au point compris, rien après', () => {
+  const l = journal.map((e) => JSON.stringify(e))
+  expect(couperLignes(l, 'u2', false)).toEqual({ lignes: l.slice(0, 2), atteinte: true })
+  expect(couperLignes(l.slice(0, 1), 'u2', false)).toEqual({ lignes: l.slice(0, 1), atteinte: false })
+  expect(couperLignes(l.slice(2), 'u2', true)).toEqual({ lignes: [], atteinte: true })
+  expect(couperLignes(l, null, false)).toEqual({ lignes: l, atteinte: false })
+})
+
+test('noteRestaures', () => {
+  expect(
+    noteRestaures({ canRewind: true, filesChanged: ['a', 'b', 'c'], insertions: 12, deletions: 40 })
+  ).toBe('Fichiers restaurés : 3 (+12 −40)')
 })

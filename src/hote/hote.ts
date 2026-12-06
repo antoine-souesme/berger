@@ -13,7 +13,7 @@ import type {
 import { demandeDe, resultatDe } from '../shared/demandes'
 import { DIRECT_VIDE, appliquerDirect, type Direct } from '../shared/direct'
 import { versionDuLien } from '../shared/maj-claude'
-import { estRefusCoupure } from '../shared/retour'
+import { REFUS_COUPURE, estRefusCoupure } from '../shared/retour'
 import { effortDesReglages, effortDuHook, modeleDeDepart } from '../shared/reglages-claude'
 import {
   MODES_HOTE,
@@ -100,8 +100,6 @@ function jauge(utilisation: number | undefined, remise: number | undefined): Jau
   return { pct, remise: r }
 }
 
-const REFUS_COUPURE = 'Claude a refusé de revenir à ce message.'
-
 const message = (e: unknown): string =>
   (e instanceof Error ? e.message : String(e)).trim() || 'Erreur inconnue.'
 
@@ -122,7 +120,8 @@ export function creerHote(o: OptionsHote): Hote {
     erreur: null,
     version: null,
     debut: null,
-    abonnement: null
+    abonnement: null,
+    coupe: null
   }
   const ecouteurs = new Set<(e: EtatHote) => void>()
   const ecouteursDirect = new Set<(d: Direct) => void>()
@@ -147,6 +146,8 @@ export function creerHote(o: OptionsHote): Hote {
   // Une conversation coupée (retour en arrière) : si Claude refuse la coupure, on rouvre
   // celle-ci, entière (génération de la requête coupée, session d'avant).
   let coupure: { g: number; session: string } | null = null
+  // La coupure tant que Claude n'a pas annoncé la copie : une relance la refait.
+  let aCouper: { session: string; point: string } | null = null
 
   const copie = (): EtatHote => structuredClone(etat)
   function diffuser(): void {
@@ -230,6 +231,7 @@ export function creerHote(o: OptionsHote): Hote {
     if (!coupure || coupure.g !== g || !estRefusCoupure(texte)) return false
     const session = coupure.session
     coupure = null
+    aCouper = null
     o.trace?.(`rewind refused, resuming ${session}`)
     fermerRequete()
     ouvrir(session)
@@ -249,6 +251,9 @@ export function creerHote(o: OptionsHote): Hote {
         if (m.subtype === 'init') {
           lance = true
           etat.session = m.session_id
+          // La copie coupée existe : c'est elle que Claude continue.
+          aCouper = null
+          etat.coupe = null
           etat.modele = m.model
           etat.version = m.claude_code_version ?? etat.version
           duTerminal = new Set(m.terminal_slash_commands ?? [])
@@ -343,7 +348,11 @@ export function creerHote(o: OptionsHote): Hote {
   // `coupe` : la conversation `reprendre` est copiée et coupée après cette entrée du journal.
   function ouvrir(reprendre: string | null, coupe?: string): void {
     const g = ++generation
+    if (reprendre && coupe) aCouper = { session: reprendre, point: coupe }
+    else if (aCouper && aCouper.session === reprendre) coupe = aCouper.point
+    else aCouper = null
     coupure = coupe && reprendre ? { g, session: reprendre } : null
+    etat.coupe = coupure ? coupe! : null
     file = fileEntree()
     stderr = ''
     etat.session = reprendre

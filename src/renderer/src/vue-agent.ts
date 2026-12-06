@@ -53,6 +53,8 @@ import { copierSelection } from './terminal'
 import { creerTexteDirect, type TexteDirect } from './agent-direct'
 import { dureeOutil, libelleEssai, type Direct } from '../../shared/direct'
 import { notifier } from './notifications'
+import { creerRetour, type Retour } from './agent-retour'
+import { REFUS_COUPURE } from '../../shared/retour'
 
 // Un message envoyé que Claude n'a pas encore pris. Ses fichiers : le journal
 // peut les montrer autrement que leurs chemins (`[Image #1]`).
@@ -107,6 +109,7 @@ type Vue = {
   epingle: Epingle
   travaille: boolean | null // l'état vu par les tours
   texteDirect: TexteDirect // le texte que Claude écrit, en attendant le journal
+  retour: Retour // revenir à un de ses messages (double Échap)
 }
 
 const vues = new Map<string, Vue>()
@@ -418,6 +421,9 @@ function recevoir(v: Vue, adresse: string, m: EnvoiAgent): void {
   v.suggestionHote = m.suggestion
   v.el.classList.toggle('lecture-seule', m.pilote === 'lecture')
   majBandeau(v, adresse, m)
+  // Claude a refusé de couper la conversation : une bulle le dit, en plus de l'erreur.
+  if (m.pilote === 'hote' && m.erreur === REFUS_COUPURE && v.erreurHote.textContent !== m.erreur)
+    notifier('retour', 'Retour en arrière impossible', m.erreur)
   // L'erreur de l'hôte reste au-dessus du champ tant qu'il la donne.
   v.erreurHote.textContent = m.pilote === 'hote' ? (m.erreur ?? '') : ''
   v.erreurHote.hidden = !v.erreurHote.textContent
@@ -501,6 +507,7 @@ function recevoir(v: Vue, adresse: string, m: EnvoiAgent): void {
       else if (!bulle) v.fil.append(n)
     }
     remplir(n, e)
+    if (peutRevenir(e)) v.retour.bouton(n, e.id, e.texte)
     v.elements.set(e.id, e)
     if (e.type === 'outil') {
       if (neuf) rangerOutil(n, e, v.elements)
@@ -1006,6 +1013,15 @@ const majAnimations = (v: Vue): void => {
   )
 }
 
+// Les messages d'Antoine où l'on peut revenir : pas les commandes (`/…`, `!`).
+const peutRevenir = (e: Element): e is Extract<Element, { type: 'moi' }> =>
+  e.type === 'moi' && e.commande === null && !e.id.endsWith('-commande') && !!e.texte.trim()
+
+function dernierMessage(v: Vue): { id: string; texte: string } | null {
+  const e = [...v.elements.values()].filter(peutRevenir).at(-1)
+  return e ? { id: e.id, texte: e.texte } : null
+}
+
 function creer(adresse: string): Vue {
   const racine = el('div', 'vue-agent')
   racine.tabIndex = -1
@@ -1072,7 +1088,26 @@ function creer(adresse: string): Vue {
         if (premiere) v.fil.insertBefore(n, premiere)
         else v.fil.append(n)
       }
-    )
+    ),
+    retour: creerRetour({
+      adresse,
+      pied,
+      occupe: () =>
+        v.pilote !== 'hote' ||
+        v.travailleHote ||
+        v.choix !== null ||
+        relances.has(adresse) ||
+        enCours(adresse),
+      poserBrouillon: (b) => {
+        poserBrouillon(v, b)
+        v.saisie.focus()
+      },
+      noter: (texte) => {
+        v.fil.append(el('div', 'agent-note', texte))
+        v.bas = true
+        descendre(v)
+      }
+    })
   }
   // Seul un geste d'Antoine décroche le fil du bas. Fenêtre derrière une autre ou
   // ralentie, une glissade peut s'arrêter à mi-chemin : le fil suit quand même.
@@ -1152,9 +1187,23 @@ function creer(adresse: string): Vue {
       saisie.dispatchEvent(new Event('input'))
       return
     }
+    // Double Échap dans le champ vide : revenir à son dernier message.
+    if (ev.key === 'Escape' && !ev.isComposing && !ev.metaKey && !ev.altKey && !ev.ctrlKey) {
+      if (v.retour.echap(!saisie.value && !v.joints.chemins().length, () => dernierMessage(v))) {
+        ev.preventDefault()
+        ev.stopPropagation()
+      }
+      return
+    }
     if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return
     ev.preventDefault()
     void envoyerMessage(v, adresse)
+  })
+  // La carte du retour se ferme par Échap, où que soit le clavier dans la vue.
+  racine.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape' || ev.defaultPrevented || !v.retour.ouvert()) return
+    ev.preventDefault()
+    v.retour.fermer()
   })
   // ⌃⌥↑ et ⌃⌥↓ : le message précédent ou suivant (⌥⌘ change de panneau).
   racine.addEventListener('keydown', (ev) => {

@@ -47,6 +47,10 @@ export type EtatHote = {
   version: string | null // version de Claude Code lancée
   debut: number | null // lancement du processus de Claude (ms) : les commandes de fond d'avant sont mortes
   abonnement: string | null // l'abonnement du compte (« Claude Max »…), donné au lancement
+  // Retour en arrière : la conversation `session` est coupée après cette entrée du journal.
+  // Claude n'écrit la copie coupée qu'au premier message ; d'ici là, la vue lit l'ancienne
+  // jusqu'à ce point.
+  coupe: string | null
 }
 
 export type Reponse =

@@ -19,6 +19,7 @@ import {
   reglesDe
 } from './agent-reprise'
 import { imagesAEnvoyer } from '../shared/agent-fichiers'
+import { couperLignes, pointDeRetour, type ApercuRetour, type QuoiRetour } from '../shared/retour'
 import { GENRES, PORTEES, type Genre, type Portee } from '../shared/permissions'
 import { listerCommandes } from './commandes'
 import { INTEGREES, commandesDeHote, reunir } from '../shared/commandes'
@@ -50,6 +51,7 @@ type Suivi = {
   journal: SuiviJournal
   premier: boolean
   reveil: (() => void) | null // relève tout de suite (le Claude du panneau a changé)
+  coupeAtteinte: boolean // le point de coupure a été lu : rien après lui
 }
 
 // `dossier` : celui du compte ; `travail` : celui de la conversation ; `debut` :
@@ -60,6 +62,7 @@ type SessionLue = {
   travail: string | null
   version: string | null
   debut: number | null
+  coupe?: string | null // retour en arrière : lue jusqu'à cette entrée (`EtatHote.coupe`)
 }
 
 const RYTHME = 600
@@ -212,7 +215,8 @@ const sessionDeHote = (e: EtatHote): SessionLue | null =>
         id: e.session,
         travail: e.dossier,
         version: e.version,
-        debut: e.debut
+        debut: e.debut,
+        coupe: e.coupe
       }
     : null
 
@@ -274,7 +278,9 @@ export function brancherAgent(
     const etatHote = agents.etat(panneau)
     const session = sessionDuPanneau(panneau)
     let remise = s.premier
-    const cle = session ? `${session.dossier}/${session.id}` : null
+    const cle = session
+      ? `${session.dossier}/${session.id}${session.coupe ? `#${session.coupe}` : ''}`
+      : null
     // Autre session (`/clear`, `/resume`, Claude relancé) : on repart de zéro.
     if (cle !== s.session || s.premier) {
       Object.assign(s, {
@@ -282,15 +288,20 @@ export function brancherAgent(
         fichier: null,
         position: 0,
         reste: Buffer.alloc(0),
-        journal: { dernier: 0 }
+        journal: { dernier: 0 },
+        coupeAtteinte: false
       })
       s.elements.clear()
       remise = true
     }
     if (session && !s.fichier) s.fichier = await journalDe(session)
-    let elements = s.fichier
-      ? lireEntrees(s.elements, await nouvellesLignes(s), { suivi: s.journal })
-      : []
+    let lignes: string[] = []
+    if (s.fichier) {
+      const c = couperLignes(await nouvellesLignes(s), session?.coupe ?? null, s.coupeAtteinte)
+      s.coupeAtteinte = c.atteinte
+      lignes = c.lignes
+    }
+    let elements = s.fichier ? lireEntrees(s.elements, lignes, { suivi: s.journal }) : []
     if (remise) elements = [...s.elements.values()].slice(-ELEMENTS_MAX)
     const jetons = jetonsDuTour(s.journal)
     const artefact = artefactLie(s.journal)
@@ -368,7 +379,8 @@ export function brancherAgent(
       elements: new Map(),
       journal: { dernier: 0 },
       premier: true,
-      reveil: null
+      reveil: null,
+      coupeAtteinte: false
     }
     suivis.set(adresse, s)
     void boucle(adresse, s)
@@ -594,6 +606,50 @@ export function brancherAgent(
   ipcMain.handle('berger:agent-nouvelle', (_e, { adresse }) =>
     repondre(() => ordre(adresse, { type: 'nouvelle' }))
   )
+  // Retour en arrière (double Échap) : ce que les fichiers deviendraient, puis le retour.
+  const estUuid = (m: unknown): m is string => typeof m === 'string' && /^[\w-]+$/.test(m)
+  ipcMain.handle('berger:agent-retour-apercu', async (_e, { adresse, message }) => {
+    try {
+      if (!estUuid(message)) throw new Error('Message inconnu.')
+      return { ok: true, valeur: await ordre(adresse, { type: 'apercu-retour', message }) }
+    } catch (e) {
+      return { erreur: (e as Error).message }
+    }
+  })
+  // Le point de coupure : l'entrée du journal juste avant le message (null : le premier).
+  const pointDuJournal = async (adresse: string, message: string): Promise<string | null> => {
+    const s = sessionIci(adresse)
+    const journal = s.id ? await journalDe(s) : null
+    if (!journal) throw new Error('Conversation introuvable.')
+    const lignes = (await readFile(journal, 'utf8')).split('\n').flatMap((l) => {
+      try {
+        return [JSON.parse(l) as unknown]
+      } catch {
+        return []
+      }
+    })
+    if (!lignes.some((l) => (l as { uuid?: unknown } | null)?.uuid === message))
+      throw new Error('Ce message n’est plus dans la conversation.')
+    return pointDeRetour(lignes, message)
+  }
+  ipcMain.handle('berger:agent-retour', async (_e, { adresse, message, quoi }) => {
+    try {
+      if (!estUuid(message) || !['les-deux', 'conversation', 'code'].includes(quoi))
+        throw new Error('Demande inconnue.')
+      const q = quoi as QuoiRetour
+      // Le point d'abord : rien n'est touché si le message n'est plus là.
+      const point = q === 'code' ? null : await pointDuJournal(adresse, message)
+      let valeur: ApercuRetour | undefined
+      if (q !== 'conversation') {
+        valeur = (await ordre(adresse, { type: 'retour-code', message })) as ApercuRetour
+        if (!valeur?.canRewind) throw new Error(valeur?.error || 'Les fichiers n’ont pas pu revenir.')
+      }
+      if (q !== 'code') await ordre(adresse, { type: 'retour-conversation', point })
+      return { ok: true, valeur }
+    } catch (e) {
+      return { erreur: (e as Error).message }
+    }
+  })
   // `/permissions` : les règles des trois fichiers de réglages de la session.
   const travailDe = (s: SessionLue): string => {
     if (!s.travail) throw new Error('Dossier de la session introuvable.')

@@ -62,6 +62,43 @@
 .agent-moi.en-attente {
   opacity: 0.55;
 }
+/* « Revenir ici » : au survol d'un message d'Antoine, à sa gauche (panneau piloté ici). */
+.agent-moi {
+  position: relative;
+}
+.agent-retour-bouton {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 6px);
+  display: flex;
+  padding: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--gris-clair);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: opacity 0.15s ease;
+}
+.agent-moi:hover > .agent-retour-bouton,
+.agent-retour-bouton:focus-visible {
+  opacity: 1;
+}
+.agent-retour-bouton:hover {
+  background: var(--survol);
+  color: var(--vif);
+}
+.agent-retour-bouton[aria-disabled='true'] {
+  cursor: default;
+}
+.agent-retour-bouton[aria-disabled='true']:hover {
+  background: none;
+  color: var(--gris-clair);
+}
+.vue-agent:not([data-pilote='hote']) .agent-retour-bouton {
+  display: none;
+}
 /* Fichiers joints d'un message envoyé : vignettes cliquables au-dessus du texte. */
 .agent-moi-fichiers {
   display: flex;
@@ -392,6 +429,14 @@
   margin: 2px 0 4px;
   color: var(--vif);
   white-space: pre-wrap;
+}
+/* La carte du retour en arrière : rien de dangereux tant qu'on n'a pas choisi. */
+.agent-choix.retour {
+  border-color: var(--clavier);
+}
+.agent-retour-detail {
+  margin-bottom: 4px;
+  color: var(--gris-clair);
 }
 .agent-option {
   display: flex;
