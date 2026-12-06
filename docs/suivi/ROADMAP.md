@@ -124,3 +124,9 @@ du 3 décembre 2026). Bilan : `docs/notes/bilan-vue-agent.md`.
   `docs/notes/bilan-vue-agent-sdk.md`) : Claude est lancé par l'hôte de Berger dans
   le terminal du panneau ; autorisations, questions, fin de plan, modèle, effort et
   mode se règlent dans la vue, sans lecture d'écran. Branche `feature/vue-agent-sdk`.
+- Panneau d'agent sans terminal (spec
+  `docs/superpowers/specs/2026-12-06-panneau-agent-design.md`, bilan
+  `docs/notes/bilan-panneau-agent.md`) : chaque panneau neuf propose « Terminal » ou
+  « Agent » ; un panneau d'agent est piloté par Berger lui-même, sans terminal, et un
+  Claude Code lancé dans un terminal retrouve la vue d'avant (lecture de l'écran, frappe).
+  Branche `feature/panneau-agent`.

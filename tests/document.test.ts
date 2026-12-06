@@ -9,7 +9,7 @@ import {
   terminauxRetires,
   type Action
 } from '../src/shared/document'
-import { MOD_NOUVEAU } from '../src/shared/panneau-agent'
+import { MOD_AGENT, MOD_NOUVEAU } from '../src/shared/panneau-agent'
 import { terminauxDeLArbre } from '../src/shared/spaces'
 
 test('onglet.nouveau ajoute un onglet sans nom à la fin du space', () => {
@@ -374,4 +374,44 @@ test('panneau.contenu : le bloc est retrouvé même déplacé dans un autre ongl
     contenu: { terminal: 't9' }
   }) as any
   expect(terminauxDeLArbre(d.spaces[0].tabs[1].root)).toEqual(['t99', 't9'])
+})
+
+test('panneau.contenu : un panneau d’agent donne son dossier au space qui n’en a pas', () => {
+  const props = { compte: '/h/.claude', dossier: '/a/projet', session: null, berger: 'Berger' }
+  const neuf = appliquer(doc, {
+    type: 'space.nouveau',
+    space: 'spN',
+    onglet: 'tbN',
+    panneau: 'pN',
+    contenu: { terminal: 'tX' }
+  }) as any
+  expect(neuf.spaces.find((s: any) => s.id === 'spN').folder).toBeUndefined()
+  const d = appliquer(neuf, {
+    type: 'panneau.contenu',
+    space: 'spN',
+    onglet: 'tbN',
+    panneau: 'pN',
+    contenu: { mod: MOD_AGENT, props }
+  }) as any
+  expect(d.spaces.find((s: any) => s.id === 'spN').folder).toBe('/a/projet')
+  // Un space qui a déjà son dossier le garde.
+  const autre = appliquer(doc, {
+    type: 'panneau.contenu',
+    space: 'sp1',
+    onglet: 'tb2',
+    panneau: 'p3',
+    contenu: { mod: MOD_AGENT, props }
+  }) as any
+  expect(autre.spaces[0].folder).toBe('/x/oovrage')
+})
+
+test('space.nouveau : le space prend le dossier de son écran de choix', () => {
+  const d = appliquer(doc, {
+    type: 'space.nouveau',
+    space: 'spN',
+    onglet: 'tbN',
+    panneau: 'pN',
+    contenu: { mod: MOD_NOUVEAU, props: { dossier: '/h/projet' } }
+  }) as any
+  expect(d.spaces.find((s: any) => s.id === 'spN').folder).toBe('/h/projet')
 })

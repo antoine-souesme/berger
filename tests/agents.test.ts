@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import doc from './fixtures/herdr-app.json'
 import { agentVoisin, duree, listeAgents, type LigneAgent } from '../src/shared/agents'
 import { construireVue, type TerminalCore } from '../src/shared/spaces'
+import { MOD_AGENT, terminalDePanneau } from '../src/shared/panneau-agent'
 
 // Le document de test : sp1 (tb1 : t2b | t2c ; tb2 : t99), sp2 « Front » (tb3 : t3).
 const t = (address: string, plus: Partial<TerminalCore> = {}): TerminalCore => ({
@@ -150,4 +151,37 @@ test('duree', () => {
   expect(duree(3 * 3_600_000)).toBe('3h')
   expect(duree(50 * 3_600_000)).toBe('2j')
   expect(duree(-5)).toBe('<1m')
+})
+
+test('un panneau d’agent est dans la liste, à sa place', () => {
+  const props = { compte: '/h/.claude', dossier: '/x/p', session: null, berger: 'Berger' }
+  const d = {
+    spaces: [
+      {
+        id: 'spA',
+        name: '',
+        tabs: [
+          {
+            id: 'tbA',
+            name: '',
+            root: {
+              type: 'row',
+              id: 'tbA',
+              children: [{ type: 'block', id: 'pA', content: { mod: MOD_AGENT, props } }]
+            }
+          }
+        ]
+      }
+    ]
+  }
+  const agent = terminalDePanneau(
+    { space: 'spA', onglet: 'tbA', panneau: 'pA', props },
+    null,
+    null,
+    0
+  )
+  const l = listeAgents(construireVue(d, [agent], ''), ['spA'], 'spaces')
+  expect(l.map((x) => [x.cle, x.place])).toEqual([
+    ['agent:pA', { space: 'spA', onglet: 'tbA', panneau: 'pA', adresse: 'agent:pA' }]
+  ])
 })

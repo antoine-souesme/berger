@@ -72,7 +72,12 @@ export function ecranDeChoix(place: Place, dossier: string): HTMLElement {
     }
   }
 
-  const bouton = (nom: string, texte: string, titreBulle: string, faire: () => void) => {
+  const bouton = (
+    nom: string,
+    texte: string,
+    titreBulle: string,
+    faire: () => void
+  ): HTMLButtonElement => {
     const b = document.createElement('button')
     b.type = 'button'
     b.title = titreBulle

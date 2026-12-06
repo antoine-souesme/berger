@@ -12,7 +12,7 @@ import {
   type Noeud,
   type Sens
 } from './arbre'
-import type { Contenu } from './panneau-agent'
+import { lirePanneau, type Contenu } from './panneau-agent'
 
 export type Action =
   | { type: 'onglet.nouveau'; space: string; onglet: string; panneau: string; contenu: Contenu }
@@ -40,6 +40,15 @@ export type Action =
 type OngletDoc = { id: string; name?: string; root?: Noeud; [cle: string]: unknown }
 type SpaceDoc = { id: string; name?: string; tabs?: OngletDoc[]; [cle: string]: unknown }
 type Doc = { spaces?: SpaceDoc[]; [cle: string]: unknown }
+
+// Un space sans terminal n'a pas de dossier pour Herdr : celui de l'écran de choix
+// ou du panneau d'agent qui l'ouvre.
+function dossierDuContenu(c: Contenu): { folder: string } | null {
+  const p = lirePanneau(c)
+  if (p.genre === 'nouveau' && p.dossier) return { folder: p.dossier }
+  if (p.genre === 'agent') return { folder: p.props.dossier }
+  return null
+}
 
 export function idHerdr(
   prefixe: 'sp' | 'tb' | 'p' | 's',
@@ -191,6 +200,7 @@ export function appliquer(docBrut: unknown, action: Action): unknown {
         {
           id: action.space,
           name: '',
+          ...dossierDuContenu(action.contenu),
           tabs: [ongletNeuf(action.onglet, action.panneau, action.contenu)]
         }
       ])
@@ -229,8 +239,17 @@ export function appliquer(docBrut: unknown, action: Action): unknown {
         base = changerRacine(base, adopte.space, adopte.onglet, (r) =>
           fermerPanneau(r, adopte.panneau)
         )
-      return changerRacine(base, place.space, place.onglet, (r) =>
+      const fait = changerRacine(base, place.space, place.onglet, (r) =>
         changerContenu(r, action.panneau, action.contenu)
+      )
+      // Un space sans terminal n'a pas de dossier pour Herdr : celui du panneau d'agent.
+      const dossier = dossierDuContenu(action.contenu)
+      if (!dossier) return fait
+      return avecSpaces(
+        fait,
+        (fait.spaces ?? []).map((s) =>
+          s.id === place.space && !s.folder ? { ...s, ...dossier } : s
+        )
       )
     }
     case 'panneau.diviser':
