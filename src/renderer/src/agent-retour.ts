@@ -99,10 +99,11 @@ export function creerRetour(h: HoteRetour): Retour {
       return echec('Claude travaille.')
     }
     for (const b of c.querySelectorAll('button')) b.disabled = true
-    const r = await window.berger.demander<Reponse<object>>(
-      'berger:agent-retour',
-      { adresse: h.adresse, message: id, quoi }
-    )
+    const r = await window.berger.demander<Reponse<object>>('berger:agent-retour', {
+      adresse: h.adresse,
+      message: id,
+      quoi
+    })
     if (carte === c) fermer()
     if ('erreur' in r) return echec(r.erreur)
     // Le vrai retour ne dit pas ce qu'il a changé : l'aperçu de la carte le dit.

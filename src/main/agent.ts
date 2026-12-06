@@ -642,7 +642,8 @@ export function brancherAgent(
       let valeur: ApercuRetour | undefined
       if (q !== 'conversation') {
         valeur = (await ordre(adresse, { type: 'retour-code', message })) as ApercuRetour
-        if (!valeur?.canRewind) throw new Error(valeur?.error || 'Les fichiers n’ont pas pu revenir.')
+        if (!valeur?.canRewind)
+          throw new Error(valeur?.error || 'Les fichiers n’ont pas pu revenir.')
       }
       if (q !== 'code') await ordre(adresse, { type: 'retour-conversation', point })
       return { ok: true, valeur }

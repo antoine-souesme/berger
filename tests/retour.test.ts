@@ -97,7 +97,10 @@ test('brouillonDuMessage : fichiers joints à part, texte remis', () => {
 test('couperLignes : jusqu’au point compris, rien après', () => {
   const l = journal.map((e) => JSON.stringify(e))
   expect(couperLignes(l, 'u2', false)).toEqual({ lignes: l.slice(0, 2), atteinte: true })
-  expect(couperLignes(l.slice(0, 1), 'u2', false)).toEqual({ lignes: l.slice(0, 1), atteinte: false })
+  expect(couperLignes(l.slice(0, 1), 'u2', false)).toEqual({
+    lignes: l.slice(0, 1),
+    atteinte: false
+  })
   expect(couperLignes(l.slice(2), 'u2', true)).toEqual({ lignes: [], atteinte: true })
   expect(couperLignes(l, null, false)).toEqual({ lignes: l, atteinte: false })
 })

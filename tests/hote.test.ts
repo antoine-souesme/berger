@@ -556,7 +556,9 @@ test('refus de coupure (exception) : rouvert sans coupure', async () => {
   r().emettre(init('s-1'))
   await vi.waitFor(() => expect(hote.etat().session).toBe('s-1'))
   await hote.ordre({ n: 1, type: 'retour-conversation', point: 'u2' })
-  r().echouer(new Error('Claude Code returned an error result: Resume rejected by --resume-drops-turn: x'))
+  r().echouer(
+    new Error('Claude Code returned an error result: Resume rejected by --resume-drops-turn: x')
+  )
   await vi.waitFor(() => expect(sdk.requetes).toHaveLength(3))
   expect(sdk.requetes[2].options.resume).toBe('s-1')
   expect(sdk.requetes[2].options.resumeSessionAt).toBeUndefined()
