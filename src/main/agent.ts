@@ -9,7 +9,13 @@ import { homedir } from 'os'
 import { join } from 'path'
 import type { Coeur } from './coeur'
 import { Hc } from './hc'
-import { lancerClaude, relancerClaude, shellPret, type OuvrirEnvoi, type Session } from './agent-envoi'
+import {
+  lancerClaude,
+  relancerClaude,
+  shellPret,
+  type OuvrirEnvoi,
+  type Session
+} from './agent-envoi'
 import { brancher, type Branchement } from './hote-client'
 import {
   changerRegle,
@@ -282,7 +288,8 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: EnvoiAgent) => void): v
     if (!coeur.requetes) return Promise.reject(new Error('Déconnecté de herdr-core.'))
     return coeur.requetes.requete<T>(methode, params)
   }
-  const fiche = (adresse: string): Promise<Fiche> => requete<Fiche>('terminal.get', { terminal: adresse })
+  const fiche = (adresse: string): Promise<Fiche> =>
+    requete<Fiche>('terminal.get', { terminal: adresse })
 
   const debrancher = (s: Suivi): void => {
     s.hote?.fermer()
@@ -524,7 +531,8 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: EnvoiAgent) => void): v
     repondre(async () => {
       const s = suivis.get(adresse)
       const fond = typeof id === 'string' ? s?.journal.fonds?.[id] : undefined
-      if (!fond || !/\/tasks\/[\w-]+\.output$/.test(fond.sortie)) throw new Error('Commande inconnue.')
+      if (!fond || !/\/tasks\/[\w-]+\.output$/.test(fond.sortie))
+        throw new Error('Commande inconnue.')
       if (s?.hote) {
         await ordre(adresse, { type: 'arreter-fond', tache: id })
         return
@@ -603,7 +611,10 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: EnvoiAgent) => void): v
       const r = await b.ordre({ type: 'quitter' })
       if (!r.ok) throw new Error(r.erreur)
       const c: Compte = { nom: '', dossier: e.compte }
-      await apresLeShell(adresse, commandeHote(c, homedir(), process.execPath, scriptHote(), e.session))
+      await apresLeShell(
+        adresse,
+        commandeHote(c, homedir(), process.execPath, scriptHote(), e.session)
+      )
     })
   )
   // « Ouvrir dans le terminal » : l'hôte s'arrête, le vrai Claude Code reprend la conversation.
@@ -629,7 +640,13 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: EnvoiAgent) => void): v
         sessionDe,
         adresse,
         (s) =>
-          commandeHote({ nom: '', dossier: s.dossier }, homedir(), process.execPath, scriptHote(), s.id),
+          commandeHote(
+            { nom: '', dossier: s.dossier },
+            homedir(),
+            process.execPath,
+            scriptHote(),
+            s.id
+          ),
         ouvrirEnvoi,
         typeof suggestion === 'string' ? suggestion : null
       )
@@ -640,7 +657,16 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: EnvoiAgent) => void): v
     const e = suivis.get(adresse)?.hote?.etat()
     if (e) {
       // `/clear` : pas encore de conversation, mais le compte et le dossier sont là.
-      return sessionDeHote(e) ?? { dossier: e.compte, id: '', travail: e.dossier, version: null, debut: null, statut: null }
+      return (
+        sessionDeHote(e) ?? {
+          dossier: e.compte,
+          id: '',
+          travail: e.dossier,
+          version: null,
+          debut: null,
+          statut: null
+        }
+      )
     }
     const t = await fiche(adresse)
     const s = t.foreground ? await sessionDe(t.foreground.pid) : null

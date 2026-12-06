@@ -116,12 +116,21 @@ export async function lancerClaude(
       'terminal.get',
       { terminal: adresse }
     )
-    if (t.foreground?.argv?.[0]?.split('/').pop() === 'claude' || estHote(t.foreground?.argv)) return
+    const nom = t.foreground?.argv?.[0]?.split('/').pop()
+    if (nom === 'claude' || estHote(t.foreground?.argv)) return
     const { text } = await requete<{ text: string }>('terminal.read', {
       terminal: adresse,
       lines: 0
     })
-    if (!shellLibre(t, text) && !lancementEnCours(text, commande)) throw occupe
+    if (!shellLibre(t, text) && !lancementEnCours(text, commande)) {
+      if (process.env['BERGER_TRACE'])
+        console.error(
+          '[berger] launch check:',
+          JSON.stringify(t.foreground),
+          JSON.stringify(text.slice(-300))
+        )
+      throw occupe
+    }
   }
   await ecrire(ouvrir, verifier, 'terminal.send', { terminal: adresse, text: commande })
 }

@@ -34,14 +34,20 @@ const PERMISSION = {
 }
 
 test('rapport blocked permission', () => {
-  expect(rapport7501('blocked', 'permission')).toBe('\x1b]7501;state=blocked:kind=permission:app=claude\x07')
+  expect(rapport7501('blocked', 'permission')).toBe(
+    '\x1b]7501;state=blocked:kind=permission:app=claude\x07'
+  )
   expect(rapport7501('idle')).toBe('\x1b]7501;state=idle:app=claude\x07')
   expect(rapport7501('clear')).toBe('\x1b]7501;state=clear\x07')
 })
 
 test('msg nettoyé', () => {
-  expect(rapport7501('error', undefined, 'a:b\n')).toBe('\x1b]7501;state=error:msg=a b:app=claude\x07')
-  expect(rapport7501('error', undefined, 'x\x07\x1by')).toBe('\x1b]7501;state=error:msg=x y:app=claude\x07')
+  expect(rapport7501('error', undefined, 'a:b\n')).toBe(
+    '\x1b]7501;state=error:msg=a b:app=claude\x07'
+  )
+  expect(rapport7501('error', undefined, 'x\x07\x1by')).toBe(
+    '\x1b]7501;state=error:msg=x y:app=claude\x07'
+  )
 })
 
 test('etatCoreDe', () => {
@@ -52,28 +58,34 @@ test('etatCoreDe', () => {
 })
 
 test('ligneTitre', () => {
-  expect(ligneTitre(BASE, '/m')).toBe('Vue agent de Berger · compte antoine · ~/dev/x · conversation 1a2b3c4d')
+  expect(ligneTitre(BASE, '/m')).toBe(
+    'Vue agent de Berger · compte antoine · ~/dev/x · conversation 1a2b3c4d'
+  )
   expect(ligneTitre({ ...BASE, compte: '/m/.claude', session: null }, '/m')).toBe(
     'Vue agent de Berger · compte claude · ~/dev/x'
   )
 })
 
 test('ligneEvenement', () => {
-  expect(ligneEvenement(BASE, { ...BASE, demande: PERMISSION })).toBe('Autorisation demandée : Bash')
+  expect(ligneEvenement(BASE, { ...BASE, demande: PERMISSION })).toBe(
+    'Autorisation demandée : Bash'
+  )
   expect(ligneEvenement(BASE, { ...BASE })).toBeNull()
   expect(ligneEvenement(BASE, { ...BASE, travaille: true })).toBe('Message reçu')
   expect(ligneEvenement({ ...BASE, travaille: true }, BASE)).toBe('Fini')
   expect(
     ligneEvenement(BASE, { ...BASE, demande: { id: 'q', genre: 'question', questions: [] } })
   ).toBe('Question posée')
-  expect(ligneEvenement(BASE, { ...BASE, demande: { id: 'p', genre: 'plan', plan: '', modes: [] } })).toBe(
-    'Plan proposé'
-  )
+  expect(
+    ligneEvenement(BASE, { ...BASE, demande: { id: 'p', genre: 'plan', plan: '', modes: [] } })
+  ).toBe('Plan proposé')
   expect(ligneEvenement(BASE, { ...BASE, erreur: 'boum' })).toBe('Erreur : boum')
 })
 
 test('collage entier', () => {
-  expect(lecteurSaisie()('\x1b[200~bonjour\nà toi\x1b[201~')).toEqual([{ type: 'texte', texte: 'bonjour\nà toi' }])
+  expect(lecteurSaisie()('\x1b[200~bonjour\nà toi\x1b[201~')).toEqual([
+    { type: 'texte', texte: 'bonjour\nà toi' }
+  ])
 })
 
 test('texte tapé puis Entrée', () => {

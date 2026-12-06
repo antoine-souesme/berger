@@ -23,7 +23,10 @@ const ETAT: EtatHote = {
   erreur: null
 }
 
-const aFermer: { serveurs: Server[]; branchements: Branchement[] } = { serveurs: [], branchements: [] }
+const aFermer: { serveurs: Server[]; branchements: Branchement[] } = {
+  serveurs: [],
+  branchements: []
+}
 afterEach(() => {
   for (const b of aFermer.branchements.splice(0)) b.fermer()
   for (const s of aFermer.serveurs.splice(0)) s.close()
@@ -42,7 +45,9 @@ function fauxHote(
     const d = decoupeur()
     c.on('data', (m: string) => {
       for (const v of d(m) as { n: number; type: string }[]) {
-        const r = o.repondre ? o.repondre(v) : { type: 'resultat', n: v.n, ok: true, valeur: v.type }
+        const r = o.repondre
+          ? o.repondre(v)
+          : { type: 'resultat', n: v.n, ok: true, valeur: v.type }
         if (r) c.write((typeof r === 'string' ? r : JSON.stringify(r)) + '\n')
       }
     })
@@ -58,7 +63,11 @@ test('premier état reçu', async () => {
   const prise = priseNeuve()
   await fauxHote(prise)
   const vus: EtatHote[] = []
-  const b = brancher(prise, (e) => vus.push(e), () => {})
+  const b = brancher(
+    prise,
+    (e) => vus.push(e),
+    () => {}
+  )
   aFermer.branchements.push(b)
   await vi.waitFor(() => expect(vus).toHaveLength(1))
   expect(b.etat()).toEqual(ETAT)
@@ -82,7 +91,11 @@ test('ordre et réponse appariés par n', async () => {
         .join('\n')
     }
   })
-  const b = brancher(prise, () => {}, () => {})
+  const b = brancher(
+    prise,
+    () => {},
+    () => {}
+  )
   aFermer.branchements.push(b)
   await vi.waitFor(() => expect(b.etat()).not.toBeNull())
   const p1 = b.ordre({ type: 'arreter' })
@@ -97,7 +110,11 @@ test('rebranchement après fermeture du serveur', async () => {
   const h = await fauxHote(prise)
   let fins = 0
   const vus: EtatHote[] = []
-  const b = brancher(prise, (e) => vus.push(e), () => fins++)
+  const b = brancher(
+    prise,
+    (e) => vus.push(e),
+    () => fins++
+  )
   aFermer.branchements.push(b)
   await vi.waitFor(() => expect(vus).toHaveLength(1))
   h.serveur.close()
@@ -110,23 +127,43 @@ test('rebranchement après fermeture du serveur', async () => {
 test('ordre sans réponse rejeté', async () => {
   const prise = priseNeuve()
   await fauxHote(prise, { repondre: () => null })
-  const b = brancher(prise, () => {}, () => {}, 50)
+  const b = brancher(
+    prise,
+    () => {},
+    () => {},
+    50
+  )
   aFermer.branchements.push(b)
   await vi.waitFor(() => expect(b.etat()).not.toBeNull())
-  expect(await b.ordre({ type: 'commandes' })).toEqual({ ok: false, erreur: 'L’hôte ne répond pas.' })
+  expect(await b.ordre({ type: 'commandes' })).toEqual({
+    ok: false,
+    erreur: 'L’hôte ne répond pas.'
+  })
 })
 
 test('ordre sans hôte branché', async () => {
-  const b = brancher(priseNeuve(), () => {}, () => {}, 50)
+  const b = brancher(
+    priseNeuve(),
+    () => {},
+    () => {},
+    50
+  )
   aFermer.branchements.push(b)
-  expect(await b.ordre({ type: 'commandes' })).toEqual({ ok: false, erreur: 'L’hôte ne répond pas.' })
+  expect(await b.ordre({ type: 'commandes' })).toEqual({
+    ok: false,
+    erreur: 'L’hôte ne répond pas.'
+  })
 })
 
 test('version différente', async () => {
   const prise = priseNeuve()
   await fauxHote(prise, { etat: { ...ETAT, protocole: 0 } })
   const vus: EtatHote[] = []
-  const b = brancher(prise, (e) => vus.push(e), () => {})
+  const b = brancher(
+    prise,
+    (e) => vus.push(e),
+    () => {}
+  )
   aFermer.branchements.push(b)
   await vi.waitFor(() => expect(vus).toHaveLength(1))
   expect(vus[0].protocole).toBe(0)

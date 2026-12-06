@@ -45,7 +45,13 @@ export function brancher(
         } else {
           const f = attentes.get(m.n)
           attentes.delete(m.n)
-          f?.(m.ok ? (m.valeur === undefined ? { ok: true } : { ok: true, valeur: m.valeur }) : { ok: false, erreur: m.erreur })
+          f?.(
+            m.ok
+              ? m.valeur === undefined
+                ? { ok: true }
+                : { ok: true, valeur: m.valeur }
+              : { ok: false, erreur: m.erreur }
+          )
         }
       }
     })

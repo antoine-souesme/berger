@@ -2,7 +2,13 @@
 export const PROTOCOLE = 1
 
 export type ModeHote = 'default' | 'acceptEdits' | 'plan' | 'auto' | 'bypassPermissions'
-export const MODES_HOTE: ModeHote[] = ['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions']
+export const MODES_HOTE: ModeHote[] = [
+  'default',
+  'acceptEdits',
+  'plan',
+  'auto',
+  'bypassPermissions'
+]
 
 export type QuestionHote = {
   question: string
@@ -11,7 +17,14 @@ export type QuestionHote = {
   plusieurs: boolean
 }
 export type Demande =
-  | { id: string; genre: 'permission'; outil: string; resume: string; detail: string; toujours: boolean }
+  | {
+      id: string
+      genre: 'permission'
+      outil: string
+      resume: string
+      detail: string
+      toujours: boolean
+    }
   | { id: string; genre: 'question'; questions: QuestionHote[] }
   | { id: string; genre: 'plan'; plan: string; modes: ModeHote[] }
 
@@ -136,8 +149,7 @@ export function lireOrdre(v: unknown): Ordre | null {
 
 export function lireNouvelle(v: unknown): Nouvelle | null {
   if (!objet(v)) return null
-  if (v.type === 'etat')
-    return objet(v.etat) && entier(v.etat.protocole) ? (v as Nouvelle) : null
+  if (v.type === 'etat') return objet(v.etat) && entier(v.etat.protocole) ? (v as Nouvelle) : null
   if (v.type === 'resultat' && entier(v.n)) {
     if (v.ok === true) return v as Nouvelle
     if (v.ok === false && texte(v.erreur)) return v as Nouvelle

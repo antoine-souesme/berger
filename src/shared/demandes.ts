@@ -9,7 +9,16 @@ type Resultat =
 // Les modes de départ proposés par Claude Code à la fin d'un plan.
 const MODES_PLAN: ModeHote[] = ['auto', 'acceptEdits', 'default']
 
-const CLES = ['command', 'file_path', 'notebook_path', 'path', 'url', 'pattern', 'query', 'description']
+const CLES = [
+  'command',
+  'file_path',
+  'notebook_path',
+  'path',
+  'url',
+  'pattern',
+  'query',
+  'description'
+]
 
 function principal(entree: Entree): string {
   for (const c of CLES) if (typeof entree[c] === 'string' && entree[c]) return entree[c] as string
@@ -59,7 +68,12 @@ export function demandeDe(
     }
   }
   if (outil === 'ExitPlanMode') {
-    return { id, genre: 'plan', plan: typeof entree.plan === 'string' ? entree.plan : '', modes: MODES_PLAN }
+    return {
+      id,
+      genre: 'plan',
+      plan: typeof entree.plan === 'string' ? entree.plan : '',
+      modes: MODES_PLAN
+    }
   }
   return {
     id,
@@ -80,7 +94,8 @@ export function resultatDe(
   if (d.genre === 'question' && r.genre === 'question')
     return { behavior: 'allow', updatedInput: { ...entree, answers: r.reponses } }
   if (d.genre === 'plan' && r.genre === 'plan') {
-    if (r.choix === 'continuer') return { behavior: 'deny', message: r.mot?.trim() || 'Continue à planifier.' }
+    if (r.choix === 'continuer')
+      return { behavior: 'deny', message: r.mot?.trim() || 'Continue à planifier.' }
     return {
       behavior: 'allow',
       updatedInput: entree,

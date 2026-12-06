@@ -30,6 +30,8 @@ type Outils = {
   attendre: (quoi: string, code: string, ms?: number) => Promise<void>
   capture: (nom: string) => Promise<void>
   cliquer: (selecteur: string, i?: number) => Promise<void>
+  cliquerTexte: (selecteur: string, texte: string) => Promise<void>
+  regler: (quoi: 'modele' | 'effort' | 'mode', valeur: string) => Promise<void>
   bascule: (i: 0 | 1) => Promise<void>
   textes: (selecteur: string) => Promise<string[]>
   ecrire: (texte: string) => Promise<void>
@@ -149,12 +151,31 @@ export async function jouerAgent(o: {
       })()`)
       if (!ok) throw new Error('le champ de message n’a pas le clavier')
     }
+    // Le premier élément dont le texte contient `texte`.
+    const cliquerTexte = async (selecteur: string, texte: string): Promise<void> => {
+      await gardePage()
+      const ok = await panneau<boolean>(
+        `(() => { const e = [...P.querySelectorAll(${JSON.stringify(selecteur)})].find((b) => b.innerText.includes(${JSON.stringify(texte)})); e?.click(); return !!e })()`
+      )
+      if (!ok) throw new Error(`introuvable : ${selecteur} « ${texte} »`)
+    }
+    // Modèle, effort ou mode de la session, par l'hôte de ce terminal.
+    const regler = async (quoi: string, valeur: string): Promise<void> => {
+      await gardePage()
+      const r = await js<{ erreur?: string }>(
+        `window.berger.demander('berger:agent-regler', ${JSON.stringify({ adresse: t, quoi, valeur })})`
+      )
+      if (r.erreur) throw new Error(`réglage ${quoi} : ${r.erreur}`)
+      note(`réglé : ${quoi} ${valeur}`)
+    }
     const outils: Outils = {
       t,
       dossier,
       attendre,
       capture,
       cliquer,
+      cliquerTexte,
+      regler,
       bascule: (i) => cliquer('.bascule-vue button', i),
       textes: (s) =>
         panneau(`[...P.querySelectorAll(${JSON.stringify(s)})].map((e) => e.innerText)`),
@@ -206,8 +227,10 @@ export async function jouerAgent(o: {
       else if (etapes.includes('bascule')) await largeurBascule(outils)
       else if (etapes.includes('copie')) await copie(outils, process.env['BERGER_DONNEES'])
       else if (etapes.includes('reglages')) await reglages(outils, process.env['BERGER_DONNEES'])
+      else if (etapes.includes('lecture-seule')) await lectureSeule(outils)
       else await ouvrir(outils)
       if (etapes.includes('animations')) await animations(outils, process.env['BERGER_DONNEES'])
+      if (etapes.includes('permission')) await permission(outils)
       if (etapes.includes('jauges')) await jauges(outils)
       if (etapes.includes('infos')) await infos(outils)
       if (etapes.includes('commandes')) await commandes(outils)
@@ -397,33 +420,93 @@ function terminalVu(x: Outils): Promise<string> {
   })`)
 }
 
-async function ouvrir(x: Outils): Promise<void> {
+// Lance l'hôte depuis l'écran de départ, avec ce compte, dans le dossier d'essai ;
+// puis Haiku et le mode manuel pour la session (les limites sont économisées et
+// chaque outil demande une autorisation).
+async function ouvrir(x: Outils, compte = 'antoine'): Promise<void> {
   const skill = join(x.dossier, '.claude', 'skills', 'essai-ok')
   mkdirSync(skill, { recursive: true })
   writeFileSync(
     join(skill, 'SKILL.md'),
     '---\nname: essai-ok\ndescription: Commande d’essai\n---\nRéponds seulement OK, sans outil.\n'
   )
-  x.envoyer(`cd '${x.dossier}' && claude --model haiku --permission-mode default`)
-  await x.attendre('Claude Code', `P.querySelector('.programme')?.textContent === 'Claude Code'`)
+  x.envoyer(`cd '${x.dossier}'`)
+  await x.pause(800)
   await x.bascule(1)
-  await x.attendre('vue agent', `P.querySelector('.vue-agent')`)
-  // Dossier neuf : la confiance est donnée dans la carte.
-  await x.attendre('carte de confiance', `P.querySelector('.agent-option')`, 20_000)
-  x.note(`carte : ${JSON.stringify(await x.textes('.agent-choix'))}`)
-  await x.capture('01-confiance')
-  // Cliquée trop tôt, Claude ne voit pas la touche : recliquée tant que la carte reste.
-  for (let essai = 0; ; essai++) {
-    await x.cliquer('.agent-option', 1)
-    try {
-      await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 6000)
+  await x.attendre(
+    'écran de départ',
+    `P.querySelector('.agent-depart .agent-comptes button:not(:disabled)')`
+  )
+  await x.capture('00-depart')
+  await x.cliquerTexte(
+    '.agent-depart .agent-comptes button',
+    compte === 'claude' ? '~/.claude' : `~/.claude-${compte}`
+  )
+  await x.attendre(
+    'hôte lancé',
+    `P.querySelector('.programme')?.textContent === 'Claude Code' && !P.querySelector('.vue-agent.en-depart')`,
+    30_000
+  )
+  await x.attendre('hôte branché', `P.querySelector('.vue-agent[data-pilote="hote"]')`, 30_000)
+  await x.regler('modele', 'haiku')
+  await x.regler('mode', 'default')
+  x.note(`terminal de l'hôte : ${JSON.stringify(x.ecran().split('\n').slice(-4).join('\n'))}`)
+}
+
+// Claude Code lancé dans le terminal : la vue le montre en lecture seule, avec le
+// bandeau ; « Reprendre dans la vue agent » le quitte et l'hôte reprend la conversation.
+async function lectureSeule(x: Outils): Promise<void> {
+  x.envoyer(`cd '${x.dossier}' && claude --model haiku`)
+  await x.attendre('Claude Code', `P.querySelector('.programme')?.textContent === 'Claude Code'`)
+  // Dossier neuf : la confiance se donne dans le terminal (seul endroit, hors de la vue).
+  for (let i = 0; i < 30; i++) {
+    await x.pause(500)
+    const e = x.ecran()
+    if (/Yes, I trust this folder/.test(e)) {
+      if (/❯ No, exit/.test(e)) x.touches('down', 'enter')
+      else x.touches('enter')
       break
-    } catch (e) {
-      x.note(`carte encore là : ${JSON.stringify(await x.textes('.agent-note'))}`)
-      if (essai >= 2) throw e
     }
   }
   await x.pause(3000)
+  x.envoyer('Réponds seulement OK.')
+  await x.bascule(1)
+  await x.attendre(
+    'lecture seule',
+    `P.querySelector('.vue-agent[data-pilote="terminal"] .agent-bandeau:not([hidden])')`
+  )
+  await x.attendre('réponse lue', `P.querySelector('.agent-texte')`, 90_000)
+  await x.attendre('au repos', `P.querySelector('.agent-bandeau-bouton:not(:disabled)')`, 90_000)
+  x.note(`bandeau : ${JSON.stringify(await x.textes('.agent-bandeau'))}`)
+  await x.capture('40-lecture-seule')
+  await x.cliquer('.agent-bandeau-bouton')
+  await x.attendre('repris par l’hôte', `P.querySelector('.vue-agent[data-pilote="hote"]')`, 60_000)
+  await x.pause(1500)
+  x.note(`messages gardés : ${JSON.stringify(await x.textes('.agent-moi'))}`)
+  await x.capture('41-repris')
+  await x.ecrire('Réponds seulement ENCORE.')
+  await x.attendre(
+    'réponse de l’hôte',
+    `[...P.querySelectorAll('.agent-texte')].some((e) => e.innerText.includes('ENCORE'))`,
+    90_000
+  )
+  await x.repos()
+  x.note(`messages : ${JSON.stringify(await x.textes('.agent-moi'))}`)
+  await x.capture('42-suite')
+}
+
+// Une autorisation réglée dans la carte, sans jamais ouvrir le terminal.
+async function permission(x: Outils): Promise<void> {
+  await x.ecrire('Lance exactement cette commande avec l’outil Bash : touch essai-autorisation.txt')
+  await x.attendre('carte d’autorisation', `P.querySelector('.agent-choix .agent-option')`, 90_000)
+  x.note(`carte : ${JSON.stringify(await x.textes('.agent-choix'))}`)
+  x.note(`état du core : ${JSON.stringify((x.fiche() as { status?: unknown }).status)}`)
+  await x.capture('10-permission')
+  await x.cliquerTexte('.agent-choix .agent-option', 'Autoriser')
+  await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 20_000)
+  await x.repos()
+  x.note(`fichier créé : ${readdirSync(x.dossier).includes('essai-autorisation.txt')}`)
+  await x.capture('11-autorise')
 }
 
 // Trois messages envoyés pendant que Claude travaille : ils arrivent dans

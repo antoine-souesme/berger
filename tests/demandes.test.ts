@@ -35,7 +35,12 @@ test('question devient une carte à cases', () => {
 
 test('réponse à une question', () => {
   const d = demandeDe('q1', 'AskUserQuestion', QUESTION, undefined)
-  const r = resultatDe(d, { genre: 'question', reponses: { 'Quelles couleurs ?': 'Rouge, Bleu' } }, QUESTION, undefined)
+  const r = resultatDe(
+    d,
+    { genre: 'question', reponses: { 'Quelles couleurs ?': 'Rouge, Bleu' } },
+    QUESTION,
+    undefined
+  )
   expect(r).toEqual({
     behavior: 'allow',
     updatedInput: { ...QUESTION, answers: { 'Quelles couleurs ?': 'Rouge, Bleu' } }
@@ -45,7 +50,12 @@ test('réponse à une question', () => {
 test('plan : mode choisi', () => {
   const entree = { plan: '# Plan\n1. faire' }
   const d = demandeDe('p1', 'ExitPlanMode', entree, undefined)
-  expect(d).toEqual({ id: 'p1', genre: 'plan', plan: '# Plan\n1. faire', modes: ['auto', 'acceptEdits', 'default'] })
+  expect(d).toEqual({
+    id: 'p1',
+    genre: 'plan',
+    plan: '# Plan\n1. faire',
+    modes: ['auto', 'acceptEdits', 'default']
+  })
   expect(resultatDe(d, { genre: 'plan', choix: 'acceptEdits' }, entree, undefined)).toEqual({
     behavior: 'allow',
     updatedInput: entree,
@@ -56,7 +66,14 @@ test('plan : mode choisi', () => {
 test('plan : continuer avec un mot', () => {
   const entree = { plan: 'x' }
   const d = demandeDe('p1', 'ExitPlanMode', entree, undefined)
-  expect(resultatDe(d, { genre: 'plan', choix: 'continuer', mot: 'Ajoute des tests.' }, entree, undefined)).toEqual({
+  expect(
+    resultatDe(
+      d,
+      { genre: 'plan', choix: 'continuer', mot: 'Ajoute des tests.' },
+      entree,
+      undefined
+    )
+  ).toEqual({
     behavior: 'deny',
     message: 'Ajoute des tests.'
   })
@@ -67,7 +84,12 @@ test('plan : continuer avec un mot', () => {
 })
 
 test('permission sans suggestion : pas de toujours', () => {
-  const d = demandeDe('a1', 'Bash', { command: 'npm test', description: 'Lance les tests' }, undefined)
+  const d = demandeDe(
+    'a1',
+    'Bash',
+    { command: 'npm test', description: 'Lance les tests' },
+    undefined
+  )
   expect(d).toEqual({
     id: 'a1',
     genre: 'permission',
@@ -76,18 +98,32 @@ test('permission sans suggestion : pas de toujours', () => {
     detail: 'npm test',
     toujours: false
   })
-  expect(demandeDe('a1', 'Bash', { command: 'ls' }, []).genre === 'permission' && (demandeDe('a1', 'Bash', { command: 'ls' }, []) as { toujours: boolean }).toujours).toBe(false)
-  expect(resultatDe(d, { genre: 'permission', choix: 'oui' }, { command: 'npm test' }, undefined)).toEqual({
+  expect(
+    demandeDe('a1', 'Bash', { command: 'ls' }, []).genre === 'permission' &&
+      (demandeDe('a1', 'Bash', { command: 'ls' }, []) as { toujours: boolean }).toujours
+  ).toBe(false)
+  expect(
+    resultatDe(d, { genre: 'permission', choix: 'oui' }, { command: 'npm test' }, undefined)
+  ).toEqual({
     behavior: 'allow',
     updatedInput: { command: 'npm test' }
   })
 })
 
 test('toujours rend les suggestions', () => {
-  const sugg = [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'npm test' }], behavior: 'allow', destination: 'localSettings' }]
+  const sugg = [
+    {
+      type: 'addRules',
+      rules: [{ toolName: 'Bash', ruleContent: 'npm test' }],
+      behavior: 'allow',
+      destination: 'localSettings'
+    }
+  ]
   const d = demandeDe('a1', 'Bash', { command: 'npm test' }, sugg)
   expect(d.genre === 'permission' && d.toujours).toBe(true)
-  expect(resultatDe(d, { genre: 'permission', choix: 'toujours' }, { command: 'npm test' }, sugg)).toEqual({
+  expect(
+    resultatDe(d, { genre: 'permission', choix: 'toujours' }, { command: 'npm test' }, sugg)
+  ).toEqual({
     behavior: 'allow',
     updatedInput: { command: 'npm test' },
     updatedPermissions: sugg
@@ -96,7 +132,9 @@ test('toujours rend les suggestions', () => {
 
 test('refus avec un mot', () => {
   const d = demandeDe('a1', 'Bash', { command: 'rm x' }, undefined)
-  expect(resultatDe(d, { genre: 'permission', choix: 'non', mot: 'Pas ça.' }, {}, undefined)).toEqual({
+  expect(
+    resultatDe(d, { genre: 'permission', choix: 'non', mot: 'Pas ça.' }, {}, undefined)
+  ).toEqual({
     behavior: 'deny',
     message: 'Pas ça.'
   })

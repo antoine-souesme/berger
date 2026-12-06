@@ -44,6 +44,8 @@ export type VueTerminal = {
   estAgent: boolean
   /** Un shell (à son invite ou non), sans programme connu par-dessus. */
   estShell: boolean
+  /** L'hôte de la vue agent de Berger est au premier plan. */
+  estHote: boolean
   vivant: boolean
   clicsDroitsAuProgramme: boolean
   parent: string | null
@@ -120,6 +122,7 @@ function vueTerminal(t: TerminalCore, maison: string, vu: boolean): VueTerminal 
     agent: etatAgent(t, vu),
     estAgent: vivant && !!t.status?.state,
     estShell: vivant && prog.icone === 'terminal',
+    estHote: vivant && !!t.foreground?.argv?.includes('--berger-hote'),
     vivant,
     clicsDroitsAuProgramme: t.labels?.['herdr.right-click'] === 'program',
     parent: t.parent ?? null,

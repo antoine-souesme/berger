@@ -133,3 +133,18 @@ test('construireVue : parent, depuis et titre repris', () => {
   expect(vue.terminaux['t2b']).toMatchObject({ parent: null, depuis: 1234, titre: 'Tâche' })
   expect(vue.terminaux['t5']).toMatchObject({ parent: 't2b', depuis: null })
 })
+
+test('estHote : l’hôte de Berger au premier plan, nommé Claude Code', () => {
+  const argv = ['/A/Berger', '/A/hote.js', '--berger-hote', '--compte', '/m/.claude']
+  const vue = construireVue(doc, [
+    vivant('t1', { argv: ['zsh'], foreground: { pid: 2, name: 'Berger', argv, cwd: '/m' } }),
+    vivant('t2', {
+      argv: ['zsh'],
+      foreground: { pid: 3, name: 'claude', argv: ['claude'], cwd: '/m' }
+    })
+  ])
+  expect(vue.terminaux.t1.estHote).toBe(true)
+  expect(vue.terminaux.t1.programme.nom).toBe('Claude Code')
+  expect(vue.terminaux.t1.estShell).toBe(false)
+  expect(vue.terminaux.t2.estHote).toBe(false)
+})

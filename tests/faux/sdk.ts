@@ -2,7 +2,11 @@
 // enregistre les ordres reçus, et appelle `canUseTool` quand le test le demande.
 type Message = Record<string, unknown>
 type Options = Record<string, unknown> & {
-  canUseTool?: (outil: string, entree: Record<string, unknown>, o: { signal: AbortSignal; suggestions?: unknown[] }) => Promise<unknown>
+  canUseTool?: (
+    outil: string,
+    entree: Record<string, unknown>,
+    o: { signal: AbortSignal; suggestions?: unknown[] }
+  ) => Promise<unknown>
 }
 
 export type FausseRequete = {
@@ -12,7 +16,11 @@ export type FausseRequete = {
   fermee: boolean
   emettre(m: Message): void
   finir(): void
-  demander(outil: string, entree: Record<string, unknown>, suggestions?: unknown[]): Promise<unknown>
+  demander(
+    outil: string,
+    entree: Record<string, unknown>,
+    suggestions?: unknown[]
+  ): Promise<unknown>
 }
 
 export function fauxSdk(o: { lever?: Error } = {}): {
@@ -20,7 +28,13 @@ export function fauxSdk(o: { lever?: Error } = {}): {
   requetes: FausseRequete[]
 } {
   const requetes: FausseRequete[] = []
-  const query = ({ prompt, options }: { prompt: AsyncIterable<Message>; options: Options }): unknown => {
+  const query = ({
+    prompt,
+    options
+  }: {
+    prompt: AsyncIterable<Message>
+    options: Options
+  }): unknown => {
     const sortie: Message[] = []
     let attente: ((v: IteratorResult<Message>) => void) | null = null
     let echec: ((e: Error) => void) | null = null
@@ -42,7 +56,10 @@ export function fauxSdk(o: { lever?: Error } = {}): {
         if (attente) attente({ value: undefined, done: true })
       },
       demander(outil, entree, suggestions) {
-        return options.canUseTool!(outil, entree, { signal: new AbortController().signal, suggestions })
+        return options.canUseTool!(outil, entree, {
+          signal: new AbortController().signal,
+          suggestions
+        })
       }
     }
     requetes.push(r)
@@ -86,7 +103,9 @@ export function fauxSdk(o: { lever?: Error } = {}): {
       },
       applyFlagSettings: noter('applyFlagSettings'),
       stopTask: noter('stopTask'),
-      supportedCommands: noter('supportedCommands', [{ name: 'compact', description: 'Résume', argumentHint: '' }]),
+      supportedCommands: noter('supportedCommands', [
+        { name: 'compact', description: 'Résume', argumentHint: '' }
+      ]),
       getContextUsage: noter('getContextUsage', { percentage: 62, totalTokens: 1, maxTokens: 2 }),
       usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: noter('usage', {
         rate_limits_available: false,

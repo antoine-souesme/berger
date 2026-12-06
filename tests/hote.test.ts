@@ -45,7 +45,11 @@ test('autre compte avec', () => {
 
 test('envoi au repos puis pendant le travail', async () => {
   const { hote, r } = monter()
-  expect(await hote.ordre({ n: 1, type: 'envoyer', texte: 'un' })).toEqual({ type: 'resultat', n: 1, ok: true })
+  expect(await hote.ordre({ n: 1, type: 'envoyer', texte: 'un' })).toEqual({
+    type: 'resultat',
+    n: 1,
+    ok: true
+  })
   expect(hote.etat().travaille).toBe(true)
   await hote.ordre({ n: 2, type: 'envoyer', texte: 'deux' })
   await vi.waitFor(() => expect(r().recus).toHaveLength(2))
@@ -81,10 +85,20 @@ test('limites d’usage', async () => {
   const { hote, r } = monter()
   r().emettre({
     type: 'rate_limit_event',
-    rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', utilization: 0.42, resetsAt: 1_800_000_000 }
+    rate_limit_info: {
+      status: 'allowed',
+      rateLimitType: 'five_hour',
+      utilization: 0.42,
+      resetsAt: 1_800_000_000
+    }
   })
-  await vi.waitFor(() => expect(hote.etat().cinqHeures).toEqual({ pct: 42, remise: 1_800_000_000_000 }))
-  r().emettre({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', utilization: 7 } })
+  await vi.waitFor(() =>
+    expect(hote.etat().cinqHeures).toEqual({ pct: 42, remise: 1_800_000_000_000 })
+  )
+  r().emettre({
+    type: 'rate_limit_event',
+    rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', utilization: 7 }
+  })
   await vi.waitFor(() => expect(hote.etat().semaine).toEqual({ pct: 7, remise: null }))
 })
 
@@ -96,7 +110,14 @@ test('autorisation : état bloqué puis réponse', async () => {
   expect(ecrit.join('')).toContain(rapport7501('blocked', 'permission'))
   expect(ecrit.join('')).toContain('Autorisation demandée : Bash')
   ecrit.length = 0
-  expect(await hote.ordre({ n: 1, type: 'repondre', id: d!.id, reponse: { genre: 'permission', choix: 'oui' } })).toEqual({
+  expect(
+    await hote.ordre({
+      n: 1,
+      type: 'repondre',
+      id: d!.id,
+      reponse: { genre: 'permission', choix: 'oui' }
+    })
+  ).toEqual({
     type: 'resultat',
     n: 1,
     ok: true
@@ -109,7 +130,14 @@ test('autorisation : état bloqué puis réponse', async () => {
 test('rebranchement renvoie la demande en attente', async () => {
   const { hote, r } = monter()
   void r().demander('AskUserQuestion', {
-    questions: [{ question: 'Q ?', header: 'Q', options: [{ label: 'A', description: '' }], multiSelect: true }]
+    questions: [
+      {
+        question: 'Q ?',
+        header: 'Q',
+        options: [{ label: 'A', description: '' }],
+        multiSelect: true
+      }
+    ]
   })
   const vus: EtatHote[] = []
   const fin = hote.surEtat((e) => vus.push(e))
@@ -173,7 +201,9 @@ test('réglages à chaud', async () => {
     { quoi: 'applyFlagSettings', args: [{ effortLevel: 'high' }] }
   ])
   expect(hote.etat()).toMatchObject({ modele: 'sonnet', mode: 'plan', effort: 'high' })
-  expect((await hote.ordre({ n: 4, type: 'regler', quoi: 'mode', valeur: 'nimporte' })).ok).toBe(false)
+  expect((await hote.ordre({ n: 4, type: 'regler', quoi: 'mode', valeur: 'nimporte' })).ok).toBe(
+    false
+  )
 })
 
 test('commandes et arrêt d’une commande de fond', async () => {
@@ -191,7 +221,12 @@ test('commandes et arrêt d’une commande de fond', async () => {
 test('nouvelle conversation refusée au travail', async () => {
   const { hote, sdk } = monter()
   await hote.ordre({ n: 1, type: 'envoyer', texte: 'un' })
-  expect(await hote.ordre({ n: 2, type: 'nouvelle' })).toEqual({ type: 'resultat', n: 2, ok: false, erreur: 'Claude travaille.' })
+  expect(await hote.ordre({ n: 2, type: 'nouvelle' })).toEqual({
+    type: 'resultat',
+    n: 2,
+    ok: false,
+    erreur: 'Claude travaille.'
+  })
   expect(sdk.requetes).toHaveLength(1)
 })
 
@@ -209,7 +244,13 @@ test('reprendre ouvre une requête avec resume', async () => {
 
 test('relancer reprend la session courante', async () => {
   const { hote, sdk, r } = monter()
-  r().emettre({ type: 'system', subtype: 'init', session_id: 's-9', model: 'm', permissionMode: 'default' })
+  r().emettre({
+    type: 'system',
+    subtype: 'init',
+    session_id: 's-9',
+    model: 'm',
+    permissionMode: 'default'
+  })
   await vi.waitFor(() => expect(hote.etat().session).toBe('s-9'))
   expect((await hote.ordre({ n: 1, type: 'relancer' })).ok).toBe(true)
   expect(sdk.requetes[1].options.resume).toBe('s-9')
@@ -249,7 +290,19 @@ test('chemin de claude relu à chaque requête', async () => {
 
 test('commandes : sans celles du terminal seul', async () => {
   const { hote, r } = monter()
-  r().emettre({ type: 'system', subtype: 'init', session_id: 's', model: 'm', permissionMode: 'default', terminal_slash_commands: ['compact'] })
+  r().emettre({
+    type: 'system',
+    subtype: 'init',
+    session_id: 's',
+    model: 'm',
+    permissionMode: 'default',
+    terminal_slash_commands: ['compact']
+  })
   await vi.waitFor(() => expect(hote.etat().session).toBe('s'))
-  expect(await hote.ordre({ n: 1, type: 'commandes' })).toEqual({ type: 'resultat', n: 1, ok: true, valeur: [] })
+  expect(await hote.ordre({ n: 1, type: 'commandes' })).toEqual({
+    type: 'resultat',
+    n: 1,
+    ok: true,
+    valeur: []
+  })
 })

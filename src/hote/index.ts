@@ -73,6 +73,8 @@ const hote = creerHote({
 
 // Collage encadré (ESC[200~ … ESC[201~) : les `hc send` arrivent entiers.
 sortie('\x1b[?2004h')
+// Le titre du terminal : sinon le shell y laisse la longue commande de lancement.
+sortie('\x1b]0;Claude Code\x07')
 sortie(ligneTitre(hote.etat(), maison) + '\r\n')
 let derniereSession = hote.etat().session
 let derniereDemande: string | null = null

@@ -61,7 +61,8 @@ export function commandeHote(
   void maison
   for (const chemin of [c.dossier, electron, script])
     if (chemin.includes("'")) throw new Error('Chemin impossible à passer au shell.')
-  if (reprendre !== null && !/^[\w-]+$/.test(reprendre)) throw new Error('Identifiant de session impossible.')
+  if (reprendre !== null && !/^[\w-]+$/.test(reprendre))
+    throw new Error('Identifiant de session impossible.')
   const base = `ELECTRON_RUN_AS_NODE=1 '${electron}' '${script}' --berger-hote --compte '${c.dossier}'`
   return reprendre ? `${base} --reprendre ${reprendre}` : base
 }

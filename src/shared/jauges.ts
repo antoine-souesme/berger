@@ -127,11 +127,12 @@ export function texteAge(ms: number): string {
 // Les jauges données par l'hôte de la vue agent : relevées à l'instant.
 export function jaugesDeHote(e: EtatHote, maintenant: number): Jauges {
   void maintenant
-  const j = (v: JaugeHote | null): Jauge | null => (v ? { pct: v.pct, remise: v.remise, age: 0 } : null)
+  const j = (v: JaugeHote | null): Jauge | null =>
+    v ? { pct: v.pct, remise: v.remise, age: 0 } : null
   return {
     modele: e.modele,
     effort: e.effort,
-    version: null,
+    version: e.version,
     dossier: e.dossier,
     contexte: j(e.contexte),
     cinqHeures: j(e.cinqHeures),

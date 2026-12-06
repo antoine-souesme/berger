@@ -19,7 +19,13 @@ import {
   type Nouvelle,
   type Ordre
 } from '../shared/hote'
-import { etatCoreDe, kindDe, ligneEvenement, rapport7501, type Saisie } from '../shared/terminal-hote'
+import {
+  etatCoreDe,
+  kindDe,
+  ligneEvenement,
+  rapport7501,
+  type Saisie
+} from '../shared/terminal-hote'
 
 export type QueryFn = typeof import('@anthropic-ai/claude-agent-sdk').query
 export type OptionsHote = {
@@ -83,11 +89,13 @@ function fileEntree(): AsyncIterable<SDKUserMessage> & {
 function jauge(utilisation: number | undefined, remise: number | undefined): JaugeHote | null {
   if (typeof utilisation !== 'number' || !Number.isFinite(utilisation)) return null
   const pct = Math.round(utilisation <= 1 ? utilisation * 100 : utilisation)
-  const r = typeof remise === 'number' && remise > 0 ? (remise < 1e12 ? remise * 1000 : remise) : null
+  const r =
+    typeof remise === 'number' && remise > 0 ? (remise < 1e12 ? remise * 1000 : remise) : null
   return { pct, remise: r }
 }
 
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e)).trim() || 'Erreur inconnue.'
+const message = (e: unknown): string =>
+  (e instanceof Error ? e.message : String(e)).trim() || 'Erreur inconnue.'
 
 export function creerHote(o: OptionsHote): Hote {
   const etat: EtatHote = {
@@ -201,7 +209,8 @@ export function creerHote(o: OptionsHote): Hote {
           etat.modele = m.model
           etat.version = m.claude_code_version ?? etat.version
           duTerminal = new Set(m.terminal_slash_commands ?? [])
-          if (MODES_HOTE.includes(m.permissionMode as never)) etat.mode = m.permissionMode as EtatHote['mode']
+          if (MODES_HOTE.includes(m.permissionMode as never))
+            etat.mode = m.permissionMode as EtatHote['mode']
           const effort = (m as { effort?: string | null }).effort
           if (effort) etat.effort = effort
           etat.erreur = null
@@ -215,7 +224,11 @@ export function creerHote(o: OptionsHote): Hote {
             etat.travaille = false
             diffuser()
           }
-        } else if (m.subtype === 'status' && m.permissionMode && MODES_HOTE.includes(m.permissionMode as never)) {
+        } else if (
+          m.subtype === 'status' &&
+          m.permissionMode &&
+          MODES_HOTE.includes(m.permissionMode as never)
+        ) {
           etat.mode = m.permissionMode as EtatHote['mode']
           diffuser()
         }
@@ -247,18 +260,28 @@ export function creerHote(o: OptionsHote): Hote {
   async function releverContexte(requete: Query): Promise<void> {
     try {
       const c = await requete.getContextUsage({ detail: 'summary' })
-      if (typeof c?.percentage === 'number') etat.contexte = { pct: Math.round(c.percentage), remise: null }
+      if (typeof c?.percentage === 'number')
+        etat.contexte = { pct: Math.round(c.percentage), remise: null }
     } catch {
       // le contexte reste tel quel
     }
     if (Date.now() - dernierUsage > USAGE_TOUS_LES) {
       dernierUsage = Date.now()
       try {
-        const u = await requete.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })
+        const u = await requete.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({
+          skipBehaviors: true
+        })
         const l = u?.rate_limits
-        const remise = (s: string | null | undefined): number | undefined => (s ? Date.parse(s) || undefined : undefined)
-        if (l?.five_hour) etat.cinqHeures = jauge(l.five_hour.utilization ?? undefined, remise(l.five_hour.resets_at)) ?? etat.cinqHeures
-        if (l?.seven_day) etat.semaine = jauge(l.seven_day.utilization ?? undefined, remise(l.seven_day.resets_at)) ?? etat.semaine
+        const remise = (s: string | null | undefined): number | undefined =>
+          s ? Date.parse(s) || undefined : undefined
+        if (l?.five_hour)
+          etat.cinqHeures =
+            jauge(l.five_hour.utilization ?? undefined, remise(l.five_hour.resets_at)) ??
+            etat.cinqHeures
+        if (l?.seven_day)
+          etat.semaine =
+            jauge(l.seven_day.utilization ?? undefined, remise(l.seven_day.resets_at)) ??
+            etat.semaine
       } catch {
         // pas de limites : les jauges restent absentes
       }
@@ -345,7 +368,9 @@ export function creerHote(o: OptionsHote): Hote {
   }
 
   const ok = (n: number, valeur?: unknown): Nouvelle =>
-    valeur === undefined ? { type: 'resultat', n, ok: true } : { type: 'resultat', n, ok: true, valeur }
+    valeur === undefined
+      ? { type: 'resultat', n, ok: true }
+      : { type: 'resultat', n, ok: true, valeur }
   const ko = (n: number, erreur: string): Nouvelle => ({ type: 'resultat', n, ok: false, erreur })
 
   async function ordre(x: Ordre): Promise<Nouvelle> {
@@ -396,7 +421,8 @@ export function creerHote(o: OptionsHote): Hote {
         case 'reprendre':
         case 'relancer': {
           if (etat.travaille || attentes.length) return ko(x.n, 'Claude travaille.')
-          const session = x.type === 'nouvelle' ? null : x.type === 'reprendre' ? x.session : etat.session
+          const session =
+            x.type === 'nouvelle' ? null : x.type === 'reprendre' ? x.session : etat.session
           fermerRequete()
           ouvrir(session)
           diffuser()

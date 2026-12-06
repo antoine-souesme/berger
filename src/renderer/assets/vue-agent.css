@@ -1786,3 +1786,61 @@ code.agent-usage-texte {
 .sortie-echec .ligne-echec {
   color: var(--rouge);
 }
+
+/* Le bouton carré n'est là que pendant le travail de Claude. */
+.vue-agent:not(.au-travail) .agent-icone.arret {
+  display: none;
+}
+
+/* Claude tourne dans le terminal : la conversation se lit, rien ne s'écrit ici. */
+.vue-agent.lecture-seule > :is(.agent-saisie, .agent-joints, .agent-pied, .agent-erreur-hote) {
+  display: none;
+}
+.agent-bandeau {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 12px 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--bord);
+  border-radius: 8px;
+  color: var(--gris-clair);
+}
+.agent-bandeau[hidden] {
+  display: none;
+}
+.agent-bandeau > span {
+  flex: 1;
+}
+.agent-bandeau-bouton {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--clavier);
+  color: var(--fond);
+  font: inherit;
+  cursor: pointer;
+}
+.agent-bandeau-bouton:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.agent-erreur-hote {
+  align-self: stretch;
+  margin: 0 12px 6px;
+  text-align: left;
+}
+.agent-erreur-hote[hidden] {
+  display: none;
+}
+
+/* La fin d'un plan : le plan en Markdown, qui défile dans la carte. */
+.agent-choix .agent-plan {
+  max-height: 45vh;
+  overflow: auto;
+  padding: 4px 2px;
+}
+.agent-option:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

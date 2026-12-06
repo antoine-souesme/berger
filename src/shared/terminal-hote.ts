@@ -12,7 +12,11 @@ const nettoyer = (t: string): string =>
     .trim()
     .slice(0, 200)
 
-export function rapport7501(etat: EtatCore, kind?: 'permission' | 'question', msg?: string): string {
+export function rapport7501(
+  etat: EtatCore,
+  kind?: 'permission' | 'question',
+  msg?: string
+): string {
   if (etat === 'clear') return '\x1b]7501;state=clear\x07'
   const champs = [`state=${etat}`]
   if (kind) champs.push(`kind=${kind}`)
@@ -39,7 +43,10 @@ const nomCompte = (dossier: string): string => {
 }
 
 export function ligneTitre(e: EtatHote, maison: string): string {
-  const dossier = e.dossier === maison || e.dossier.startsWith(maison + '/') ? '~' + e.dossier.slice(maison.length) : e.dossier
+  const dossier =
+    e.dossier === maison || e.dossier.startsWith(maison + '/')
+      ? '~' + e.dossier.slice(maison.length)
+      : e.dossier
   const morceaux = ['Vue agent de Berger', `compte ${nomCompte(e.compte)}`, dossier]
   if (e.session) morceaux.push(`conversation ${e.session.slice(0, 8)}`)
   return morceaux.join(' · ')

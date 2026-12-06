@@ -51,7 +51,14 @@ test('lireOrdre refuse une forme mauvaise', () => {
   expect(lireOrdre({ type: 'arreter' })).toBeNull()
   expect(lireOrdre(null)).toBeNull()
   expect(lireOrdre({ n: 1, type: 'regler', quoi: 'couleur', valeur: 'x' })).toBeNull()
-  expect(lireOrdre({ n: 1, type: 'repondre', id: 'a', reponse: { genre: 'permission', choix: 'peut-être' } })).toBeNull()
+  expect(
+    lireOrdre({
+      n: 1,
+      type: 'repondre',
+      id: 'a',
+      reponse: { genre: 'permission', choix: 'peut-être' }
+    })
+  ).toBeNull()
 })
 
 test('lireNouvelle : état et résultats', () => {
@@ -72,7 +79,11 @@ test('lireNouvelle : état et résultats', () => {
     erreur: null
   }
   expect(lireNouvelle({ type: 'etat', etat })).toEqual({ type: 'etat', etat })
-  expect(lireNouvelle({ type: 'resultat', n: 3, ok: true })).toEqual({ type: 'resultat', n: 3, ok: true })
+  expect(lireNouvelle({ type: 'resultat', n: 3, ok: true })).toEqual({
+    type: 'resultat',
+    n: 3,
+    ok: true
+  })
   expect(lireNouvelle({ type: 'resultat', n: 3, ok: false, erreur: 'non' })).toEqual({
     type: 'resultat',
     n: 3,
