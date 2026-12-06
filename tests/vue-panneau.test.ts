@@ -1,12 +1,10 @@
 import { expect, test } from 'vitest'
 import { lireChoixVues, vueDe } from '../src/shared/vue-panneau'
 
-test('vueDe : le choix du terminal, sinon le réglage, qui ne touche pas les shells', () => {
-  expect(vueDe(undefined, 'agent', false)).toBe('agent')
-  expect(vueDe(undefined, 'agent', true)).toBe('terminal')
-  expect(vueDe(undefined, 'terminal', false)).toBe('terminal')
-  expect(vueDe('terminal', 'agent', false)).toBe('terminal')
-  expect(vueDe('agent', 'terminal', true)).toBe('agent')
+test('vueDe : le choix du terminal, sinon le terminal', () => {
+  expect(vueDe(undefined)).toBe('terminal')
+  expect(vueDe('terminal')).toBe('terminal')
+  expect(vueDe('agent')).toBe('agent')
 })
 
 test('lireChoixVues : seulement des vues connues', () => {

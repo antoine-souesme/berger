@@ -1,14 +1,16 @@
 // Ce que le processus principal envoie à la vue agent, et les règles pures de ce
 // qu'elle montre selon qui pilote Claude dans le panneau.
-import type { Artefact, Element } from './conversation'
+import type { Artefact, Choix, Element } from './conversation'
 import type { CommandeFond } from './arriere-plan'
 import type { Demande, ModeHote, Reponse } from './hote'
 import type { Jauges } from './jauges'
 import type { SousAgent } from './sous-agents'
 
-// `hote` : l'hôte de Berger au premier plan ; `terminal` : Claude Code lancé dans le
-// terminal (lecture seule) ; null : un shell, ou rien.
-export type Pilote = 'hote' | 'terminal' | null
+// `hote` : Claude piloté par Berger (Agent SDK) ; `terminal` : Claude Code lancé dans un
+// terminal, piloté par la lecture de son écran et la frappe de ses touches ; `lecture` :
+// un panneau d'agent piloté par un autre Berger, montré sans rien pouvoir y faire ;
+// null : un shell, ou rien.
+export type Pilote = 'hote' | 'terminal' | 'lecture' | null
 
 export type EnvoiAgent = {
   adresse: string
@@ -25,6 +27,9 @@ export type EnvoiAgent = {
   attente: boolean
   travaille: boolean
   demande: Demande | null // pilote 'hote' seulement
+  // Pilote 'terminal' seulement : le choix lu à l'écran de Claude, quand il attend.
+  bloque: boolean
+  choix: Choix | null
   mode: ModeHote | null
   modele: string | null
   effort: string | null
@@ -71,12 +76,11 @@ export function boutonsDemande(d: Demande): BoutonDemande[] {
   return []
 }
 
-// Ce que propose le panneau pour changer de côté : l'hôte s'ouvre dans le vrai Claude
-// Code du terminal, un Claude en terminal se reprend dans la vue, un shell montre
-// l'écran de départ. Rien tant qu'on ne sait pas.
-export function bascule(
-  pilote: Pilote | undefined
-): 'vers-terminal' | 'vers-vue' | 'depart' | null {
-  if (pilote === undefined) return null
-  return pilote === 'hote' ? 'vers-terminal' : pilote === 'terminal' ? 'vers-vue' : 'depart'
+// Ce que propose le panneau pour changer de côté : la conversation de l'hôte s'ouvre
+// dans le vrai Claude Code d'un terminal ; un Claude en terminal passe d'une vue à
+// l'autre (terminal ou conversation). Rien sinon, ni tant qu'on ne sait pas.
+export function bascule(pilote: Pilote | undefined): 'vers-terminal' | 'deux-vues' | null {
+  if (pilote === 'hote') return 'vers-terminal'
+  if (pilote === 'terminal') return 'deux-vues'
+  return null
 }

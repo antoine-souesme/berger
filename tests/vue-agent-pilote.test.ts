@@ -51,7 +51,8 @@ test('boutonsDemande : une question a sa propre carte', () => {
 
 test('bascule', () => {
   expect(bascule('hote')).toBe('vers-terminal')
-  expect(bascule('terminal')).toBe('vers-vue')
-  expect(bascule(null)).toBe('depart')
+  expect(bascule('terminal')).toBe('deux-vues')
+  expect(bascule('lecture')).toBeNull()
+  expect(bascule(null)).toBeNull()
   expect(bascule(undefined)).toBeNull()
 })

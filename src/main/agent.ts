@@ -1,6 +1,7 @@
 // La vue agent : suit le journal de la conversation de Claude Code. Claude est piloté
 // par l'hôte de Berger (`src/hote/`), au premier plan du terminal, auquel Berger se
-// branche ; un Claude Code lancé dans le terminal est seulement suivi (lecture seule).
+// branche ; un Claude Code lancé dans un terminal est piloté par la lecture de son
+// écran et la frappe de ses touches, par herdr-core.
 import { ipcMain } from 'electron'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
@@ -10,12 +11,20 @@ import { join } from 'path'
 import type { Coeur } from './coeur'
 import { Hc } from './hc'
 import {
+  arreterTour,
+  changerConversation,
+  envoyerMessage,
+  forcerFile,
   lancerClaude,
   relancerClaude,
+  releverUsage,
+  repondreChoix,
+  reprendreFile,
   shellPret,
   type OuvrirEnvoi,
   type Session
 } from './agent-envoi'
+import { reglerAgent } from './agent-reglage'
 import { brancher, type Branchement } from './hote-client'
 import {
   changerRegle,
@@ -37,15 +46,26 @@ import {
 } from '../shared/comptes'
 import { enAttente, lireSousAgent, type SousAgent } from '../shared/sous-agents'
 import { commandesEnCours, lirePs, shellAArreter } from '../shared/arriere-plan'
-import { jaugesDeHote, lireJauges, type Jauges } from '../shared/jauges'
+import {
+  avecUsage,
+  jaugesDeHote,
+  lireJauges,
+  usageDe,
+  type Jauges,
+  type Usage
+} from '../shared/jauges'
+import { lireMode, modeHoteDe } from '../shared/ecran-agent'
 import { dossierAffiche } from '../shared/libelles'
 import { miseAJourDispo, versionDuLien } from '../shared/maj-claude'
-import { cheminPrise, PROTOCOLE, type EtatHote, type Ordre } from '../shared/hote'
+import { cheminPrise, PROTOCOLE, type EtatHote, type ModeHote, type Ordre } from '../shared/hote'
 import type { EnvoiAgent, Pilote } from '../shared/vue-agent-pilote'
 import {
   artefactLie,
   jetonsDuTour,
+  lireChoix,
   lireEntrees,
+  memeChoix,
+  type Choix,
   type Element,
   type SuiviJournal
 } from '../shared/conversation'
@@ -62,6 +82,10 @@ type Suivi = {
   hote: Branchement | null // branché à l'hôte de ce terminal
   erreur: string | null // la dernière erreur de l'hôte, gardée après sa sortie
   reveil: (() => void) | null // relève tout de suite (l'hôte a changé)
+  // Claude en terminal : le choix lu à l'écran, et le mode écrit sous son champ.
+  choix: Choix | null
+  bloque: boolean
+  mode: ModeHote | null
 }
 
 // `debut` : démarrage du processus de Claude ; `statut` : `busy`, `idle`, `shell`…
@@ -167,6 +191,10 @@ const ouvrirEnvoi: OuvrirEnvoi = async () => {
   return { requete: (m, p) => hc.requete(m, p), fermer: () => hc.fermer() }
 }
 
+// Les limites lues dans le panneau de `/usage` d'un Claude en terminal, par compte :
+// elles valent pour toutes ses sessions.
+const usages = new Map<string, { usage: Usage; date: number }>()
+
 // Contexte et limites de la session, écrits par la ligne d'état de Claude Code
 // (`scripts/ligne-etat.sh`). La clé change avec le fichier, et chaque minute (l'âge).
 // Les réglages du compte puis du projet donnent le seuil du résumé automatique.
@@ -181,9 +209,15 @@ async function etatDe(s: SessionLue): Promise<{ cle: string; jauges: Jauges | nu
         join(s.travail, '.claude', 'settings.local.json')
       )
     const reglages = await Promise.all(fichiers.map((f) => readFile(f, 'utf8').catch(() => '')))
-    const jauges = lireJauges(await readFile(chemin, 'utf8'), mtimeMs, Date.now(), reglages)
+    let jauges = lireJauges(await readFile(chemin, 'utf8'), mtimeMs, Date.now(), reglages)
     if (jauges.dossier) jauges.dossier = dossierAffiche(jauges.dossier, homedir())
-    return { cle: `${s.id}/${mtimeMs}/${Math.floor(Date.now() / 60_000)}`, jauges }
+    const releve = usages.get(s.dossier)
+    if (releve && releve.date > mtimeMs)
+      jauges = avecUsage(jauges, releve.usage, releve.date, Date.now())
+    return {
+      cle: `${s.id}/${mtimeMs}/${releve?.date ?? 0}/${Math.floor(Date.now() / 60_000)}`,
+      jauges
+    }
   } catch {
     return { cle: '', jauges: null }
   }
@@ -279,8 +313,13 @@ const scriptHote = (): string => join(__dirname, 'hote.js')
 
 type Fiche = {
   foreground?: { pid: number; argv?: string[] } | null
-  status?: { state?: string } | null
+  status?: { state?: string; app?: string } | null
 }
+
+// Claude Code tourne au premier plan, même avant d'avoir écrit sa session (la
+// confiance d'un dossier neuf se demande avant).
+const claudeAuPremierPlan = (t: Fiche): boolean =>
+  t.status?.app === 'claude' || t.foreground?.argv?.[0]?.split('/').pop() === 'claude'
 
 export function brancherAgent(coeur: Coeur, envoyer: (e: EnvoiAgent) => void): void {
   const suivis = new Map<string, Suivi>()
@@ -290,6 +329,9 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: EnvoiAgent) => void): v
   }
   const fiche = (adresse: string): Promise<Fiche> =>
     requete<Fiche>('terminal.get', { terminal: adresse })
+  // L'écran seul : lire l'historique ferait défiler le programme.
+  const lireEcran = async (adresse: string): Promise<string> =>
+    (await requete<{ text: string }>('terminal.read', { terminal: adresse, lines: 0 })).text
 
   const debrancher = (s: Suivi): void => {
     s.hote?.fermer()
@@ -318,7 +360,7 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: EnvoiAgent) => void): v
     } else {
       debrancher(s)
       session = t.foreground ? await sessionDe(t.foreground.pid) : null
-      if (session) pilote = 'terminal'
+      if (session || claudeAuPremierPlan(t)) pilote = 'terminal'
     }
     let remise = s.premier
     const cle = session ? `${session.dossier}/${session.id}` : null
@@ -341,6 +383,22 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: EnvoiAgent) => void): v
     if (remise) elements = [...s.elements.values()].slice(-ELEMENTS_MAX)
     const jetons = jetonsDuTour(s.journal)
     const artefact = artefactLie(s.journal)
+    // Claude en terminal : l'état « bloqué » du core peut lâcher un instant alors que la
+    // question est toujours à l'écran ; tant qu'on y lit la même, on reste bloqué, sinon
+    // la carte disparaît et se relève en boucle.
+    let choix: Choix | null = null
+    let bloque = false
+    let modeEcran: ModeHote | null = null
+    if (pilote === 'terminal') {
+      const bloqueCore = t.status?.state === 'blocked'
+      const ecran = await lireEcran(adresse)
+      const lu = bloqueCore || s.choix ? lireChoix(ecran) : null
+      bloque = bloqueCore || (s.bloque && !!lu && memeChoix(lu, s.choix))
+      choix = bloque ? lu : null
+      // Caché par une question ou une liste : le dernier vu reste.
+      const m = lireMode(ecran)
+      modeEcran = m ? modeHoteDe(m) : remise ? null : s.mode
+    }
     let jauges: Jauges | null = null
     let cleJauges = ''
     if (etatHote) {
@@ -352,6 +410,7 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: EnvoiAgent) => void): v
     const fonds = session ? commandesEnCours(s.journal.fonds, session.debut) : []
     const miseAJour = session ? miseAJourDispo(session.version, await versionInstallee()) : null
     if (suivis.get(adresse) !== s) return
+    Object.assign(s, { choix, bloque, mode: modeEcran })
     const etatCore = t.status?.state
     const envoi: EnvoiAgent = {
       adresse,
@@ -369,14 +428,15 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: EnvoiAgent) => void): v
         ? etatHote.travaille || !!etatHote.demande
         : etatCore === 'working' || etatCore === 'blocked',
       demande: etatHote?.demande ?? null,
-      mode: etatHote?.mode ?? null,
+      bloque,
+      choix,
+      mode: etatHote?.mode ?? modeEcran,
       modele: etatHote?.modele ?? null,
       effort: etatHote?.effort ?? null,
       jauges,
       suggestion: etatHote?.suggestion ?? null,
       versionHote: etatHote ? (etatHote.protocole === PROTOCOLE ? 'ok' : 'ancienne') : null,
-      // L'hôte sorti sur une erreur : elle reste montrée sur l'écran de départ.
-      erreur: s.erreur
+      erreur: pilote === 'hote' ? s.erreur : null
     }
     const derniere = JSON.stringify({ ...envoi, elements: null, remise: null, jauges: cleJauges })
     if (!remise && !elements.length && derniere === s.derniere) return
@@ -427,7 +487,10 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: EnvoiAgent) => void): v
       premier: true,
       hote: null,
       erreur: null,
-      reveil: null
+      reveil: null,
+      choix: null,
+      bloque: false,
+      mode: null
     }
     suivis.set(adresse, s)
     void boucle(adresse, s)
@@ -466,20 +529,50 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: EnvoiAgent) => void): v
     return r.valeur
   }
 
+  // Piloté par l'hôte (sinon : Claude en terminal, par ses touches).
+  const parHote = (adresse: string): boolean => !!suivis.get(adresse)?.hote
+
   ipcMain.handle('berger:agent-envoyer', (_e, { adresse, texte }) =>
     repondre(async () => {
       if (typeof texte !== 'string' || !texte.trim()) throw new Error('Message vide.')
-      await ordre(adresse, { type: 'envoyer', texte })
+      if (parHote(adresse)) await ordre(adresse, { type: 'envoyer', texte })
+      else await envoyerMessage(requete, sessionDe, adresse, texte, ouvrirEnvoi)
     })
   )
-  ipcMain.handle('berger:agent-arreter', (_e, { adresse }) =>
-    repondre(() => ordre(adresse, { type: 'arreter' }))
-  )
+  // Claude en terminal rend le message coupé avant toute réponse.
+  ipcMain.handle('berger:agent-arreter', async (_e, { adresse }) => {
+    try {
+      if (parHote(adresse)) {
+        await ordre(adresse, { type: 'arreter' })
+        return { ok: true }
+      }
+      return { texte: await arreterTour(requete, sessionDe, adresse, ouvrirEnvoi) }
+    } catch (e) {
+      return { erreur: (e as Error).message }
+    }
+  })
   ipcMain.handle('berger:agent-repondre', (_e, { adresse, id, reponse }) =>
     repondre(() => ordre(adresse, { type: 'repondre', id, reponse }))
   )
   ipcMain.handle('berger:agent-regler', (_e, { adresse, quoi, valeur }) =>
-    repondre(() => ordre(adresse, { type: 'regler', quoi, valeur }))
+    repondre(() =>
+      parHote(adresse)
+        ? ordre(adresse, { type: 'regler', quoi, valeur })
+        : reglerAgent(requete, sessionDe, adresse, { quoi, valeur }, ouvrirEnvoi)
+    )
+  )
+  // Claude en terminal : ⌃↵, ↑ dans le champ vide, un choix de son écran.
+  ipcMain.handle('berger:agent-forcer', (_e, { adresse }) =>
+    repondre(() => forcerFile(requete, sessionDe, adresse, ouvrirEnvoi))
+  )
+  ipcMain.handle('berger:agent-reprendre', (_e, { adresse }) =>
+    reprendreFile(requete, sessionDe, adresse, ouvrirEnvoi).then(
+      (texte) => ({ texte }),
+      (e: Error) => ({ erreur: e.message })
+    )
+  )
+  ipcMain.handle('berger:agent-choisir', (_e, { adresse, choix, touche, texte }) =>
+    repondre(() => repondreChoix(requete, sessionDe, adresse, choix, touche, ouvrirEnvoi, texte))
   )
   // La conversation d'un sous-agent, relue tant qu'elle est ouverte : le journal
   // n'est relu que s'il a grandi.
@@ -569,26 +662,8 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: EnvoiAgent) => void): v
       return INTEGREES
     }
   })
-  // L'écran de départ : les comptes, et si le shell peut recevoir la commande.
-  ipcMain.handle('berger:agent-comptes', async (_e, { adresse }) => ({
-    comptes: await comptesProposes(),
-    libre: await shellPret(requete, adresse).catch(() => false)
-  }))
-  // La commande est refaite ici : la fenêtre ne donne que le nom du compte.
-  ipcMain.handle('berger:agent-lancer', (_e, { adresse, compte }) =>
-    repondre(async () => {
-      const c = (await comptesProposes()).find((x) => x.nom === compte)
-      if (!c) throw new Error('Compte inconnu.')
-      const s = suivis.get(adresse)
-      if (s) s.erreur = null
-      await lancerClaude(
-        requete,
-        adresse,
-        commandeHote(c, homedir(), process.execPath, scriptHote(), null),
-        ouvrirEnvoi
-      )
-    })
-  )
+  // Les comptes de Claude Code qu'on propose de lancer.
+  ipcMain.handle('berger:agent-comptes', async () => ({ comptes: await comptesProposes() }))
   // Attend le shell revenu à son invite, puis y lance `commande`.
   const apresLeShell = async (adresse: string, commande: string): Promise<void> => {
     for (const fin = Date.now() + 10_000; !(await shellPret(requete, adresse));) {
@@ -598,9 +673,19 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: EnvoiAgent) => void): v
     await lancerClaude(requete, adresse, commande, ouvrirEnvoi)
   }
   // `/restart` et la pastille de mise à jour : l'hôte relance Claude sur la même
-  // conversation. Un hôte d'une ancienne version de Berger est relancé lui-même.
-  ipcMain.handle('berger:agent-relancer', (_e, { adresse }) =>
+  // conversation. Un hôte d'une ancienne version de Berger est relancé lui-même. Un
+  // Claude en terminal reçoit `/exit`, puis sa reprise est tapée dans le shell.
+  ipcMain.handle('berger:agent-relancer', (_e, { adresse, suggestion }) =>
     repondre(async () => {
+      if (!parHote(adresse))
+        return relancerClaude(
+          requete,
+          sessionDe,
+          adresse,
+          (s) => commandeReprise({ nom: '', dossier: s.dossier }, homedir(), s.id),
+          ouvrirEnvoi,
+          typeof suggestion === 'string' ? suggestion : null
+        )
       const b = hoteDe(adresse, false)
       const e = b.etat()!
       if (e.protocole === PROTOCOLE) {
@@ -630,27 +715,6 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: EnvoiAgent) => void): v
         e.session ? commandeReprise(c, homedir(), e.session) : commandeLancement(c, homedir())
       )
     })
-  )
-  // « Reprendre dans la vue agent » : Claude Code en terminal, au repos, est quitté par
-  // `/exit`, puis l'hôte reprend la même conversation.
-  ipcMain.handle('berger:agent-vers-vue', (_e, { adresse, suggestion }) =>
-    repondre(() =>
-      relancerClaude(
-        requete,
-        sessionDe,
-        adresse,
-        (s) =>
-          commandeHote(
-            { nom: '', dossier: s.dossier },
-            homedir(),
-            process.execPath,
-            scriptHote(),
-            s.id
-          ),
-        ouvrirEnvoi,
-        typeof suggestion === 'string' ? suggestion : null
-      )
-    )
   )
   // La session qui tourne dans ce terminal (par l'hôte ou en terminal) ; échoue sinon.
   const sessionIci = async (adresse: string): Promise<SessionLue> => {
@@ -687,17 +751,45 @@ export function brancherAgent(coeur: Coeur, envoyer: (e: EnvoiAgent) => void): v
       return { erreur: (e as Error).message }
     }
   })
-  // L'identifiant doit être dans la liste du dossier : rien d'autre n'est repris.
-  ipcMain.handle('berger:agent-changer-conversation', (_e, { adresse, id }) =>
+  // L'identifiant doit être dans la liste du dossier : rien d'autre n'est repris (ni tapé).
+  ipcMain.handle('berger:agent-changer-conversation', (_e, { adresse, id, suggestion }) =>
     repondre(async () => {
-      hoteDe(adresse)
+      const hote = parHote(adresse)
+      if (hote) hoteDe(adresse)
       const s = await sessionIci(adresse)
       const liste = await conversationsDe(await dossierConversations(s), s.id)
       if (typeof id !== 'string' || !liste.some((c) => c.id === id))
         throw new Error('Cette conversation n’est plus là.')
-      await ordre(adresse, { type: 'reprendre', session: id })
+      if (hote) await ordre(adresse, { type: 'reprendre', session: id })
+      else
+        await changerConversation(
+          requete,
+          sessionDe,
+          adresse,
+          id,
+          ouvrirEnvoi,
+          typeof suggestion === 'string' ? suggestion : null
+        )
     })
   )
+  // `/usage` d'un Claude en terminal : son panneau, lu pour l'écran de la vue ; ses
+  // limites vont aussi dans les jauges.
+  ipcMain.handle('berger:agent-usage', async (_e, { adresse, suggestion }) => {
+    try {
+      const s = await sessionIci(adresse)
+      const panneau = await releverUsage(
+        requete,
+        sessionDe,
+        adresse,
+        ouvrirEnvoi,
+        typeof suggestion === 'string' ? suggestion : null
+      )
+      usages.set(s.dossier, { usage: usageDe(panneau), date: Date.now() })
+      return { panneau }
+    } catch (e) {
+      return { erreur: (e as Error).message }
+    }
+  })
   // `/clear` : une conversation neuve.
   ipcMain.handle('berger:agent-nouvelle', (_e, { adresse }) =>
     repondre(() => ordre(adresse, { type: 'nouvelle' }))
