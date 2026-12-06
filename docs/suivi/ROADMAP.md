@@ -135,3 +135,8 @@ du 3 décembre 2026). Bilan : `docs/notes/bilan-vue-agent.md`.
   bilan `docs/notes/bilan-agent-direct.md`) : texte au fil de l'eau, nouvel essai, temps
   écoulé des commandes, résumé des sous-agents, refus automatique, mise en arrière-plan
   (bouton et ⌃B), images jointes envoyées comme images. Branche `feature/agent-direct`.
+- Revenir en arrière et démarrer plus vite (spec
+  `docs/superpowers/specs/2026-12-06-agent-retour-demarrage-design.md`, bilan
+  `docs/notes/bilan-agent-retour-demarrage.md`) : « Revenir ici » et double Échap (code,
+  conversation ou les deux, comme Claude Code), et un Claude d'avance par compte pris par un
+  panneau d'agent neuf. Branche `feature/agent-retour-demarrage`.

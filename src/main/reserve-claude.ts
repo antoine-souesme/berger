@@ -12,6 +12,7 @@ export type Reserve = {
   preparer(compte: string): void // garde un Claude d'avance pour ce compte (un seul à la fois)
   // null : rien de prêt (ou version périmée) ; le suivant est préparé dans tous les cas.
   prendre(compte: string, claim: Parameters<Prendre>[0], relais: Relais): Prise | null
+  prete(compte: string): boolean // un Claude d'avance attend (pour le scénario `demarrage`)
   fermer(): Promise<void>
 }
 
@@ -116,6 +117,10 @@ export function creerReserve(o: {
   return {
     preparer,
     prendre,
+    prete: (compte) => {
+      const a = avances.get(compte)
+      return !!a?.spare && !a.fini && a.claude === o.claude()
+    },
     async fermer() {
       ferme = true
       for (const [compte, a] of [...avances]) jeter(compte, a)

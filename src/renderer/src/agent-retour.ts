@@ -126,7 +126,8 @@ export function creerRetour(h: HoteRetour): Retour {
         b.setAttribute('aria-disabled', String(occupe))
       }
       titre()
-      b.addEventListener('mouseenter', titre)
+      // À jour au survol du message (Claude a pu se mettre au travail ou finir depuis).
+      n.onmouseenter = titre
       b.addEventListener('click', (ev) => {
         ev.stopPropagation()
         if (!h.occupe()) ouvrir(id, texte)

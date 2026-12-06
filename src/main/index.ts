@@ -341,13 +341,17 @@ app.whenReady().then(() => {
     w.webContents.on('did-finish-load', () => {
       if (joue) return
       joue = true
-      jouerScenario(w, async (id) => {
-        const r = await coeur.requetes?.requete<{ value: { spaces?: { id: string }[] } }>(
-          'doc.get',
-          { name: 'herdr-app' }
-        )
-        return r?.value.spaces?.find((s) => s.id === id) ?? null
-      })
+      jouerScenario(
+        w,
+        async (id) => {
+          const r = await coeur.requetes?.requete<{ value: { spaces?: { id: string }[] } }>(
+            'doc.get',
+            { name: 'herdr-app' }
+          )
+          return r?.value.spaces?.find((s) => s.id === id) ?? null
+        },
+        reserve ? (c) => reserve.prete(c) : undefined
+      )
       // BERGER_REGLAGES=<rubrique> ouvre les réglages sur cette rubrique.
       const rubrique = process.env['BERGER_REGLAGES']
       if (rubrique)

@@ -56,8 +56,10 @@ test('preparer : un Claude d’avance du compte, avec les options de l’hôte',
 
 test('prendre : la prise, puis le suivant préparé', async () => {
   const { reserve, sdk, prete } = monter()
+  expect(reserve.prete(COMPTE)).toBe(false)
   reserve.preparer(COMPTE)
   await prete()
+  expect(reserve.prete(COMPTE)).toBe(true)
   const p = reserve.prendre(COMPTE, claim, relaisVide())
   expect(p).not.toBeNull()
   expect(sdk.reserves[0].prise?.options).toEqual({ cwd: '/m/x' })
