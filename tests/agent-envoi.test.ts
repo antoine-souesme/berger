@@ -47,6 +47,26 @@ test('lancerClaude : le programme lancé a pris la main pendant l’envoi, pas d
   await expect(lancerClaude(requete, 't1', 'commande', ouvrir)).resolves.toBeUndefined()
 })
 
+test('lancerClaude : premier plan pas encore à jour, l’écran du programme lancé n’est pas une erreur', async () => {
+  // Le core donne encore le shell au premier plan alors que Claude dessine déjà.
+  let etape = 0
+  let coupe = false
+  const ecrans = ['➜  x', '➜  x commande', ' ❯ No, exit\n   Yes, I trust this folder']
+  const requete = (async (methode: string) => {
+    if (methode === 'terminal.get')
+      return { pid: 1, foreground: { pid: 1, argv: ['/bin/zsh', '-l'] } }
+    if (methode === 'terminal.read') return { text: ecrans[Math.min(etape, 2)] }
+    etape = 1
+    await new Promise((ok) => setTimeout(ok, 250))
+    etape = 2
+    await new Promise((ok) => setTimeout(ok, 400))
+    if (coupe) throw new Error('envoi coupé')
+    return {}
+  }) as unknown as <T>(m: string, p: object) => Promise<T>
+  const ouvrir = async () => ({ requete, fermer: () => void (coupe = true) })
+  await expect(lancerClaude(requete, 't1', 'commande', ouvrir)).resolves.toBeUndefined()
+})
+
 const TRAIT = '─'.repeat(60)
 const avecChamp = (...l: string[]): { text: string } => ({
   text: [TRAIT, ...l, TRAIT, '  ⏵⏵ auto mode on'].join('\n')
@@ -128,4 +148,36 @@ test('relancerClaude : un texte écrit pendant l’attente du core annule /exit'
     'Le champ du terminal n’est pas vide : efface-le là-bas.'
   )
   expect(c.envoyes).toEqual([])
+})
+
+test('relancerClaude : Claude se ferme pendant que le core rend la main, pas d’erreur', async () => {
+  const envoyes: string[] = []
+  let sortie = 0 // 0 : Claude ; 1 : Claude se ferme (plus de session) ; 2 : shell
+  let coupee = false
+  const requete = (async (methode: string, params: { text?: string }) => {
+    if (methode === 'terminal.get')
+      return sortie === 2
+        ? { pid: 1, foreground: { pid: 1 }, status: { state: 'idle' } }
+        : { pid: 1, foreground: { pid: 7, argv: ['claude'] }, status: { state: 'idle' } }
+    if (methode === 'terminal.read')
+      return sortie === 2
+        ? { text: '➜  x' }
+        : sortie === 1
+          ? { text: 'Resume this session with…' }
+          : avecChamp('❯ ')
+    if (methode === 'terminal.send') {
+      envoyes.push(params.text!)
+      if (params.text === '/exit') {
+        sortie = 1
+        await new Promise((ok) => setTimeout(ok, 400))
+        if (coupee) throw new Error('connexion fermée')
+        sortie = 2
+      }
+    }
+    return {}
+  }) as unknown as <T>(m: string, p: object) => Promise<T>
+  const ouvrir = async () => ({ requete, fermer: () => void (coupee = true) })
+  const sessionDe = async () => (sortie === 0 ? { dossier: '/c', id: 's' } : null)
+  await relancerClaude(requete, sessionDe, 't1', (s) => `reprise ${s.id}`, ouvrir)
+  expect(envoyes).toEqual(['/exit', 'reprise s'])
 })

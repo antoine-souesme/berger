@@ -111,6 +111,7 @@ export async function lancerClaude(
 ): Promise<void> {
   const occupe = new Error('Le terminal est occupé : rien n’a été tapé.')
   if (!(await shellPret(requete, adresse))) throw occupe
+  let vue = false
   const verifier = async (): Promise<void> => {
     const t = await requete<FicheShell & { foreground?: { argv?: string[] } | null }>(
       'terminal.get',
@@ -122,7 +123,14 @@ export async function lancerClaude(
       terminal: adresse,
       lines: 0
     })
-    if (!shellLibre(t, text) && !lancementEnCours(text, commande)) {
+    if (lancementEnCours(text, commande)) {
+      vue = true
+      return
+    }
+    // Notre commande vue tapée, puis l'écran a changé : elle est partie (le premier
+    // plan du core peut encore donner le shell un instant).
+    if (vue) return
+    if (!shellLibre(t, text)) {
       if (process.env['BERGER_TRACE'])
         console.error(
           '[berger] launch check:',
@@ -154,6 +162,12 @@ export function relancerClaude(
     const session = t.foreground ? await sessionDe(t.foreground.pid) : null
     if (!session) throw new Error('Claude Code ne tourne plus dans ce terminal.')
     const aLaReprise = commande(session)
+    const sessionDeIci = async (): Promise<Session | null> => {
+      const f = await requete<{ foreground?: { pid: number } | null }>('terminal.get', {
+        terminal: adresse
+      })
+      return f.foreground ? sessionDe(f.foreground.pid) : null
+    }
     // Au repos : `idle`, ou `done` juste après un tour.
     const verifier = async (): Promise<string> => {
       const etat = await etatDeClaude(requete, sessionDe, adresse)
@@ -174,6 +188,8 @@ export function relancerClaude(
     // fermé par `/exit` (le shell est revenu) n'est pas un échec.
     const pendant = async (): Promise<void> => {
       if (await shellPret(requete, adresse)) return
+      // Claude en train de se fermer (sa session est déjà partie) : c'est le but.
+      if (!(await sessionDeIci())) return
       await verifier()
       await verifierChamp('/exit')
     }

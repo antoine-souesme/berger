@@ -38,6 +38,7 @@ export type OptionsHote = {
   ecrire: (s: string) => void // stdout du terminal
   sortir?: (code: number) => void // fin du processus : après `quitter`, ou si Claude ne se lance pas
   delaiSortie?: number // le temps que Berger voie l'erreur avant la sortie
+  trace?: (ligne: string) => void // messages du SDK, pour comprendre un état inattendu
 }
 export type Hote = {
   etat(): EtatHote
@@ -201,6 +202,9 @@ export function creerHote(o: OptionsHote): Hote {
   }
 
   async function traiter(m: SDKMessage, requete: Query): Promise<void> {
+    o.trace?.(
+      `${m.type}${'subtype' in m ? ' ' + m.subtype : ''}${'state' in m ? ' ' + String(m.state) : ''}`
+    )
     switch (m.type) {
       case 'system':
         if (m.subtype === 'init') {

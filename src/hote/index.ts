@@ -2,7 +2,7 @@
 // (`ELECTRON_RUN_AS_NODE=1 <Berger> hote.js --berger-hote --compte <dossier> [--reprendre <id>]`).
 // Branche l'hôte au terminal (entrée, sortie, état pour le core) et à la prise de Berger.
 import { query } from '@anthropic-ai/claude-agent-sdk'
-import { chmodSync, mkdirSync, realpathSync, unlinkSync } from 'fs'
+import { appendFileSync, chmodSync, mkdirSync, realpathSync, unlinkSync } from 'fs'
 import { createServer, type Socket } from 'net'
 import { homedir } from 'os'
 import { dirname, join } from 'path'
@@ -68,7 +68,11 @@ const hote = creerHote({
   claude,
   query,
   ecrire: sortie,
-  sortir: finir
+  sortir: finir,
+  // BERGER_HOTE_TRACE=<fichier> : chaque message du SDK y est noté.
+  trace: process.env.BERGER_HOTE_TRACE
+    ? (l) => appendFileSync(process.env.BERGER_HOTE_TRACE!, `${new Date().toISOString()} ${l}\n`)
+    : undefined
 })
 
 // Collage encadré (ESC[200~ … ESC[201~) : les `hc send` arrivent entiers.

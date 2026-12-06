@@ -7,6 +7,7 @@ export type Saisie = { type: 'texte'; texte: string } | { type: 'arret' }
 // ':' sépare les champs : retiré du message, comme les caractères de contrôle.
 const nettoyer = (t: string): string =>
   t
+    // eslint-disable-next-line no-control-regex -- les caractères de contrôle sont justement retirés
     .replace(/[\x00-\x1f\x7f:]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()

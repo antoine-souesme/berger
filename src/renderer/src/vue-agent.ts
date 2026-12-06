@@ -447,6 +447,7 @@ function recevoir(v: Vue, adresse: string, m: EnvoiAgent): void {
   const pilotait = v.pilote
   v.pilote = m.pilote
   v.el.dataset['pilote'] = m.pilote ?? 'shell'
+  v.el.dataset['branche'] = m.versionHote ? 'oui' : 'non'
   v.travailleHote = m.travaille
   v.suggestionHote = m.suggestion
   v.el.classList.toggle('lecture-seule', m.pilote === 'terminal')
@@ -1118,7 +1119,7 @@ function creer(adresse: string): Vue {
     suggestionHote: null,
     bandeau: el('div', 'agent-bandeau'),
     bandeauCle: '',
-    erreurHote: el('div', 'agent-note erreur agent-erreur-hote'),
+    erreurHote: el('div', 'agent-erreur-hote'),
     erreurDepart: null,
     tours: creerTours(fil, elements),
     epingle: creerEpingle(fil, elements, () => {

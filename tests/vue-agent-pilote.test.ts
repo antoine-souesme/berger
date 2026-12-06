@@ -2,7 +2,14 @@ import { expect, test } from 'vitest'
 import { bascule, boutonsDemande } from '../src/shared/vue-agent-pilote'
 
 const permission = (toujours: boolean) =>
-  ({ id: 'a', genre: 'permission', outil: 'Bash', resume: 'Bash : ls', detail: 'ls', toujours }) as const
+  ({
+    id: 'a',
+    genre: 'permission',
+    outil: 'Bash',
+    resume: 'Bash : ls',
+    detail: 'ls',
+    toujours
+  }) as const
 
 test('boutonsDemande : permission avec toujours', () => {
   expect(boutonsDemande(permission(true))).toEqual([
@@ -26,8 +33,14 @@ test('boutonsDemande : plan, trois modes et continuer', () => {
     boutonsDemande({ id: 'p', genre: 'plan', plan: 'x', modes: ['auto', 'acceptEdits', 'default'] })
   ).toEqual([
     { libelle: 'Lancer en auto', reponse: { genre: 'plan', choix: 'auto' } },
-    { libelle: 'Lancer en acceptant les modifications', reponse: { genre: 'plan', choix: 'acceptEdits' } },
-    { libelle: 'Lancer en validant chaque modification', reponse: { genre: 'plan', choix: 'default' } },
+    {
+      libelle: 'Lancer en acceptant les modifications',
+      reponse: { genre: 'plan', choix: 'acceptEdits' }
+    },
+    {
+      libelle: 'Lancer en validant chaque modification',
+      reponse: { genre: 'plan', choix: 'default' }
+    },
     { libelle: 'Continuer à planifier', reponse: null, mot: true }
   ])
 })

@@ -1826,9 +1826,9 @@ code.agent-usage-texte {
   cursor: default;
 }
 .agent-erreur-hote {
-  align-self: stretch;
   margin: 0 12px 6px;
-  text-align: left;
+  color: var(--rouge);
+  font-size: 12px;
 }
 .agent-erreur-hote[hidden] {
   display: none;
