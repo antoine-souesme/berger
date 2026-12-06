@@ -10,6 +10,10 @@ export const MODES_HOTE: ModeHote[] = [
   'bypassPermissions'
 ]
 
+// L'affichage de la réflexion de Claude (« Résumée », « Masquée ») ou son arrêt (« Coupée »).
+export type Reflexion = 'resumee' | 'masquee' | 'coupee'
+export const REFLEXIONS: Reflexion[] = ['resumee', 'masquee', 'coupee']
+
 export type QuestionHote = {
   question: string
   entete: string
