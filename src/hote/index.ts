@@ -46,20 +46,25 @@ let fini = false
 function finir(code: number): void {
   if (fini) return
   fini = true
+  // La sortie d'abord : le terminal a pu disparaître, et chaque pas ci-dessous échouer.
+  setTimeout(() => process.exit(code), 100)
   // `end` et non `destroy` : la réponse à `quitter` part avant la fermeture.
   for (const c of clients) c.end()
-  if (prise)
-    try {
-      unlinkSync(prise)
-    } catch {
-      // déjà partie
-    }
-  sortie(rapport7501('clear'))
-  sortie('\x1b[?2004l')
-  if (process.stdin.isTTY) process.stdin.setRawMode(false)
-  // le temps que la dernière réponse parte
-  setTimeout(() => process.exit(code), 100)
+  try {
+    if (prise) unlinkSync(prise)
+  } catch {
+    // déjà partie
+  }
+  try {
+    sortie(rapport7501('clear'))
+    sortie('\x1b[?2004l')
+    if (process.stdin.isTTY) process.stdin.setRawMode(false)
+  } catch {
+    // terminal fermé
+  }
 }
+// Terminal fermé : écrire échoue, sans que l'hôte doive planter pour autant.
+process.stdout.on('error', () => {})
 
 const hote = creerHote({
   compte,
@@ -100,7 +105,9 @@ process.stdin.setEncoding('utf8')
 process.stdin.on('data', (morceau: string) => {
   for (const s of lire(morceau)) hote.saisie(s)
 })
-process.stdin.on('end', () => void hote.fermer().then(() => finir(0)))
+// Terminal fermé : l'entrée se termine ou casse ; l'hôte s'arrête proprement.
+for (const evenement of ['end', 'error'] as const)
+  process.stdin.on(evenement, () => void hote.fermer().then(() => finir(0)))
 
 // La prise de Berger.
 if (/^[\w-]+$/.test(terminal)) {
