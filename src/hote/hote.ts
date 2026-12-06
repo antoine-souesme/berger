@@ -1,5 +1,6 @@
 // L'hôte : lance Claude Code par l'Agent SDK, garde son état, répond aux ordres de Berger.
-// Sans entrée ni sortie propres : `index.ts` le branche au terminal et à la prise.
+// Sans entrée ni sortie propres : le processus principal de Berger en garde un par
+// panneau d'agent (`src/main/agents-panneau.ts`) et l'appelle directement.
 import type {
   CanUseTool,
   Options,
@@ -12,20 +13,12 @@ import type {
 import { demandeDe, resultatDe } from '../shared/demandes'
 import {
   MODES_HOTE,
-  PROTOCOLE,
   type Demande,
   type EtatHote,
   type JaugeHote,
   type Nouvelle,
   type Ordre
 } from '../shared/hote'
-import {
-  etatCoreDe,
-  kindDe,
-  ligneEvenement,
-  rapport7501,
-  type Saisie
-} from '../shared/terminal-hote'
 
 export type QueryFn = typeof import('@anthropic-ai/claude-agent-sdk').query
 export type OptionsHote = {
@@ -35,15 +28,13 @@ export type OptionsHote = {
   reprendre: string | null
   claude: string | (() => string) // chemin de l'exécutable, relu à chaque lancement (mise à jour)
   query: QueryFn // le vrai, ou un faux en test
-  ecrire: (s: string) => void // stdout du terminal
-  sortir?: (code: number) => void // fin du processus : après `quitter`, ou si Claude ne se lance pas
-  delaiSortie?: number // le temps que Berger voie l'erreur avant la sortie
+  // Après `quitter`, ou quand Claude ne se lance pas (l'erreur est déjà dans l'état).
+  fini?: () => void
   trace?: (ligne: string) => void // messages du SDK, pour comprendre un état inattendu
 }
 export type Hote = {
   etat(): EtatHote
   ordre(o: Ordre): Promise<Nouvelle>
-  saisie(t: Saisie): void
   surEtat(f: (e: EtatHote) => void): () => void
   fermer(): Promise<void>
 }
@@ -100,7 +91,6 @@ const message = (e: unknown): string =>
 
 export function creerHote(o: OptionsHote): Hote {
   const etat: EtatHote = {
-    protocole: PROTOCOLE,
     session: o.reprendre,
     compte: o.compte,
     dossier: o.dossier,
@@ -120,9 +110,6 @@ export function creerHote(o: OptionsHote): Hote {
   const ecouteurs = new Set<(e: EtatHote) => void>()
   const attentes: Attente[] = []
   const repondus = new Set<string>()
-  const gardes: string[] = []
-  let avant: EtatHote | null = null
-  let dernierRapport = ''
   let q: Query | null = null
   let file: ReturnType<typeof fileEntree> | null = null
   let generation = 0
@@ -140,14 +127,6 @@ export function creerHote(o: OptionsHote): Hote {
   const copie = (): EtatHote => structuredClone(etat)
   function diffuser(): void {
     etat.demande = attentes[0]?.demande ?? null
-    const r = rapport7501(etatCoreDe(etat), kindDe(etat), etat.erreur ?? undefined)
-    if (r !== dernierRapport) {
-      dernierRapport = r
-      o.ecrire(r)
-    }
-    const ligne = ligneEvenement(avant, etat)
-    if (ligne) o.ecrire(ligne + '\r\n')
-    avant = copie()
     for (const f of ecouteurs) f(copie())
   }
 
@@ -177,7 +156,6 @@ export function creerHote(o: OptionsHote): Hote {
 
   function apresReponse(): void {
     diffuser()
-    if (!attentes.length) for (const t of gardes.splice(0)) pousser(t)
   }
 
   async function lire(g: number, requete: Query): Promise<void> {
@@ -200,7 +178,7 @@ export function creerHote(o: OptionsHote): Hote {
       etat.travaille = false
       etat.erreur = message(e) + (stderr && !message(e).includes(stderr) ? ` (${stderr})` : '')
       diffuser()
-      if (!lance) setTimeout(() => o.sortir?.(1), o.delaiSortie ?? 3000)
+      if (!lance) o.fini?.()
     }
   }
 
@@ -329,7 +307,7 @@ export function creerHote(o: OptionsHote): Hote {
       q = null
       etat.erreur = message(e)
       diffuser()
-      if (!lance) setTimeout(() => o.sortir?.(1), o.delaiSortie ?? 3000)
+      if (!lance) o.fini?.()
       return
     }
     void lire(g, q)
@@ -383,7 +361,6 @@ export function creerHote(o: OptionsHote): Hote {
     }
     diffuser()
     await q?.interrupt()
-    if (gardes.length) for (const t of gardes.splice(0)) pousser(t)
   }
 
   const ok = (n: number, valeur?: unknown): Nouvelle =>
@@ -451,7 +428,7 @@ export function creerHote(o: OptionsHote): Hote {
         case 'quitter':
           if (etat.travaille || attentes.length) return ko(x.n, 'Claude travaille.')
           await fermer()
-          setTimeout(() => o.sortir?.(0), 0)
+          o.fini?.()
           return ok(x.n)
         case 'arreter-fond':
           if (!q) return ko(x.n, 'Claude n’est pas lancé.')
@@ -467,7 +444,6 @@ export function creerHote(o: OptionsHote): Hote {
     if (ferme) return
     fermerRequete()
     ferme = true
-    o.ecrire(rapport7501('clear'))
   }
 
   diffuser()
@@ -476,11 +452,6 @@ export function creerHote(o: OptionsHote): Hote {
   return {
     etat: copie,
     ordre,
-    saisie(t) {
-      if (t.type === 'arret') void arreter()
-      else if (attentes.length) gardes.push(t.texte)
-      else pousser(t.texte)
-    },
     surEtat(f) {
       ecouteurs.add(f)
       f(copie())

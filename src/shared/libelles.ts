@@ -26,8 +26,6 @@ export function programme(t: {
 }): Programme {
   const app = t.status?.app
   if (app && CONNUS[app]) return CONNUS[app]
-  // L'hôte de la vue agent (le Node d'Electron de Berger) pilote Claude Code.
-  if (t.foreground?.argv?.includes('--berger-hote')) return CONNUS.claude
   const nom =
     nomDeBase(t.foreground?.argv?.[0]) ||
     nomDeBase(t.foreground?.name) ||

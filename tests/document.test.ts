@@ -331,3 +331,47 @@ test('onglet.nouveau et space.nouveau avec un écran de choix', () => {
   }) as any
   expect(s.spaces.at(-1).tabs[0].root.children[0].content).toEqual(contenu)
 })
+
+test('panneau.contenu : un terminal déjà rangé par Herdr ailleurs est déplacé, pas doublé', () => {
+  const avec = appliquer(doc, {
+    type: 'panneau.diviser',
+    space: 'sp1',
+    onglet: 'tb2',
+    panneau: 'p3',
+    sens: 'right',
+    nouveau: 'pN',
+    conteneur: 'sN',
+    contenu: { mod: MOD_NOUVEAU, props: { dossier: '/a' } }
+  })
+  // Herdr a adopté t2c (déjà dans tb1) : il quitte tb1 et prend la place de l'écran de choix.
+  const d = appliquer(avec, {
+    type: 'panneau.contenu',
+    space: 'sp1',
+    onglet: 'tb2',
+    panneau: 'pN',
+    contenu: { terminal: 't2c' }
+  }) as any
+  expect(terminauxDeLArbre(d.spaces[0].tabs[0].root)).toEqual(['t2b'])
+  expect(terminauxDeLArbre(d.spaces[0].tabs[1].root)).toEqual(['t99', 't2c'])
+})
+
+test('panneau.contenu : le bloc est retrouvé même déplacé dans un autre onglet', () => {
+  const avec = appliquer(doc, {
+    type: 'panneau.diviser',
+    space: 'sp1',
+    onglet: 'tb2',
+    panneau: 'p3',
+    sens: 'right',
+    nouveau: 'pN',
+    conteneur: 'sN',
+    contenu: { mod: MOD_NOUVEAU, props: { dossier: '/a' } }
+  })
+  const d = appliquer(avec, {
+    type: 'panneau.contenu',
+    space: 'sp1',
+    onglet: 'tb1',
+    panneau: 'pN',
+    contenu: { terminal: 't9' }
+  }) as any
+  expect(terminauxDeLArbre(d.spaces[0].tabs[1].root)).toEqual(['t99', 't9'])
+})

@@ -217,7 +217,6 @@ test('texteRemise : heures et dates en français', () => {
 
 test('jaugesDeHote : contexte, limites absentes, remise gardée', () => {
   const e: EtatHote = {
-    protocole: 1,
     session: 's',
     compte: '/m/.claude',
     dossier: '/m/x',

@@ -217,10 +217,22 @@ export function appliquer(docBrut: unknown, action: Action): unknown {
         const n = changerPoids(r, action.conteneur, action.poids)
         return JSON.stringify(n) === JSON.stringify(r) ? r : n
       })
-    case 'panneau.contenu':
-      return changerRacine(doc, action.space, action.onglet, (r) =>
+    case 'panneau.contenu': {
+      // Le bloc a pu changer d'onglet entre-temps : on le cherche par son id.
+      const place = placeDuPanneau(doc, action.panneau)
+      if (!place) return doc
+      let base = doc
+      const adresse = terminalDe(action.contenu)
+      // Herdr a pu ranger le terminal avant nous : son bloc part, il n'est pas doublé.
+      const adopte = adresse !== null ? placeDe(doc, adresse) : null
+      if (adopte && adopte.panneau !== action.panneau)
+        base = changerRacine(base, adopte.space, adopte.onglet, (r) =>
+          fermerPanneau(r, adopte.panneau)
+        )
+      return changerRacine(base, place.space, place.onglet, (r) =>
         changerContenu(r, action.panneau, action.contenu)
       )
+    }
     case 'panneau.diviser':
       return changerRacine(doc, action.space, action.onglet, (r) => {
         if (!feuilles(r).some((f) => f.id === action.panneau)) return r

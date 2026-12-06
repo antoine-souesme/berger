@@ -35,7 +35,7 @@ export type EnvoiAgent = {
   effort: string | null
   jauges: Jauges | null
   suggestion: string | null
-  versionHote: 'ok' | 'ancienne' | null // protocole différent : relance proposée
+  pilotePar: string | null // pilote 'lecture' : le Berger qui pilote ce panneau
   erreur: string | null
 }
 
@@ -83,4 +83,11 @@ export function bascule(pilote: Pilote | undefined): 'vers-terminal' | 'deux-vue
   if (pilote === 'hote') return 'vers-terminal'
   if (pilote === 'terminal') return 'deux-vues'
   return null
+}
+
+// À la place du champ d'un panneau piloté par un autre Berger : lequel.
+export function textePilotePar(berger: string): string {
+  if (berger === 'Berger') return 'Piloté par Berger'
+  if (berger === 'Berger-dev') return 'Piloté par Berger (développement)'
+  return `Piloté par un autre Berger (${berger})`
 }

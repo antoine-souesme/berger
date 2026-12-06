@@ -1,5 +1,5 @@
 // Ce que la vue agent écrit dans un terminal : jamais à l'aveugle.
-import { estHote, lancementEnCours, shellLibre } from '../shared/comptes'
+import { lancementEnCours, shellLibre } from '../shared/comptes'
 import { lireChoix, memeChoix, sansCurseur, type Choix } from '../shared/conversation'
 import { lireChampClaude } from '../shared/ecran-agent'
 import { lirePanneauUsage, type PanneauUsage } from '../shared/jauges'
@@ -329,7 +329,7 @@ export async function lancerClaude(
       { terminal: adresse }
     )
     const nom = t.foreground?.argv?.[0]?.split('/').pop()
-    if (nom === 'claude' || estHote(t.foreground?.argv)) return
+    if (nom === 'claude') return
     const { text } = await requete<{ text: string }>('terminal.read', {
       terminal: adresse,
       lines: 0

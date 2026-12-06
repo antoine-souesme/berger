@@ -76,7 +76,6 @@ test('panneauxAgent trouve un bloc d’agent au fond d’un découpage', () => {
 })
 
 const etat = (e: Partial<EtatHote> = {}): EtatHote => ({
-  protocole: 1,
   session: null,
   compte: '/h/.claude',
   dossier: '/a',

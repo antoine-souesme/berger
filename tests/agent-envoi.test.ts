@@ -371,10 +371,9 @@ test('lancerClaude : le programme lancé a pris la main pendant l’envoi, pas d
   const requete = (async (methode: string) => {
     if (methode === 'terminal.get')
       return lance
-        ? { pid: 1, foreground: { pid: 2, argv: ['/A/Berger', '/A/hote.js', '--berger-hote'] } }
+        ? { pid: 1, foreground: { pid: 2, argv: ['/A/claude', '--resume', 's'] } }
         : { pid: 1, foreground: { pid: 1 } }
-    if (methode === 'terminal.read')
-      return { text: lance ? 'Vue agent de Berger · compte x' : '➜  x' }
+    if (methode === 'terminal.read') return { text: lance ? ' ▐▛███▜▌   Claude Code' : '➜  x' }
     // Le core tape, puis rend la main un peu plus tard : le programme a démarré.
     lance = true
     await new Promise((ok) => setTimeout(ok, 400))

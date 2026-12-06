@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { bascule, boutonsDemande } from '../src/shared/vue-agent-pilote'
+import { bascule, textePilotePar, boutonsDemande } from '../src/shared/vue-agent-pilote'
 
 const permission = (toujours: boolean) =>
   ({
@@ -55,4 +55,10 @@ test('bascule', () => {
   expect(bascule('lecture')).toBeNull()
   expect(bascule(null)).toBeNull()
   expect(bascule(undefined)).toBeNull()
+})
+
+test('textePilotePar : le Berger qui pilote un panneau, nommé lisiblement', () => {
+  expect(textePilotePar('Berger')).toBe('Piloté par Berger')
+  expect(textePilotePar('Berger-dev')).toBe('Piloté par Berger (développement)')
+  expect(textePilotePar('berger-essai-x')).toBe('Piloté par un autre Berger (berger-essai-x)')
 })

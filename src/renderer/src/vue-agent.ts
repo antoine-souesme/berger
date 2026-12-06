@@ -19,7 +19,13 @@ import { lienWeb } from '../../shared/liens'
 import { remplirJauges } from './agent-jauges'
 import type { Jauges } from '../../shared/jauges'
 import type { Demande, Reponse } from '../../shared/hote'
-import { boutonsDemande, type EnvoiAgent, type Pilote } from '../../shared/vue-agent-pilote'
+import {
+  boutonsDemande,
+  textePilotePar,
+  type EnvoiAgent,
+  type Pilote
+} from '../../shared/vue-agent-pilote'
+import { estAdresseAgent } from '../../shared/panneau-agent'
 import { creerSousAgents, type SousAgents } from './agent-sous-agents'
 import { creerFonds, type Fonds } from './agent-fonds'
 import { commandeEnTete } from '../../shared/commandes'
@@ -97,7 +103,7 @@ type Vue = {
   pilote: Pilote | undefined // undefined tant que rien n'est reçu
   travailleHote: boolean // Claude au travail, d'après le dernier relevé
   suggestionHote: string | null // le message que Claude propose, donné par l'hôte
-  bandeau: HTMLElement // à la place du champ : hôte ancien
+  bandeau: HTMLElement // à la place du champ : panneau piloté par un autre Berger
   bandeauCle: string
   erreurHote: HTMLElement // l'erreur de l'hôte, au-dessus du champ
   tours: Tours
@@ -129,8 +135,8 @@ export const enVueAgent = (adresse: string): boolean => {
   const t = etat().vue.terminaux[adresse]
   // Pendant une relance, le shell qui revient un instant ne fait pas quitter la vue.
   if (relances.has(adresse) && t?.vivant) return true
-  // L'hôte n'a rien à montrer dans son terminal : sa conversation est ici.
-  if (t?.estHote) return true
+  // Un panneau d'agent n'a pas de terminal : sa conversation est ici.
+  if (estAdresseAgent(adresse)) return true
   return peutVueAgent(adresse) && vueDe(choisies[adresse]) === 'agent'
 }
 
@@ -141,8 +147,8 @@ export const terminalChoisi = (adresse: string): boolean => choisies[adresse] ==
 let basculee: string | null = null
 
 export function basculerVueAgent(adresse: string): void {
-  // Avec l'hôte, la vue terminal est le vrai Claude Code, sur la même conversation.
-  if (etat().vue.terminaux[adresse]?.estHote) return void versTerminal(adresse)
+  // Un panneau d'agent n'a pas d'autre vue.
+  if (estAdresseAgent(adresse)) return
   choisies[adresse] = enVueAgent(adresse) ? 'terminal' : 'agent'
   localStorage.setItem(CLE, JSON.stringify(choisies))
   basculee = adresse
@@ -173,36 +179,41 @@ function bouton(nom: string, titre: string, classe: string, faire: () => void): 
   return b
 }
 
-// La bascule du bandeau : deux icônes, le terminal et la conversation. Avec l'hôte,
-// l'icône terminal ouvre la conversation dans le vrai Claude Code, au repos seulement.
+// La bascule du bandeau d'un terminal où tourne Claude Code : deux icônes, le
+// terminal et la conversation.
 export function basculeVue(adresse: string): HTMLElement {
   const actif = enVueAgent(adresse)
-  const t = etat().vue.terminaux[adresse]
-  const hote = !!t?.estHote
   const g = el('span', 'bascule-vue')
   for (const [nom, titre, choisi] of [
-    ['terminal', hote ? 'Ouvrir dans le terminal' : 'Vue terminal', !actif],
+    ['terminal', 'Vue terminal', !actif],
     ['message-square', 'Vue agent', actif]
   ] as const) {
     const b = bouton(nom, titre, choisi ? 'actif' : '', () => {
       if (!choisi) basculerVueAgent(adresse)
     })
     b.setAttribute('aria-pressed', String(choisi))
-    if (hote && nom === 'terminal') {
-      b.disabled =
-        t.agent === 'travail' || t.agent === 'attente' || versTerminalEnCours.has(adresse)
-      if (b.disabled) b.title = 'Ouvrir dans le terminal (Claude doit être au repos)'
-      b.setAttribute('aria-label', b.title)
-    }
     g.append(b)
   }
   return g
 }
 
-// « Ouvrir dans le terminal » : l'hôte s'arrête, le vrai Claude Code reprend la même
-// conversation dans le terminal, que le panneau montre.
+// « Ouvrir dans le terminal » d'un panneau d'agent : possible quand Claude est au repos
+// et que ce Berger le pilote.
 const versTerminalEnCours = new Set<string>()
-async function versTerminal(adresse: string): Promise<void> {
+export const peutOuvrirDansTerminal = (adresse: string): boolean => {
+  const t = etat().vue.terminaux[adresse]
+  return (
+    estAdresseAgent(adresse) &&
+    vues.get(adresse)?.pilote !== 'lecture' &&
+    t?.agent !== 'travail' &&
+    t?.agent !== 'attente' &&
+    !versTerminalEnCours.has(adresse)
+  )
+}
+
+// Claude s'arrête ; le panneau devient un terminal où le vrai Claude Code reprend la
+// même conversation.
+export async function ouvrirDansTerminal(adresse: string): Promise<void> {
   if (versTerminalEnCours.has(adresse)) return
   versTerminalEnCours.add(adresse)
   redessiner()
@@ -213,10 +224,6 @@ async function versTerminal(adresse: string): Promise<void> {
   if (r.erreur) {
     const v = vues.get(adresse)
     if (v) montrerErreur(v, r.erreur)
-  } else {
-    choisies[adresse] = 'terminal'
-    localStorage.setItem(CLE, JSON.stringify(choisies))
-    basculee = adresse
   }
   redessiner()
 }
@@ -447,7 +454,7 @@ function recevoir(v: Vue, adresse: string, m: EnvoiAgent): void {
   const pilotait = v.pilote
   v.pilote = m.pilote
   v.el.dataset['pilote'] = m.pilote ?? 'shell'
-  v.el.dataset['branche'] = m.versionHote ? 'oui' : 'non'
+  v.el.dataset['branche'] = m.pilote === 'hote' ? 'oui' : 'non'
   v.travailleHote = m.travaille
   v.suggestionHote = m.suggestion
   v.el.classList.toggle('lecture-seule', m.pilote === 'lecture')
@@ -1145,26 +1152,16 @@ async function reprendreFile(v: Vue, adresse: string): Promise<void> {
   v.saisie.focus()
 }
 
-// À la place du champ : l'hôte vient d'une ancienne version de Berger. Le bouton attend
-// que Claude soit au repos.
+// À la place du champ : le panneau d'agent est piloté par un autre Berger (la version
+// installée et celle de développement) ; rien ne s'écrit ici.
 function majBandeau(v: Vue, adresse: string, m: EnvoiAgent): void {
-  const ancien = m.pilote === 'hote' && m.versionHote === 'ancienne'
-  const cle = `${ancien}/${m.travaille}/${relances.has(adresse)}`
-  if (cle === v.bandeauCle) return
-  v.bandeauCle = cle
-  v.bandeau.hidden = !ancien
-  if (!ancien) return v.bandeau.replaceChildren()
-  const b = el('button', 'agent-bandeau-bouton') as HTMLButtonElement
-  b.type = 'button'
-  b.disabled = m.travaille || relances.has(adresse)
-  b.textContent = 'Relancer'
-  b.title = b.disabled ? 'Claude doit être au repos' : 'Relancer l’hôte sur la même conversation'
-  b.addEventListener('click', () => void relancer(v, adresse))
-  v.bandeau.replaceChildren(
-    icone('triangle-alert', 'currentColor', 14),
-    el('span', '', 'L’hôte vient d’une ancienne version de Berger'),
-    b
-  )
+  void adresse
+  const texte = m.pilote === 'lecture' && m.pilotePar ? textePilotePar(m.pilotePar) : null
+  if (texte === v.bandeauCle) return
+  v.bandeauCle = texte ?? ''
+  v.bandeau.hidden = !texte
+  if (!texte) return v.bandeau.replaceChildren()
+  v.bandeau.replaceChildren(icone('lock', 'currentColor', 14), el('span', '', texte))
 }
 
 function poserBrouillon(v: Vue, b: Brouillon): void {

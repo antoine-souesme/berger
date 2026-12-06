@@ -154,12 +154,10 @@ function brancherDisque(fenetre: () => BrowserWindow | null): void {
       taille.width && taille.height
         ? {
             width: Math.max(1, Math.round(taille.width * echelle)),
-            height: Math.max(1, Math.round(taille.height * echelle)),
+            height: Math.max(1, Math.round(taille.height * echelle))
           }
         : { width: VIGNETTE, height: VIGNETTE }
-    const image = await nativeImage
-      .createThumbnailFromPath(chemin, cadre)
-      .catch(() => null)
+    const image = await nativeImage.createThumbnailFromPath(chemin, cadre).catch(() => null)
     return image && !image.isEmpty() ? image.toDataURL() : null
   })
   ipcMain.handle('berger:image', (_e, { chemin }) => lireImage(chemin))
