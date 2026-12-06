@@ -1,6 +1,7 @@
 // Sous le champ de message : le modèle et son effort, puis les jauges contexte, 5 h, semaine. Sans
 // valeur, la jauge est absente ; une vieille valeur est grisée, son âge dans la bulle.
-import { EFFORTS, MODELES, MODES, MODES_PROPOSES, type Mode } from '../../shared/ecran-agent'
+import { EFFORTS, MODELES, MODES, MODES_PROPOSES, nomModele } from '../../shared/ecran-agent'
+import type { ModeHote } from '../../shared/hote'
 import { ouvrirMenu } from './menus'
 import { AGE_MAX, texteAge, type Jauge, type Jauges } from '../../shared/jauges'
 import type { Artefact } from '../../shared/conversation'
@@ -52,9 +53,17 @@ function reglage(
   valeur: string | null,
   proposees: Proposee[],
   estIci: (p: Proposee) => boolean,
-  regler: Regler
+  regler: Regler | null
 ): HTMLElement[] {
   if (!valeur) return []
+  // Claude en terminal : montré, pas changé.
+  if (!regler) {
+    const s = document.createElement('span')
+    s.className = 'agent-modele'
+    s.title = `${nom} : ${valeur}`
+    s.textContent = valeur
+    return [s]
+  }
   const b = document.createElement('button')
   b.type = 'button'
   b.className = 'agent-modele'
@@ -86,8 +95,8 @@ const simple = (v: string): Proposee => ({ valeur: v, libelle: v })
 export function remplirJauges(
   el: HTMLElement,
   j: Jauges | null,
-  mode: Mode | null,
-  regler: Regler,
+  mode: ModeHote | null,
+  regler: Regler | null, // null : Claude en terminal, rien ne se change d'ici
   miseAJour: string | null = null,
   relancer: () => void = () => {},
   artefact: Artefact | null = null
@@ -96,15 +105,16 @@ export function remplirJauges(
     ...reglage(
       'Modèle',
       'modele',
-      j?.modele ?? null,
-      MODELES.map(simple),
-      (p) => !!j?.modele?.startsWith(p.valeur),
+      j?.modele ? nomModele(j.modele) : null,
+      MODELES,
+      (p) => !!j?.modele?.toLowerCase().includes(p.valeur),
       regler
     ),
     ...reglage(
       'Effort',
       'effort',
-      j?.effort ?? null,
+      // L'hôte ne connaît l'effort qu'une fois choisi : avant, celui par défaut.
+      j?.effort ?? (regler && j?.modele ? 'effort par défaut' : null),
       EFFORTS.map(simple),
       (p) => p.valeur === j?.effort,
       regler

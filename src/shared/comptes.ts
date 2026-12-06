@@ -48,3 +48,24 @@ export function lancementEnCours(ecran: string, commande: string): boolean {
   const serrer = (t: string): string => t.replace(/\s+/g, '')
   return serrer(ecran).endsWith(serrer(commande))
 }
+
+// Lancer l'hôte de la vue agent avec le Node d'Electron de Berger. Le compte passe en
+// argument : c'est l'hôte qui pose ou retire CLAUDE_CONFIG_DIR pour Claude.
+export function commandeHote(
+  c: Compte,
+  maison: string,
+  electron: string,
+  script: string,
+  reprendre: string | null
+): string {
+  void maison
+  for (const chemin of [c.dossier, electron, script])
+    if (chemin.includes("'")) throw new Error('Chemin impossible à passer au shell.')
+  if (reprendre !== null && !/^[\w-]+$/.test(reprendre))
+    throw new Error('Identifiant de session impossible.')
+  const base = `ELECTRON_RUN_AS_NODE=1 '${electron}' '${script}' --berger-hote --compte '${c.dossier}'`
+  return reprendre ? `${base} --reprendre ${reprendre}` : base
+}
+
+// Le programme au premier plan est l'hôte de Berger.
+export const estHote = (argv: string[] | undefined): boolean => !!argv?.includes('--berger-hote')

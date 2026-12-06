@@ -22,6 +22,15 @@ Une entrée par point, la plus récente en haut.
 ---
 
 
+### Jauges 5 h et semaine : API instable du SDK
+
+- **Bloc** : `mission`.
+- **Origine** : plan `2026-12-06-vue-agent-sdk.md`, tâche 4.
+- **Ce qui est différé** : l'hôte lit les limites dans `rate_limit_event` et, au plus toutes les 5 min, dans `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET` (`src/hote/hote.ts`, `releverContexte`). Le SDK annonce que cette API peut changer ou disparaître ; l'appel est protégé, les jauges disparaîtraient alors sans erreur.
+- **Pourquoi** : `rate_limit_event` ne donne pas toujours le pourcentage ; c'est la seule source sûre sans lire l'écran.
+- **Ce qu'il faudrait faire** : à chaque mise à jour du SDK (skill `maj-claude-code`), vérifier le nom et la forme de cette méthode ; passer à l'API stable dès qu'elle existe.
+
+
 ### Relance de Claude Code : options de lancement perdues
 
 - **Bloc** : `mission`.

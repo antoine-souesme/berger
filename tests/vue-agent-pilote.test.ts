@@ -1,0 +1,57 @@
+import { expect, test } from 'vitest'
+import { bascule, boutonsDemande } from '../src/shared/vue-agent-pilote'
+
+const permission = (toujours: boolean) =>
+  ({
+    id: 'a',
+    genre: 'permission',
+    outil: 'Bash',
+    resume: 'Bash : ls',
+    detail: 'ls',
+    toujours
+  }) as const
+
+test('boutonsDemande : permission avec toujours', () => {
+  expect(boutonsDemande(permission(true))).toEqual([
+    { libelle: 'Autoriser', reponse: { genre: 'permission', choix: 'oui' } },
+    { libelle: 'Toujours autoriser', reponse: { genre: 'permission', choix: 'toujours' } },
+    { libelle: 'Refuser', reponse: { genre: 'permission', choix: 'non' } },
+    { libelle: 'Refuser avec un mot', reponse: null, mot: true }
+  ])
+})
+
+test('boutonsDemande : permission sans toujours', () => {
+  expect(boutonsDemande(permission(false)).map((b) => b.libelle)).toEqual([
+    'Autoriser',
+    'Refuser',
+    'Refuser avec un mot'
+  ])
+})
+
+test('boutonsDemande : plan, trois modes et continuer', () => {
+  expect(
+    boutonsDemande({ id: 'p', genre: 'plan', plan: 'x', modes: ['auto', 'acceptEdits', 'default'] })
+  ).toEqual([
+    { libelle: 'Lancer en auto', reponse: { genre: 'plan', choix: 'auto' } },
+    {
+      libelle: 'Lancer en acceptant les modifications',
+      reponse: { genre: 'plan', choix: 'acceptEdits' }
+    },
+    {
+      libelle: 'Lancer en validant chaque modification',
+      reponse: { genre: 'plan', choix: 'default' }
+    },
+    { libelle: 'Continuer à planifier', reponse: null, mot: true }
+  ])
+})
+
+test('boutonsDemande : une question a sa propre carte', () => {
+  expect(boutonsDemande({ id: 'q', genre: 'question', questions: [] })).toEqual([])
+})
+
+test('bascule', () => {
+  expect(bascule('hote')).toBe('vers-terminal')
+  expect(bascule('terminal')).toBe('vers-vue')
+  expect(bascule(null)).toBe('depart')
+  expect(bascule(undefined)).toBeNull()
+})

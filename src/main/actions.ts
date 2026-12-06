@@ -100,8 +100,17 @@ export function brancherActions(
     await ecrireDoc(requete, action)
   }
 
-  // Les spaces créés par ce lancement de Berger (seuls fermables pendant un scénario).
-  const crees = new Set<string>()
+  // Les spaces créés par ce lancement de Berger (seuls fermables pendant un scénario),
+  // et ceux qu'un essai précédent a laissés, nommés par le scénario agent
+  // (BERGER_SCENARIO_REPRENDRE, BERGER_SCENARIO_FERMER).
+  const crees = new Set<string>(
+    process.env['BERGER_SCENARIO'] === 'agent'
+      ? [
+          process.env['BERGER_SCENARIO_REPRENDRE'],
+          ...(process.env['BERGER_SCENARIO_FERMER'] ?? '').split(',')
+        ].filter((x): x is string => !!x && /^sp[0-9a-f]{32}$/.test(x))
+      : []
+  )
 
   // Fermer des spaces (suppression d'un workspace) : pour chacun, les terminaux
   // que sa fermeture retire vraiment, tués avant l'écriture, comme `fermer`.

@@ -119,3 +119,8 @@ du 3 décembre 2026). Bilan : `docs/notes/bilan-vue-agent.md`.
 
 - Dans un panneau de Claude Code, passer du terminal à une conversation de la
   même session, et revenir. Faite, sur la branche `feature/vue-agent`.
+- Pilotage direct par l'Agent SDK (spec
+  `docs/superpowers/specs/2026-12-06-vue-agent-sdk-design.md`, bilan
+  `docs/notes/bilan-vue-agent-sdk.md`) : Claude est lancé par l'hôte de Berger dans
+  le terminal du panneau ; autorisations, questions, fin de plan, modèle, effort et
+  mode se règlent dans la vue, sans lecture d'écran. Branche `feature/vue-agent-sdk`.
