@@ -31,6 +31,15 @@ export type Demande =
     }
   | { id: string; genre: 'question'; questions: QuestionHote[] }
   | { id: string; genre: 'plan'; plan: string; modes: ModeHote[] }
+  // Le modèle a refusé la demande : Claude propose de réessayer avec `modele`.
+  | {
+      id: string
+      genre: 'refus'
+      titre: string
+      texte: string | null
+      lien: string | null
+      modele: string
+    }
 
 export type JaugeHote = { pct: number; remise: number | null } // remise : ms depuis l'époque
 
@@ -55,12 +64,19 @@ export type EtatHote = {
   // Claude n'écrit la copie coupée qu'au premier message ; d'ici là, la vue lit l'ancienne
   // jusqu'à ce point.
   coupe: string | null
+  reflexion: Reflexion // l'affichage de la réflexion, ou coupée
 }
 
 export type Reponse =
   | { genre: 'permission'; choix: 'oui' | 'toujours' | 'non'; mot?: string }
   | { genre: 'question'; reponses: Record<string, string> }
   | { genre: 'plan'; choix: ModeHote | 'continuer'; mot?: string }
+  | { genre: 'refus'; choix: ChoixRefus }
+
+export type ChoixRefus = 'retry_fallback' | 'edit_prompt' | 'cancelled'
+// Les écrans que la vue ouvre à la place de ceux de Claude Code (`src/shared/ecrans-agent.ts`).
+export type EcranHote = 'mcp' | 'agents' | 'contexte' | 'cout' | 'statut'
+export type ActionMcpHote = 'couper' | 'rallumer' | 'reconnecter'
 
 export type ImageEnvoyee = { media: string; donnees: string }
 
@@ -70,7 +86,7 @@ export type Ordre =
   | { n: number; type: 'envoyer'; texte: string; images?: ImageEnvoyee[] }
   | { n: number; type: 'arreter' }
   | { n: number; type: 'repondre'; id: string; reponse: Reponse }
-  | { n: number; type: 'regler'; quoi: 'modele' | 'effort' | 'mode'; valeur: string }
+  | { n: number; type: 'regler'; quoi: 'modele' | 'effort' | 'mode' | 'reflexion'; valeur: string }
   | { n: number; type: 'commandes' }
   | { n: number; type: 'nouvelle' } // /clear
   | { n: number; type: 'reprendre'; session: string } // /resume
@@ -84,6 +100,10 @@ export type Ordre =
   | { n: number; type: 'apercu-retour'; message: string }
   | { n: number; type: 'retour-code'; message: string }
   | { n: number; type: 'retour-conversation'; point: string | null }
+  // Les données brutes d'un écran ; Claude est lancé d'abord s'il ne l'est pas.
+  | { n: number; type: 'ecran'; quoi: EcranHote }
+  | { n: number; type: 'mcp'; action: ActionMcpHote; serveur: string }
+  | { n: number; type: 'recharger' } // skills, plugins et styles de réponse
 
 // Hôte → Berger.
 export type Nouvelle =

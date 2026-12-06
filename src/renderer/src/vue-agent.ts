@@ -581,7 +581,7 @@ function carteDemande(v: Vue, adresse: string, d: Demande): HTMLElement {
   if (d.genre === 'permission') {
     c.append(el('span', 'agent-choix-etiquette', d.outil))
     c.append(el('pre', '', d.detail || d.resume))
-  } else {
+  } else if (d.genre === 'plan') {
     c.classList.add('plan')
     c.append(el('span', 'agent-choix-etiquette', 'Plan'))
     const plan = el('div')

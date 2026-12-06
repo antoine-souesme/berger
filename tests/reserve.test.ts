@@ -33,7 +33,8 @@ function monter(
 const relaisVide = (): Relais => ({
   canUseTool: async () => ({ behavior: 'allow', updatedInput: {} }),
   hook: async () => ({ continue: true }),
-  stderr: () => {}
+  stderr: () => {},
+  dialogue: async () => ({ behavior: 'cancelled' })
 })
 const claim = {
   prompt: (async function* () {
@@ -90,20 +91,42 @@ test('les fonctions figées renvoient vers le relais de la prise', async () => {
       vus.push('hook')
       return { continue: true }
     },
-    stderr: (d) => void vus.push(`stderr ${d}`)
+    stderr: (d) => void vus.push(`stderr ${d}`),
+    dialogue: async (r) => {
+      vus.push(`dialogue ${r.dialogKind}`)
+      return { behavior: 'completed', result: 'retry_fallback' }
+    }
   }
+  // Avant la prise, un dialogue est annulé.
+  const avant = sdk.reserves[0].options as { onUserDialog: Relais['dialogue'] }
+  expect(
+    await avant.onUserDialog(
+      { dialogKind: 'x', payload: {} },
+      {
+        signal: new AbortController().signal,
+        requestId: 'r'
+      }
+    )
+  ).toEqual({ behavior: 'cancelled' })
   reserve.prendre(COMPTE, claim, relais)
   const o = sdk.reserves[0].options as {
     canUseTool: Relais['canUseTool']
     hooks: Record<string, { hooks: Relais['hook'][] }[]>
     stderr: (d: string) => void
+    onUserDialog: Relais['dialogue']
+    supportedDialogKinds: string[]
   }
+  expect(o.supportedDialogKinds).toEqual(['refusal_fallback_prompt'])
   await o.canUseTool('Bash', {}, { signal: new AbortController().signal } as never)
   await o.hooks.PreToolUse[0].hooks[0]({} as never, undefined, {
     signal: new AbortController().signal
   })
   o.stderr('oups')
-  expect(vus).toEqual(['outil Bash', 'hook', 'stderr oups'])
+  await o.onUserDialog(
+    { dialogKind: 'refusal_fallback_prompt', payload: {} },
+    { signal: new AbortController().signal, requestId: 'r' }
+  )
+  expect(vus).toEqual(['outil Bash', 'hook', 'stderr oups', 'dialogue refusal_fallback_prompt'])
 })
 
 test('ancienne version : refait', async () => {

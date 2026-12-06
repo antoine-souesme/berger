@@ -5,6 +5,7 @@ import type {
   CanUseTool,
   ClaimOptions,
   HookCallback,
+  OnUserDialog,
   Options,
   PermissionMode,
   PermissionResult,
@@ -13,18 +14,22 @@ import type {
   SDKUserMessage
 } from '@anthropic-ai/claude-agent-sdk'
 import { demandeDe, resultatDe } from '../shared/demandes'
+import { carteRefus, thinkingDe, type Tour } from '../shared/ecrans-agent'
 import { DIRECT_VIDE, appliquerDirect, type Direct } from '../shared/direct'
 import { versionDuLien } from '../shared/maj-claude'
 import { REFUS_COUPURE, estRefusCoupure } from '../shared/retour'
 import { effortDesReglages, effortDuHook, modeleDeDepart } from '../shared/reglages-claude'
 import {
   MODES_HOTE,
+  REFLEXIONS,
   type Demande,
   type EtatHote,
   type ImageEnvoyee,
   type JaugeHote,
   type Nouvelle,
-  type Ordre
+  type Ordre,
+  type Reflexion,
+  type Reponse
 } from '../shared/hote'
 
 export type QueryFn = typeof import('@anthropic-ai/claude-agent-sdk').query
@@ -44,6 +49,9 @@ export type OptionsHote = {
   // Un Claude d'avance (`src/main/reserve-claude.ts`), pris par un panneau neuf : null si
   // rien n'est prêt. Jamais pour une reprise (le SDK ne la permet pas).
   prendre?: Prendre
+  // L'affichage de la réflexion au lancement (réglages de Berger), tant qu'Antoine n'en a
+  // pas choisi un autre dans le panneau.
+  reflexion?: Reflexion
 }
 
 // Ce vers quoi renvoient les fonctions qu'un Claude d'avance a reçues à son lancement
@@ -52,6 +60,7 @@ export type Relais = {
   canUseTool: CanUseTool
   hook: HookCallback // l'effort appliqué au tour (PreToolUse et Stop)
   stderr: (d: string) => void
+  dialogue: OnUserDialog // le dialogue « le modèle refuse »
 }
 export type Prise = { requete: Query; claimed: Promise<unknown> }
 export type Prendre = (
@@ -83,6 +92,9 @@ export function optionsDeBase(o: {
     settingSources: ['user', 'project', 'local'],
     env: envClaude(o.compte, o.maison),
     canUseTool: o.relais.canUseTool,
+    // Le seul dialogue que le SDK connaît : la vue le montre comme une carte.
+    onUserDialog: o.relais.dialogue,
+    supportedDialogKinds: ['refusal_fallback_prompt'],
     includePartialMessages: true,
     agentProgressSummaries: true,
     promptSuggestions: true,
@@ -111,11 +123,11 @@ const DIRECT_TOUS_LES = 100
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 const USAGE_TOUS_LES = 5 * 60_000
 
+// Une demande en attente de réponse (autorisation, question, plan ou dialogue de refus).
 type Attente = {
   demande: Demande
-  entree: Record<string, unknown>
-  suggestions: unknown[] | undefined
-  resoudre: (r: PermissionResult) => void
+  repondre: (r: Reponse) => void // lève si la réponse ne va pas avec la demande
+  annuler: (message: string, interrupt: boolean) => void
 }
 
 // La file d'entrée de Claude : on y pousse les messages, la requête les lit. Un nouveau
@@ -227,7 +239,8 @@ export function creerHote(o: OptionsHote): Hote {
     version: null,
     debut: null,
     abonnement: null,
-    coupe: null
+    coupe: null,
+    reflexion: o.reflexion ?? 'resumee'
   }
   const ecouteurs = new Set<(e: EtatHote) => void>()
   const ecouteursDirect = new Set<(d: Direct) => void>()
@@ -247,7 +260,15 @@ export function creerHote(o: OptionsHote): Hote {
   let ferme = false
   // Ce qu'Antoine a choisi pour la session : redonné à chaque Claude relancé
   // (`/restart`, `/clear`, `/resume`), sinon il reprendrait les réglages par défaut.
-  const choisis: { modele?: string; mode?: PermissionMode; effort?: string } = {}
+  const choisis: {
+    modele?: string
+    mode?: PermissionMode
+    effort?: string
+    reflexion?: Reflexion
+  } = {}
+  const reflexion = (): Reflexion => choisis.reflexion ?? o.reflexion ?? 'resumee'
+  // Les messages `result` depuis le lancement de ce Claude (écran `/cost`).
+  let tours: Tour[] = []
   let duTerminal = new Set<string>() // commandes qui n'ont de sens que dans l'interface de Claude Code
   // Une conversation coupée (retour en arrière) : si Claude refuse la coupure, on rouvre
   // celle-ci, entière (génération de la requête coupée, session d'avant).
@@ -273,21 +294,64 @@ export function creerHote(o: OptionsHote): Hote {
     minuterieDirect ??= setTimeout(envoyerDirect, DIRECT_TOUS_LES)
   }
 
+  // Claude retire sa demande (signal `abort`) : la carte disparaît, sans réponse de plus.
+  function suivreAbandon(a: Attente, signal: AbortSignal | undefined): void {
+    signal?.addEventListener('abort', () => {
+      const i = attentes.indexOf(a)
+      if (i < 0) return
+      attentes.splice(i, 1)
+      repondus.add(a.demande.id)
+      a.annuler('Annulé.', false)
+      apresReponse()
+    })
+  }
+
   const canUseTool: CanUseTool = (outil, entree, { signal, suggestions }) =>
     new Promise<PermissionResult>((resoudre) => {
       const demande = demandeDe(`d${++numero}`, outil, entree, suggestions)
-      const a: Attente = { demande, entree, suggestions, resoudre }
+      const a: Attente = {
+        demande,
+        repondre: (r) => resoudre(resultatDe(demande, r, entree, suggestions) as PermissionResult),
+        annuler: (message, interrupt) =>
+          resoudre({ behavior: 'deny', message, ...(interrupt ? { interrupt: true } : {}) })
+      }
       attentes.push(a)
-      signal?.addEventListener('abort', () => {
-        const i = attentes.indexOf(a)
-        if (i < 0) return
-        attentes.splice(i, 1)
-        repondus.add(demande.id)
-        resoudre({ behavior: 'deny', message: 'Annulé.' })
-        apresReponse()
-      })
+      suivreAbandon(a, signal)
       diffuser()
     })
+
+  // Le modèle a refusé la demande : Claude propose de réessayer avec un autre. Un dialogue
+  // d'un autre genre est annulé sans rien montrer (le SDK l'exige).
+  const dialogue: OnUserDialog = (requete, { signal }) => {
+    const carte =
+      requete.dialogKind === 'refusal_fallback_prompt' ? carteRefus(requete.payload) : null
+    if (!carte) return Promise.resolve({ behavior: 'cancelled' })
+    // Les réponses en cours que Claude retire quittent le direct.
+    const retires = requete.payload['retractedMessageUuids']
+    if (Array.isArray(retires) && retires.length && direct.texte)
+      changerDirect({ ...direct, texte: null })
+    return new Promise((resoudre) => {
+      let fait = false
+      const finir = (
+        r: { behavior: 'completed'; result: unknown } | { behavior: 'cancelled' }
+      ): void => {
+        if (fait) return
+        fait = true
+        resoudre(r)
+      }
+      const a: Attente = {
+        demande: { id: `d${++numero}`, genre: 'refus', ...carte },
+        repondre: (r) => {
+          if (r.genre !== 'refus') throw new Error('Réponse qui ne correspond pas à la demande.')
+          finir({ behavior: 'completed', result: r.choix })
+        },
+        annuler: () => finir({ behavior: 'cancelled' })
+      }
+      attentes.push(a)
+      suivreAbandon(a, signal)
+      diffuser()
+    })
+  }
 
   function apresReponse(): void {
     diffuser()
@@ -397,6 +461,11 @@ export function creerHote(o: OptionsHote): Hote {
           refusDeCoupure(generation, (m.errors ?? []).join(' '))
         )
           return
+        tours.push({
+          total_cost_usd: m.total_cost_usd,
+          usage: m.usage,
+          modelUsage: m.modelUsage
+        })
         if (!etatsVus) etat.travaille = false
         if (m.is_error && m.subtype === 'success' && m.result) etat.erreur = m.result
         diffuser()
@@ -456,6 +525,7 @@ export function creerHote(o: OptionsHote): Hote {
   const relais: Relais = {
     canUseTool: (...a) => canUseTool(...a),
     hook: (entree) => hookEffort(entree),
+    dialogue: (...a) => dialogue(...a),
     stderr: (d) => {
       const l = d.trim().split('\n').pop()?.trim()
       if (l) stderr = l.slice(0, 300)
@@ -486,6 +556,8 @@ export function creerHote(o: OptionsHote): Hote {
     coupure = coupe && reprendre ? { g, session: reprendre } : null
     etat.coupe = coupure ? coupe! : null
     etat.debut = Date.now()
+    etat.reflexion = reflexion()
+    tours = []
     const claude = typeof o.claude === 'function' ? o.claude() : o.claude
     etat.version = versionDuLien(claude) ?? etat.version
     const entree = file!
@@ -526,7 +598,8 @@ export function creerHote(o: OptionsHote): Hote {
             lancer(null, undefined, false)
           }
         )
-        void redonner(requete)
+        // Le Claude d'avance a été lancé sans réflexion choisie : elle lui est donnée.
+        void redonner(requete, true)
         void infosDeDepart(g, requete)
         void lire(g, requete, repondue)
         return
@@ -534,7 +607,8 @@ export function creerHote(o: OptionsHote): Hote {
     }
     const options: Options = {
       ...optionsDeBase({ claude, compte: o.compte, maison: o.maison, relais }),
-      cwd: o.dossier
+      cwd: o.dossier,
+      thinking: thinkingDe(reflexion())
     }
     if (reprendre) options.resume = reprendre
     if (coupure) {
@@ -598,21 +672,27 @@ export function creerHote(o: OptionsHote): Hote {
     return { continue: true }
   }
 
-  async function redonner(requete: Query): Promise<void> {
+  async function redonner(requete: Query, avance = false): Promise<void> {
     try {
       if (choisis.modele) await requete.setModel(choisis.modele)
       if (choisis.mode) await requete.setPermissionMode(choisis.mode)
       if (choisis.effort) await requete.applyFlagSettings({ effortLevel: choisis.effort as never })
+      if (choisis.reflexion || avance) await appliquerReflexion(requete, reflexion())
     } catch {
       // Claude ne s'est pas lancé : l'erreur arrive par la lecture des messages
     }
   }
 
+  const appliquerReflexion = (requete: Query, r: Reflexion): Promise<void> =>
+    r === 'coupee'
+      ? requete.setMaxThinkingTokens(0)
+      : requete.setMaxThinkingTokens(null, r === 'masquee' ? 'omitted' : 'summarized')
+
   function fermerRequete(): void {
     generation++
     for (const a of attentes.splice(0)) {
       repondus.add(a.demande.id)
-      a.resoudre({ behavior: 'deny', message: 'Arrêté par Antoine.', interrupt: true })
+      a.annuler('Arrêté par Antoine.', true)
     }
     file?.fermer()
     try {
@@ -651,7 +731,7 @@ export function creerHote(o: OptionsHote): Hote {
   async function arreter(): Promise<void> {
     for (const a of attentes.splice(0)) {
       repondus.add(a.demande.id)
-      a.resoudre({ behavior: 'deny', message: 'Arrêté par Antoine.', interrupt: true })
+      a.annuler('Arrêté par Antoine.', true)
     }
     diffuser()
     await q?.interrupt()
@@ -676,10 +756,9 @@ export function creerHote(o: OptionsHote): Hote {
           const i = attentes.findIndex((a) => a.demande.id === x.id)
           if (i < 0) return ko(x.n, repondus.has(x.id) ? 'Déjà répondu.' : 'Demande inconnue.')
           const a = attentes[i]
-          const r = resultatDe(a.demande, x.reponse, a.entree, a.suggestions)
+          a.repondre(x.reponse)
           attentes.splice(i, 1)
           repondus.add(x.id)
-          a.resoudre(r as PermissionResult)
           apresReponse()
           return ok(x.n)
         }
@@ -695,6 +774,10 @@ export function creerHote(o: OptionsHote): Hote {
             const mode = r?.mode ?? x.valeur
             choisis.mode = mode as PermissionMode
             etat.mode = MODES_HOTE.includes(mode as never) ? (mode as EtatHote['mode']) : etat.mode
+          } else if (x.quoi === 'reflexion') {
+            if (!REFLEXIONS.includes(x.valeur as Reflexion)) return ko(x.n, 'Réflexion inconnue.')
+            await appliquerReflexion(q, x.valeur as Reflexion)
+            etat.reflexion = choisis.reflexion = x.valeur as Reflexion
           } else {
             if (!EFFORTS.includes(x.valeur)) return ko(x.n, 'Effort inconnu.')
             await q.applyFlagSettings({ effortLevel: x.valeur as never })
@@ -709,6 +792,51 @@ export function creerHote(o: OptionsHote): Hote {
             x.n,
             (await q.supportedCommands()).filter((c) => !duTerminal.has(c.name))
           )
+        case 'ecran': {
+          if (!q) ouvrir(etat.session)
+          const r = q!
+          if (x.quoi === 'mcp') return ok(x.n, await r.mcpServerStatus())
+          if (x.quoi === 'agents') return ok(x.n, await r.supportedAgents())
+          if (x.quoi === 'contexte') return ok(x.n, await r.getContextUsage())
+          if (x.quoi === 'cout') {
+            // Ce que donne l'API d'usage, en plus des tours, quand elle le donne.
+            const u = await r
+              .usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })
+              .catch(() => null)
+            return ok(x.n, { tours: [...tours], debut: etat.debut, session: u?.session ?? null })
+          }
+          const [compte, mcp] = await Promise.all([
+            r.accountInfo().catch(() => null),
+            r.mcpServerStatus().catch(() => [])
+          ])
+          return ok(x.n, {
+            compte,
+            version: etat.version,
+            modele: etat.modele,
+            dossier: o.dossier,
+            compteDossier: o.compte,
+            session: etat.session,
+            mcp
+          })
+        }
+        case 'mcp': {
+          if (!q) ouvrir(etat.session)
+          if (x.action === 'reconnecter') await q!.reconnectMcpServer(x.serveur)
+          else await q!.toggleMcpServer(x.serveur, x.action === 'rallumer')
+          return ok(x.n)
+        }
+        case 'recharger': {
+          if (etat.travaille || attentes.length) return ko(x.n, 'Claude travaille.')
+          if (!q) ouvrir(etat.session)
+          const r = q!
+          const skills = await r.reloadSkills()
+          const plugins = await r.reloadPlugins({ refuseIfBusy: true })
+          await r.reloadOutputStyles()
+          return ok(x.n, {
+            skills: skills?.skills?.length ?? 0,
+            plugins: plugins?.plugins?.length ?? 0
+          })
+        }
         case 'apercu-retour':
         case 'retour-code': {
           if (etat.travaille || attentes.length) return ko(x.n, 'Claude travaille.')
