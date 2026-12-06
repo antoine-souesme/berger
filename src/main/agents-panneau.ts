@@ -6,7 +6,7 @@ import { readFile } from 'fs/promises'
 import { join } from 'path'
 import { creerHote, type Hote, type QueryFn } from '../hote/hote'
 import type { Reserve } from './reserve-claude'
-import type { EtatHote, Nouvelle, Ordre } from '../shared/hote'
+import type { EtatHote, Nouvelle, Ordre, Reflexion } from '../shared/hote'
 import { DIRECT_VIDE, type Direct } from '../shared/direct'
 import {
   panneauxAgent,
@@ -69,6 +69,8 @@ export function creerAgentsPanneau(o: {
   trace?: (ligne: string) => void
   // Les Claude d'avance : un par compte des panneaux de ce Berger, pris par un panneau neuf.
   reserve?: Reserve
+  // L'affichage de la réflexion par défaut (réglages de Berger), lu à chaque lancement.
+  reflexion?: () => Reflexion
 }): AgentsPanneau {
   const entrees = new Map<string, Entree>()
   const comptesVus = new Set<string>() // un Claude d'avance a été demandé pour eux
@@ -148,6 +150,7 @@ export function creerAgentsPanneau(o: {
       claude: o.claude,
       query: o.query,
       trace: o.trace,
+      ...(o.reflexion ? { reflexion: o.reflexion() } : {}),
       ...(o.reserve ? { prendre: (c, r) => o.reserve!.prendre(p.compte, c, r) } : {}),
       reglages: () =>
         Promise.all(

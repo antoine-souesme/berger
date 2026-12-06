@@ -1,7 +1,8 @@
 // Sous le champ de message : le modèle et son effort, puis les jauges contexte, 5 h, semaine. Sans
 // valeur, la jauge est absente.
 import { EFFORTS, MODELES, MODES, MODES_PROPOSES, nomModele } from '../../shared/ecran-agent'
-import type { ModeHote } from '../../shared/hote'
+import { REFLEXIONS, type ModeHote, type Reflexion } from '../../shared/hote'
+import { LIBELLES_REFLEXION } from '../../shared/ecrans-agent'
 import { ouvrirMenu } from './menus'
 import type { Jauge, Jauges } from '../../shared/jauges'
 import type { Artefact } from '../../shared/conversation'
@@ -42,7 +43,7 @@ function jauge(
   return [g]
 }
 
-export type Regler = (quoi: 'modele' | 'effort' | 'mode', valeur: string) => void
+export type Regler = (quoi: 'modele' | 'effort' | 'mode' | 'reflexion', valeur: string) => void
 type Proposee = { valeur: string; libelle: string }
 
 // Un réglage de la session : un clic ouvre ses choix, au-dessus.
@@ -88,7 +89,7 @@ function reglage(
   })
   return [b]
 }
-const ICONES = { modele: 'bot', effort: 'monitor', mode: 'pencil' }
+const ICONES = { modele: 'bot', effort: 'monitor', mode: 'pencil', reflexion: 'ampoule' }
 const simple = (v: string): Proposee => ({ valeur: v, libelle: v })
 
 export function remplirJauges(
@@ -99,7 +100,8 @@ export function remplirJauges(
   miseAJour: string | null = null,
   relancer: () => void = () => {},
   artefact: Artefact | null = null,
-  ouvrirContexte: (() => void) | null = null // l'écran `/context`, au clic sur sa jauge
+  ouvrirContexte: (() => void) | null = null, // l'écran `/context`, au clic sur sa jauge
+  reflexion: Reflexion | null = null // panneau piloté ici seulement
 ): void {
   const contenu = [
     ...reglage(
@@ -125,6 +127,14 @@ export function remplirJauges(
       MODES.find((m) => m.id === mode)?.libelle ?? null,
       MODES_PROPOSES.map((m) => ({ valeur: m.id, libelle: m.libelle })),
       (p) => p.valeur === mode,
+      regler
+    ),
+    ...reglage(
+      'Réflexion',
+      'reflexion',
+      reflexion ? `réflexion ${LIBELLES_REFLEXION[reflexion].toLowerCase()}` : null,
+      REFLEXIONS.map((r) => ({ valeur: r, libelle: LIBELLES_REFLEXION[r] })),
+      (p) => p.valeur === reflexion,
       regler
     ),
     ...(j

@@ -469,7 +469,8 @@ function recevoir(v: Vue, adresse: string, m: EnvoiAgent): void {
     m.miseAJour ?? null,
     () => void relancer(v, adresse),
     m.artefact ?? null,
-    () => ouvrirEcran(v, adresse, { ecran: 'contexte', reste: '' })
+    () => ouvrirEcran(v, adresse, { ecran: 'contexte', reste: '' }),
+    m.pilote === 'hote' ? (m.reflexion ?? null) : null
   )
   // Un panneau d'agent montre son en-tête dès le lancement, avant tout message.
   majEntete(v.entete, m.session || m.pilote === 'hote' ? m.jauges : null)
@@ -595,6 +596,20 @@ function carteDemande(v: Vue, adresse: string, d: Demande): HTMLElement {
   if (d.genre === 'permission') {
     c.append(el('span', 'agent-choix-etiquette', d.outil))
     c.append(el('pre', '', d.detail || d.resume))
+  } else if (d.genre === 'refus') {
+    // Le modèle a refusé : réessayer avec un autre, reprendre son message, ou laisser.
+    c.classList.add('refus')
+    c.append(el('span', 'agent-choix-etiquette', 'Demande refusée'))
+    c.append(el('div', 'agent-choix-question', d.titre))
+    if (d.texte) c.append(el('div', 'agent-refus-texte', d.texte))
+    if (d.lien) {
+      const url = d.lien
+      const lien = el('button', 'agent-refus-lien', 'En savoir plus') as HTMLButtonElement
+      lien.type = 'button'
+      lien.title = url
+      lien.addEventListener('click', () => window.berger.envoyer('berger:ouvrir-lien', { url }))
+      c.append(lien)
+    }
   } else if (d.genre === 'plan') {
     c.classList.add('plan')
     c.append(el('span', 'agent-choix-etiquette', 'Plan'))
@@ -605,7 +620,15 @@ function carteDemande(v: Vue, adresse: string, d: Demande): HTMLElement {
   }
   for (const b of boutonsDemande(d)) {
     const n = option(b.libelle)
-    n.addEventListener('click', () => {
+    n.addEventListener('click', async () => {
+      if (b.reponse?.genre === 'refus' && b.reponse.choix === 'edit_prompt') {
+        // Le message refusé revient dans le champ, à modifier.
+        const m = dernierMessage(v)
+        if (!(await repondre(b.reponse))) return
+        if (m && !v.saisie.value.trim()) poserBrouillon(v, { texte: m.texte, chemins: [] })
+        v.saisie.focus()
+        return
+      }
       if (b.reponse) return void repondre(b.reponse)
       // Un mot pour Claude, écrit dans la carte (vide : sans mot).
       n.replaceWith(

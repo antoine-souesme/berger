@@ -2064,3 +2064,23 @@
   color: var(--gris-clair);
   font-size: 0.9em;
 }
+
+/* La carte « le modèle refuse » : son explication et son lien. */
+.agent-refus-texte {
+  color: var(--gris-clair);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+.agent-refus-lien {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--clavier);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.agent-refus-lien:hover {
+  text-decoration: underline;
+}

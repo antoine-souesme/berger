@@ -35,7 +35,8 @@ test('défauts', () => {
       interligne: 1.55,
       espacement: 0,
       policeCode: null,
-      tailleCode: 12
+      tailleCode: 12,
+      reflexion: 'resumee'
     },
     sons: { actifs: true, fini: null, attente: null },
     notifications: { copie: true, arrierePlan: true, retour: true, rechargement: true },
@@ -158,4 +159,12 @@ test('vue agent : valeurs invalides = défaut, autres gardées', () => {
     police: null,
     tailleCode: 14
   })
+})
+
+test('vue agent : réflexion par défaut « Résumée », valeur inconnue = défaut', () => {
+  const v = (vueAgent: object) => lireReglages({ vueAgent }).vueAgent.reflexion
+  expect(v({})).toBe('resumee')
+  expect(v({ reflexion: 'masquee' })).toBe('masquee')
+  expect(v({ reflexion: 'coupee' })).toBe('coupee')
+  expect(v({ reflexion: 'beaucoup' })).toBe('resumee')
 })

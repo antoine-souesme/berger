@@ -3,6 +3,8 @@
 // changement est écrit dans reglages.json par la partie Node ; l'affichage
 // suit les poussées `berger:reglages` (une modification à la main s'y voit).
 import * as monaco from 'monaco-editor'
+import { REFLEXIONS } from '../../shared/hote'
+import { LIBELLES_REFLEXION } from '../../shared/ecrans-agent'
 import type { EtatReglages } from '../../shared/reglages'
 import type { EtatMajCore } from '../../shared/maj-core'
 import {
@@ -461,6 +463,15 @@ function pageVueAgent(e: EtatReglages): HTMLElement[] {
       'Commandes, résultats et blocs de code',
       police('policeCode', 'Celle du terminal'),
       nombres('tailleCode', tailles(8, 32))
+    ),
+    ligne(
+      'Réflexion',
+      'Au lancement de Claude ; chaque panneau peut en choisir une autre',
+      liste(
+        REFLEXIONS.map((x): [string, string] => [LIBELLES_REFLEXION[x], x]),
+        r.reflexion,
+        (v) => changerCle('reflexion', v)
+      )
     )
   ]
 }

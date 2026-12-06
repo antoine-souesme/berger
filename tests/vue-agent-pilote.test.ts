@@ -54,3 +54,20 @@ test('textePilotePar : le Berger qui pilote un panneau, nommé lisiblement', () 
   expect(textePilotePar('Berger-dev')).toBe('Piloté par Berger (développement)')
   expect(textePilotePar('berger-essai-x')).toBe('Piloté par un autre Berger (berger-essai-x)')
 })
+
+test('boutonsDemande : refus du modèle', () => {
+  expect(
+    boutonsDemande({
+      id: 'r',
+      genre: 'refus',
+      titre: 'Opus 5.5 a refusé cette demande.',
+      texte: null,
+      lien: null,
+      modele: 'Sonnet 4.6'
+    })
+  ).toEqual([
+    { libelle: 'Réessayer avec Sonnet 4.6', reponse: { genre: 'refus', choix: 'retry_fallback' } },
+    { libelle: 'Modifier mon message', reponse: { genre: 'refus', choix: 'edit_prompt' } },
+    { libelle: 'Annuler', reponse: { genre: 'refus', choix: 'cancelled' } }
+  ])
+})
