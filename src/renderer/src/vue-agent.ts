@@ -6,6 +6,7 @@ import type { Element } from '../../shared/conversation'
 import {
   ajouterSansDoublon,
   decouperMessage,
+  estImage,
   messageAvecFichiers,
   messageArrive
 } from '../../shared/agent-fichiers'
@@ -857,7 +858,8 @@ async function partir(adresse: string, attente: Attente): Promise<void> {
   const { texte, chemins } = attente
   const r = await window.berger.demander<{ erreur?: string }>('berger:agent-envoyer', {
     adresse,
-    texte: messageAvecFichiers(texte, chemins)
+    texte: messageAvecFichiers(texte, chemins),
+    images: chemins.filter(estImage)
   })
   // Le compteur montre le temps depuis ce message, même si Claude travaillait déjà.
   const v = vues.get(adresse)

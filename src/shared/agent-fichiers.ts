@@ -32,6 +32,39 @@ export function messageArrive(
 export const estImage = (chemin: string): boolean =>
   /\.(png|jpe?g|gif|webp|bmp|tiff?|heic)$/i.test(chemin)
 
+// Une image jointe que Claude peut voir : partie comme image (en plus de son chemin dans
+// le texte) si son format convient et qu'elle fait moins de 5 Mo ; sinon null (chemin seul).
+const IMAGE_MAX = 5 * 1024 * 1024
+const MEDIAS: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp'
+}
+export function mediaImage(chemin: string, taille: number): string | null {
+  const ext = /\.([a-z]+)$/i.exec(chemin)?.[1]?.toLowerCase() ?? ''
+  return MEDIAS[ext] && taille < IMAGE_MAX ? MEDIAS[ext] : null
+}
+
+// Les images jointes à envoyer comme images, lues par le processus principal (le rendu
+// n'a pas le disque). Une image illisible ou supprimée est sautée : elle part en chemin seul.
+export async function imagesAEnvoyer(
+  chemins: string[],
+  lire: { taille(c: string): Promise<number>; base64(c: string): Promise<string> }
+): Promise<{ media: string; donnees: string }[]> {
+  const images: { media: string; donnees: string }[] = []
+  for (const c of chemins) {
+    try {
+      const media = mediaImage(c, await lire.taille(c))
+      if (media) images.push({ media, donnees: await lire.base64(c) })
+    } catch {
+      // chemin seul
+    }
+  }
+  return images
+}
+
 // Un message envoyé, découpé pour l'affichage : les chemins absolus en tête
 // (les fichiers joints) à part, puis le texte où les autres chemins sont
 // repérés. Un chemin s'arrête à la première espace non échappée ; la

@@ -3,6 +3,8 @@ import {
   ajouterSansDoublon,
   decouperMessage,
   estImage,
+  imagesAEnvoyer,
+  mediaImage,
   messageArrive,
   messageAvecFichiers
 } from '../src/shared/agent-fichiers'
@@ -62,4 +64,41 @@ test('messageArrive : les accents d’un nom de fichier de macOS, réécrits par
   const chemin = '/Bureau/Enregistrement de l’écran à 18.mov'.normalize('NFD')
   const journal = '/Bureau/Enregistrement\\ de\\ l’écran\\ à\\ 18.mov'.normalize('NFC')
   expect(messageArrive({ texte: '', chemins: [chemin] }, journal, 0)).toBe(true)
+})
+
+test('mediaImage : formats acceptés par Claude, moins de 5 Mo', () => {
+  expect(mediaImage('/a/b.PNG', 10)).toBe('image/png')
+  expect(mediaImage('/a/b.jpg', 10)).toBe('image/jpeg')
+  expect(mediaImage('/a/b.jpeg', 10)).toBe('image/jpeg')
+  expect(mediaImage('/a/b.webp', 10)).toBe('image/webp')
+  expect(mediaImage('/a/b.gif', 10)).toBe('image/gif')
+  expect(mediaImage('/a/b.mp4', 10)).toBeNull()
+  expect(mediaImage('/a/b.heic', 10)).toBeNull()
+  expect(mediaImage('/a/b.png', 5 * 1024 * 1024)).toBeNull()
+  expect(mediaImage('/a/b.png', 5 * 1024 * 1024 - 1)).toBe('image/png')
+})
+
+test('imagesAEnvoyer : les images lisibles, dans l’ordre', async () => {
+  const tailles: Record<string, number> = { '/a.png': 3, '/b.txt': 3, '/c.jpg': 9e6, '/d.gif': 1 }
+  const lus: string[] = []
+  const r = await imagesAEnvoyer(['/a.png', '/b.txt', '/c.jpg', '/d.gif'], {
+    taille: async (c) => tailles[c],
+    base64: async (c) => {
+      lus.push(c)
+      return `B64${c}`
+    }
+  })
+  expect(r).toEqual([
+    { media: 'image/png', donnees: 'B64/a.png' },
+    { media: 'image/gif', donnees: 'B64/d.gif' }
+  ])
+  expect(lus).toEqual(['/a.png', '/d.gif'])
+})
+
+test('image illisible : chemin seul', async () => {
+  const lever = async (): Promise<never> => {
+    throw new Error('ENOENT')
+  }
+  expect(await imagesAEnvoyer(['/a.png'], { taille: lever, base64: lever })).toEqual([])
+  expect(await imagesAEnvoyer(['/a.png'], { taille: async () => 3, base64: lever })).toEqual([])
 })

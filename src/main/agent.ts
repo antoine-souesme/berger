@@ -18,6 +18,7 @@ import {
   fichiersReglages,
   reglesDe
 } from './agent-reprise'
+import { imagesAEnvoyer } from '../shared/agent-fichiers'
 import { GENRES, PORTEES, type Genre, type Portee } from '../shared/permissions'
 import { listerCommandes } from './commandes'
 import { INTEGREES, commandesDeHote, reunir } from '../shared/commandes'
@@ -395,10 +396,19 @@ export function brancherAgent(
     return r.valeur
   }
 
-  ipcMain.handle('berger:agent-envoyer', (_e, { adresse, texte }) =>
+  // `images` : les chemins des images jointes, envoyées aussi comme images quand Claude
+  // peut les voir (leur chemin reste dans le texte).
+  ipcMain.handle('berger:agent-envoyer', (_e, { adresse, texte, images }) =>
     repondre(async () => {
       if (typeof texte !== 'string' || !texte.trim()) throw new Error('Message vide.')
-      await ordre(adresse, { type: 'envoyer', texte })
+      const chemins = Array.isArray(images)
+        ? images.filter((c): c is string => typeof c === 'string' && c.startsWith('/'))
+        : []
+      const blocs = await imagesAEnvoyer(chemins, {
+        taille: async (c) => (await stat(c)).size,
+        base64: async (c) => (await readFile(c)).toString('base64')
+      })
+      await ordre(adresse, { type: 'envoyer', texte, ...(blocs.length ? { images: blocs } : {}) })
     })
   )
   ipcMain.handle('berger:agent-arreter', (_e, { adresse }) =>
