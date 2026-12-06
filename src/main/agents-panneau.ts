@@ -47,7 +47,14 @@ type Entree = {
 }
 
 // Les ordres qui ont besoin d'un Claude lancé : sans lui, il est lancé d'abord.
-const AVEC_CLAUDE = new Set<Ordre['type']>(['envoyer', 'regler', 'commandes'])
+const AVEC_CLAUDE = new Set<Ordre['type']>([
+  'envoyer',
+  'regler',
+  'commandes',
+  'apercu-retour',
+  'retour-code',
+  'retour-conversation'
+])
 
 export function creerAgentsPanneau(o: {
   berger: string // basename(app.getPath('userData'))

@@ -71,6 +71,11 @@ export type Ordre =
   | { n: number; type: 'arreter-fond'; tache: string }
   // ⌃B : la commande ou le sous-agent `outil` (tool_use_id), ou tout ce qui bloque le tour.
   | { n: number; type: 'arriere-plan'; outil?: string }
+  // Retour en arrière (`src/shared/retour.ts`) : `message`, l'uuid du message choisi ;
+  // `point`, l'entrée du journal juste avant lui (null : premier message, conversation neuve).
+  | { n: number; type: 'apercu-retour'; message: string }
+  | { n: number; type: 'retour-code'; message: string }
+  | { n: number; type: 'retour-conversation'; point: string | null }
 
 // Hôte → Berger.
 export type Nouvelle =

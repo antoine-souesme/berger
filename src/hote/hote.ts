@@ -13,6 +13,7 @@ import type {
 import { demandeDe, resultatDe } from '../shared/demandes'
 import { DIRECT_VIDE, appliquerDirect, type Direct } from '../shared/direct'
 import { versionDuLien } from '../shared/maj-claude'
+import { estRefusCoupure } from '../shared/retour'
 import { effortDesReglages, effortDuHook, modeleDeDepart } from '../shared/reglages-claude'
 import {
   MODES_HOTE,
@@ -99,6 +100,8 @@ function jauge(utilisation: number | undefined, remise: number | undefined): Jau
   return { pct, remise: r }
 }
 
+const REFUS_COUPURE = 'Claude a refusé de revenir à ce message.'
+
 const message = (e: unknown): string =>
   (e instanceof Error ? e.message : String(e)).trim() || 'Erreur inconnue.'
 
@@ -141,6 +144,9 @@ export function creerHote(o: OptionsHote): Hote {
   // (`/restart`, `/clear`, `/resume`), sinon il reprendrait les réglages par défaut.
   const choisis: { modele?: string; mode?: PermissionMode; effort?: string } = {}
   let duTerminal = new Set<string>() // commandes qui n'ont de sens que dans l'interface de Claude Code
+  // Une conversation coupée (retour en arrière) : si Claude refuse la coupure, on rouvre
+  // celle-ci, entière (génération de la requête coupée, session d'avant).
+  let coupure: { g: number; session: string } | null = null
 
   const copie = (): EtatHote => structuredClone(etat)
   function diffuser(): void {
@@ -207,6 +213,7 @@ export function creerHote(o: OptionsHote): Hote {
       diffuser()
     } catch (e) {
       if (g !== generation || ferme) return
+      if (refusDeCoupure(g, message(e))) return
       q = null
       file = null
       changerDirect(DIRECT_VIDE)
@@ -215,6 +222,20 @@ export function creerHote(o: OptionsHote): Hote {
       diffuser()
       if (!lance) o.fini?.()
     }
+  }
+
+  // Claude refuse le point de coupure : la conversation d'avant est rouverte, entière,
+  // sans nouvel essai de la même coupure.
+  function refusDeCoupure(g: number, texte: string): boolean {
+    if (!coupure || coupure.g !== g || !estRefusCoupure(texte)) return false
+    const session = coupure.session
+    coupure = null
+    o.trace?.(`rewind refused, resuming ${session}`)
+    fermerRequete()
+    ouvrir(session)
+    etat.erreur = REFUS_COUPURE
+    diffuser()
+    return true
   }
 
   async function traiter(m: SDKMessage, requete: Query): Promise<void> {
@@ -258,6 +279,12 @@ export function creerHote(o: OptionsHote): Hote {
         }
         return
       case 'result': {
+        if (
+          m.is_error &&
+          m.subtype !== 'success' &&
+          refusDeCoupure(generation, (m.errors ?? []).join(' '))
+        )
+          return
         if (!etatsVus) etat.travaille = false
         if (m.is_error && m.subtype === 'success' && m.result) etat.erreur = m.result
         diffuser()
@@ -313,8 +340,10 @@ export function creerHote(o: OptionsHote): Hote {
     diffuser()
   }
 
-  function ouvrir(reprendre: string | null): void {
+  // `coupe` : la conversation `reprendre` est copiée et coupée après cette entrée du journal.
+  function ouvrir(reprendre: string | null, coupe?: string): void {
     const g = ++generation
+    coupure = coupe && reprendre ? { g, session: reprendre } : null
     file = fileEntree()
     stderr = ''
     etat.session = reprendre
@@ -336,6 +365,7 @@ export function creerHote(o: OptionsHote): Hote {
       includePartialMessages: true,
       agentProgressSummaries: true,
       promptSuggestions: true,
+      enableFileCheckpointing: true, // retour en arrière des fichiers (`rewindFiles`)
       hooks: {
         PreToolUse: [{ hooks: [hookEffort] }],
         Stop: [{ hooks: [hookEffort] }]
@@ -346,6 +376,10 @@ export function creerHote(o: OptionsHote): Hote {
       }
     }
     if (reprendre) options.resume = reprendre
+    if (coupure) {
+      options.resumeSessionAt = coupe
+      options.forkSession = true
+    }
     try {
       q = o.query({ prompt: file, options })
       void redonner(q)
@@ -514,6 +548,25 @@ export function creerHote(o: OptionsHote): Hote {
             x.n,
             (await q.supportedCommands()).filter((c) => !duTerminal.has(c.name))
           )
+        case 'apercu-retour':
+        case 'retour-code': {
+          if (etat.travaille || attentes.length) return ko(x.n, 'Claude travaille.')
+          if (!q) ouvrir(etat.session)
+          const r = await q!.rewindFiles(
+            x.message,
+            x.type === 'apercu-retour' ? { dryRun: true } : undefined
+          )
+          return ok(x.n, r)
+        }
+        case 'retour-conversation': {
+          if (etat.travaille || attentes.length) return ko(x.n, 'Claude travaille.')
+          const session = etat.session
+          fermerRequete()
+          if (x.point && session) ouvrir(session, x.point)
+          else ouvrir(null)
+          diffuser()
+          return ok(x.n)
+        }
         case 'nouvelle':
         case 'reprendre':
         case 'relancer': {

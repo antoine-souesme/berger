@@ -16,6 +16,7 @@ export type FausseRequete = {
   fermee: boolean
   emettre(m: Message): void
   finir(): void
+  echouer(e: Error): void // la lecture des messages lève
   demander(
     outil: string,
     entree: Record<string, unknown>,
@@ -23,7 +24,13 @@ export type FausseRequete = {
   ): Promise<unknown>
 }
 
-export function fauxSdk(o: { lever?: Error } = {}): {
+export function fauxSdk(
+  o: {
+    lever?: Error
+    // Ce que rend `rewindFiles` (aperçu ou vrai retour).
+    rewind?: (message: string, options?: { dryRun?: boolean }) => unknown
+  } = {}
+): {
   query: (p: { prompt: AsyncIterable<Message>; options: Options }) => unknown
   requetes: FausseRequete[]
 } {
@@ -39,6 +46,7 @@ export function fauxSdk(o: { lever?: Error } = {}): {
     let attente: ((v: IteratorResult<Message>) => void) | null = null
     let echec: ((e: Error) => void) | null = null
     let fini = false
+    let erreur: Error | null = null
     const r: FausseRequete = {
       options,
       recus: [],
@@ -54,6 +62,11 @@ export function fauxSdk(o: { lever?: Error } = {}): {
       finir() {
         fini = true
         if (attente) attente({ value: undefined, done: true })
+      },
+      echouer(e) {
+        fini = true
+        erreur = e
+        if (echec) echec(e)
       },
       demander(outil, entree, suggestions) {
         return options.canUseTool!(outil, entree, {
@@ -78,6 +91,7 @@ export function fauxSdk(o: { lever?: Error } = {}): {
       },
       next(): Promise<IteratorResult<Message>> {
         if (o.lever) return Promise.reject(o.lever)
+        if (erreur) return Promise.reject(erreur)
         if (sortie.length) return Promise.resolve({ value: sortie.shift()!, done: false })
         if (fini) return Promise.resolve({ value: undefined, done: true })
         return new Promise((ok, ko) => {
@@ -104,6 +118,10 @@ export function fauxSdk(o: { lever?: Error } = {}): {
       applyFlagSettings: noter('applyFlagSettings'),
       stopTask: noter('stopTask'),
       backgroundTasks: noter('backgroundTasks', true),
+      rewindFiles: async (message: string, options?: { dryRun?: boolean }) => {
+        r.appels.push({ quoi: 'rewindFiles', args: options ? [message, options] : [message] })
+        return o.rewind ? o.rewind(message, options) : { canRewind: true, filesChanged: [] }
+      },
       // Pas noté : demandé à chaque lancement.
       initializationResult: async () => ({
         account: { subscriptionType: 'Claude Max' },
