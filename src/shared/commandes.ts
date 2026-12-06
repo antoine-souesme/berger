@@ -105,3 +105,31 @@ export function commandeEnTete(texte: string, noms: ReadonlySet<string>): string
   const m = /^\/(\S+)/.exec(texte)
   return m && noms.has(m[1]) ? m[0] : null
 }
+
+// Retirées de la liste donnée par l'hôte : celles que Berger fait lui-même (modèle,
+// effort, jauges) et celles qui ouvrent un écran de Claude Code que la vue ne montre pas.
+const RETIREES = new Set([
+  'model',
+  'effort',
+  'usage',
+  'config',
+  'agents',
+  'mcp',
+  'color',
+  'focus',
+  'heapdump',
+  'output-style',
+  'extra-usage',
+  'usage-credits',
+  'workflow-launch-exec'
+])
+
+export function commandesDeHote(liste: unknown): Commande[] {
+  if (!Array.isArray(liste)) return []
+  return liste.flatMap((c) => {
+    const nom = (c as { name?: unknown }).name
+    const description = (c as { description?: unknown }).description
+    if (typeof nom !== 'string' || !nom || nom.startsWith('__') || RETIREES.has(nom)) return []
+    return [{ nom, description: typeof description === 'string' ? description : '' }]
+  })
+}

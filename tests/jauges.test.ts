@@ -1,12 +1,6 @@
 import { expect, test } from 'vitest'
-import {
-  avecUsage,
-  lireJauges,
-  lirePanneauUsage,
-  lireUsage,
-  texteAge,
-  texteRemise
-} from '../src/shared/jauges'
+import { jaugesDeHote, lireJauges, texteAge } from '../src/shared/jauges'
+import type { EtatHote } from '../src/shared/hote'
 
 const T = 1_796_000_000_000
 const json = (o: object): string => JSON.stringify(o)
@@ -129,86 +123,28 @@ test('lireJauges : sans réglage, seuil déduit du pourcentage de Claude Code', 
   expect(lireJauges(ligne({ used_percentage: 9 }), T, T).contexte?.seuil).toBeUndefined()
 })
 
-test('lireUsage : la session et la semaine du panneau /usage', () => {
-  const ecran = [
-    '  Settings  Status   Config   Usage   Stats',
-    '  Current session',
-    '  █████                                              10% used',
-    '  Resets 2:49pm (Europe/Paris)',
-    '  Current week (all models)',
-    '  █████████████████████████████████████████████      90% used',
-    '  Resets Dec 7 at 8:59pm (Europe/Paris)',
-    '  Current week (Fable)',
-    '                                                     0% used'
-  ].join('\n')
-  expect(lireUsage(ecran)).toEqual({ cinqHeures: 10, semaine: 90 })
-  expect(lireUsage('  Current session\n  Loading…')).toBeNull()
-  expect(lireUsage('❯ \n  Opus 5.5 (medium) • 5h 9%')).toBeNull()
-})
-
-test('avecUsage : remplace les pourcentages, garde la remise à zéro', () => {
-  const j = lireJauges(
-    JSON.stringify({ rate_limits: { five_hour: { used_percentage: 9, resets_at: 1000 } } }),
-    0,
-    0
-  )
-  const r = avecUsage(j, { cinqHeures: 12, semaine: 91 }, 5000, 8000)
-  expect(r.cinqHeures).toEqual({ pct: 12, remise: 1_000_000, age: 3000 })
-  expect(r.semaine).toEqual({ pct: 91, remise: null, age: 3000 })
-})
-
-test('lirePanneauUsage : limites, conseils et tableaux du panneau', () => {
-  const ecran = [
-    '  Settings  Status   Config   Usage   Stats',
-    '  Current session',
-    '  █████                                              10% used',
-    '  Resets 2:49pm (Europe/Paris)',
-    '  Current week (all models)',
-    '  █████████████████████████████████████████████      90% used',
-    '  Resets Dec 7 at 8:59pm (Europe/Paris)',
-    '  Current week (Fable)',
-    '                                                     0% used',
-    '  Resets Dec 7 at 9pm (Europe/Paris)',
-    '',
-    "  What's contributing to your usage?",
-    '  Approximate · sessions on this computer only',
-    '  Last 24h · shares overlap',
-    '  97%  Review sessions active over many hours · whole sessions with requests in 8',
-    '       or more separate hours',
-    '  58%  Start fresh when you switch tasks · run /clear',
-    '',
-    '  Skills                  % of usage',
-    '  /implementer-briefs             2%',
-    '  Subagents               % of usage',
-    '  oovrage:pilote                 43%',
-    '  … +4 rows',
-    '  Session',
-    '  Estimated cost:         $0.2408'
-  ].join('\n')
-  expect(lirePanneauUsage(ecran)).toEqual({
-    limites: [
-      { nom: 'Session (5 h)', pct: 10, remise: 'à 14 h 49' },
-      { nom: 'Semaine', pct: 90, remise: 'le 7 déc. à 20 h 59' },
-      { nom: 'Semaine (Fable)', pct: 0, remise: 'le 7 déc. à 21 h' }
-    ],
-    conseils: [
-      {
-        pct: 97,
-        texte:
-          'Review sessions active over many hours · whole sessions with requests in 8 or more separate hours'
-      },
-      { pct: 58, texte: 'Start fresh when you switch tasks · run /clear' }
-    ],
-    tableaux: [
-      { nom: 'Skills', lignes: [{ nom: '/implementer-briefs', pct: 2 }], reste: 0 },
-      { nom: 'Sous-agents', lignes: [{ nom: 'oovrage:pilote', pct: 43 }], reste: 4 }
-    ]
-  })
-})
-
-test('texteRemise : heures et dates en français', () => {
-  expect(texteRemise('Resets 12am (Europe/Paris)')).toBe('à 0 h')
-  expect(texteRemise('Resets 12:30pm (UTC)')).toBe('à 12 h 30')
-  expect(texteRemise('Resets Jan 2 (UTC)')).toBe('le 2 janv.')
-  expect(texteRemise('Resets soon')).toBe('soon')
+test('jaugesDeHote : contexte, limites absentes, remise gardée', () => {
+  const e: EtatHote = {
+    protocole: 1,
+    session: 's',
+    compte: '/m/.claude',
+    dossier: '/m/x',
+    travaille: false,
+    demande: null,
+    mode: 'default',
+    modele: 'claude-opus-5-5',
+    effort: 'high',
+    contexte: { pct: 62, remise: null },
+    cinqHeures: null,
+    semaine: { pct: 11, remise: 1_796_691_599_604 },
+    suggestion: null,
+    erreur: null
+  }
+  const j = jaugesDeHote(e, T)
+  expect(j.contexte?.pct).toBe(62)
+  expect(j.contexte?.age).toBe(0)
+  expect(j.cinqHeures).toBeNull()
+  expect(j.semaine).toEqual({ pct: 11, remise: 1_796_691_599_604, age: 0 })
+  expect(j.modele).toBe('claude-opus-5-5')
+  expect(j.effort).toBe('high')
 })

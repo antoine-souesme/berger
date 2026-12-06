@@ -27,7 +27,7 @@ export type OptionsHote = {
   maison: string
   dossier: string
   reprendre: string | null
-  claude: string // chemin de l'exécutable
+  claude: string | (() => string) // chemin de l'exécutable, relu à chaque lancement (mise à jour)
   query: QueryFn // le vrai, ou un faux en test
   ecrire: (s: string) => void // stdout du terminal
   sortir?: (code: number) => void // fin du processus : après `quitter`, ou si Claude ne se lance pas
@@ -104,7 +104,9 @@ export function creerHote(o: OptionsHote): Hote {
     cinqHeures: null,
     semaine: null,
     suggestion: null,
-    erreur: null
+    erreur: null,
+    version: null,
+    debut: null
   }
   const ecouteurs = new Set<(e: EtatHote) => void>()
   const attentes: Attente[] = []
@@ -121,6 +123,7 @@ export function creerHote(o: OptionsHote): Hote {
   let numero = 0
   let stderr = ''
   let ferme = false
+  let duTerminal = new Set<string>() // commandes qui n'ont de sens que dans l'interface de Claude Code
 
   const copie = (): EtatHote => structuredClone(etat)
   function diffuser(): void {
@@ -196,6 +199,8 @@ export function creerHote(o: OptionsHote): Hote {
           lance = true
           etat.session = m.session_id
           etat.modele = m.model
+          etat.version = m.claude_code_version ?? etat.version
+          duTerminal = new Set(m.terminal_slash_commands ?? [])
           if (MODES_HOTE.includes(m.permissionMode as never)) etat.mode = m.permissionMode as EtatHote['mode']
           const effort = (m as { effort?: string | null }).effort
           if (effort) etat.effort = effort
@@ -271,9 +276,10 @@ export function creerHote(o: OptionsHote): Hote {
     etat.suggestion = null
     etat.contexte = null
     etatsVus = false
+    etat.debut = Date.now()
     const options: Options = {
       cwd: o.dossier,
-      pathToClaudeCodeExecutable: o.claude,
+      pathToClaudeCodeExecutable: typeof o.claude === 'function' ? o.claude() : o.claude,
       settingSources: ['user', 'project', 'local'],
       env: env(),
       canUseTool,
@@ -382,7 +388,10 @@ export function creerHote(o: OptionsHote): Hote {
         }
         case 'commandes':
           if (!q) return ok(x.n, [])
-          return ok(x.n, await q.supportedCommands())
+          return ok(
+            x.n,
+            (await q.supportedCommands()).filter((c) => !duTerminal.has(c.name))
+          )
         case 'nouvelle':
         case 'reprendre':
         case 'relancer': {

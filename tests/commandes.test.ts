@@ -3,6 +3,7 @@ import {
   INTEGREES,
   chercher,
   commandeEnTete,
+  commandesDeHote,
   commandesDuJournal,
   debutDeCommande,
   lireEntete,
@@ -82,4 +83,21 @@ test('INTEGREES : /restart relance Claude Code', () => {
     nom: 'restart',
     description: 'Relancer Claude Code et garder la session'
   })
+})
+
+test('commandesDeHote : sans celles que Berger fait ou qui ouvrent un écran de Claude Code', () => {
+  expect(
+    commandesDeHote([
+      { name: 'compact', description: 'Résume' },
+      { name: 'model', description: 'x' },
+      { name: 'usage', description: 'x' },
+      { name: 'config', description: 'x' },
+      { name: '__remote-workflow', description: 'x' },
+      { name: 'antoine:discord', description: '(antoine) Discord' }
+    ])
+  ).toEqual([
+    { nom: 'compact', description: 'Résume' },
+    { nom: 'antoine:discord', description: '(antoine) Discord' }
+  ])
+  expect(commandesDeHote(null)).toEqual([])
 })

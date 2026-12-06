@@ -32,6 +32,8 @@ export type EtatHote = {
   semaine: JaugeHote | null
   suggestion: string | null
   erreur: string | null
+  version: string | null // version de Claude Code lancée
+  debut: number | null // lancement du processus de Claude (ms) : les commandes de fond d'avant sont mortes
 }
 
 export type Reponse =

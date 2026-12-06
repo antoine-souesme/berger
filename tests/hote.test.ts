@@ -57,8 +57,17 @@ test('envoi au repos puis pendant le travail', async () => {
 test('init, résultat et fin du tour', async () => {
   const { hote, r, ecrit } = monter()
   await hote.ordre({ n: 1, type: 'envoyer', texte: 'un' })
-  r().emettre({ type: 'system', subtype: 'init', session_id: 's-1', model: 'claude-opus', permissionMode: 'default' })
+  expect(hote.etat().debut).toBeGreaterThan(0)
+  r().emettre({
+    type: 'system',
+    subtype: 'init',
+    session_id: 's-1',
+    model: 'claude-opus',
+    permissionMode: 'default',
+    claude_code_version: '2.1.337'
+  })
   await vi.waitFor(() => expect(hote.etat().session).toBe('s-1'))
+  expect(hote.etat().version).toBe('2.1.337')
   expect(hote.etat().modele).toBe('claude-opus')
   expect(hote.etat().mode).toBe('default')
   r().emettre({ type: 'result', subtype: 'success', is_error: false, result: 'ok' })
@@ -220,4 +229,27 @@ test('erreur de lancement', async () => {
   expect(ecrit.join('')).toContain('Erreur : claude introuvable')
   expect(ecrit.join('')).toContain(rapport7501('error', undefined, 'claude introuvable'))
   await vi.waitFor(() => expect(sorties).toEqual([1]))
+})
+
+test('chemin de claude relu à chaque requête', async () => {
+  const sdk = fauxSdk()
+  let n = 0
+  const hote = creerHote({
+    compte: '/m/.claude',
+    maison: '/m',
+    dossier: '/m/x',
+    reprendre: 's-1',
+    claude: () => `/v/${++n}`,
+    query: sdk.query as unknown as QueryFn,
+    ecrire: () => {}
+  })
+  await hote.ordre({ n: 1, type: 'relancer' })
+  expect(sdk.requetes.map((r) => r.options.pathToClaudeCodeExecutable)).toEqual(['/v/1', '/v/2'])
+})
+
+test('commandes : sans celles du terminal seul', async () => {
+  const { hote, r } = monter()
+  r().emettre({ type: 'system', subtype: 'init', session_id: 's', model: 'm', permissionMode: 'default', terminal_slash_commands: ['compact'] })
+  await vi.waitFor(() => expect(hote.etat().session).toBe('s'))
+  expect(await hote.ordre({ n: 1, type: 'commandes' })).toEqual({ type: 'resultat', n: 1, ok: true, valeur: [] })
 })

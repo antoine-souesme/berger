@@ -27,13 +27,15 @@ if (!args.includes('--berger-hote') || (reprendre && !/^[\w-]+$/.test(reprendre)
   process.exit(2)
 }
 
-// Le `claude` installé d'Antoine : la cible du lien, pour garder ses mises à jour.
+// Le `claude` installé d'Antoine : la cible du lien, relue à chaque lancement pour
+// prendre ses mises à jour.
 const lien = join(maison, '.local/bin/claude')
-let claude = lien
-try {
-  claude = realpathSync(lien)
-} catch {
-  // absent : le SDK le dira, et l'erreur s'affichera
+const claude = (): string => {
+  try {
+    return realpathSync(lien)
+  } catch {
+    return lien // absent : le SDK le dira, et l'erreur s'affichera
+  }
 }
 
 const terminal = process.env.HC_TERMINAL_ID ?? ''
