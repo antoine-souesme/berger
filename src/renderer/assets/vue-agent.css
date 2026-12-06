@@ -625,10 +625,9 @@
   background: var(--survol);
   color: var(--vif);
 }
-.vue-agent.en-depart > :not(.agent-depart) {
-  display: none;
-}
-.agent-depart {
+/* L'écran de choix d'un panneau neuf (panneau-choix.ts) : terminal ou agent. */
+.panneau-choix {
+  height: 100%;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -1792,7 +1791,7 @@ code.agent-usage-texte {
   display: none;
 }
 
-/* Claude tourne dans le terminal : la conversation se lit, rien ne s'écrit ici. */
+/* Panneau d'agent piloté par un autre Berger : la conversation se lit, rien ne s'écrit ici. */
 .vue-agent.lecture-seule > :is(.agent-saisie, .agent-joints, .agent-pied, .agent-erreur-hote) {
   display: none;
 }
@@ -1843,4 +1842,42 @@ code.agent-usage-texte {
 .agent-option:disabled {
   opacity: 0.45;
   cursor: default;
+}
+
+.panneau-choix-titre {
+  color: var(--gris-clair);
+}
+.panneau-choix .agent-comptes button:focus-visible {
+  outline: 1px solid var(--clavier);
+  outline-offset: 1px;
+}
+.panneau-choix .agent-note.erreur {
+  color: var(--rouge);
+}
+
+/* « Ouvrir dans le terminal », dans le bandeau d'un panneau d'agent. */
+.vers-terminal {
+  margin-left: auto;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  padding: 0;
+  background: none;
+  color: var(--gris);
+  cursor: pointer;
+}
+.vers-terminal:hover:enabled {
+  background: var(--actif);
+  color: var(--vif);
+}
+.vers-terminal:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.vers-terminal + .fermer-panneau {
+  margin-left: 0;
 }

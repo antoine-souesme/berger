@@ -110,3 +110,12 @@ export function terminalDePanneau(
     argv: ['claude']
   }
 }
+
+// L'adresse d'un bloc : son terminal, ou l'adresse fictive de son panneau d'agent ;
+// null pour un écran de choix ou un mod de l'app Herdr.
+export function adresseDuBloc(bloc: { id: string; content?: unknown }): string | null {
+  const p = lirePanneau(bloc.content)
+  if (p.genre === 'terminal') return p.adresse
+  if (p.genre === 'agent') return adresseAgent(bloc.id)
+  return null
+}

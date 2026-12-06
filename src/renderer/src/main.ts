@@ -65,6 +65,8 @@ import { adressesDeLOngletAffiche, dessinerOnglet, viderZoneTerminaux } from './
 import { brancherLiensFichiers, initTerminaux, oublierTerminauxSauf } from './terminal'
 import { brancherClavier, choisirPlace } from './clavier'
 import { initWorkspaces } from './workspaces'
+import { poserMaison } from './panneau-choix'
+import { adresseDuBloc } from '../../shared/panneau-agent'
 import type { EtatWorkspaces } from '../../shared/workspaces'
 
 const apparence = initApparence()
@@ -78,8 +80,8 @@ function agentsEtTerminaux(): PlaceAgent[] {
   return etat().vue.spaces.flatMap((s) =>
     s.onglets.flatMap((o) =>
       feuilles(o.racine).flatMap((b) =>
-        b.content?.terminal
-          ? [{ space: s.id, onglet: o.id, panneau: b.id, adresse: b.content.terminal }]
+        adresseDuBloc(b)
+          ? [{ space: s.id, onglet: o.id, panneau: b.id, adresse: adresseDuBloc(b)! }]
           : []
       )
     )
@@ -175,6 +177,7 @@ void (async () => {
   }>('berger:etat')
   await apparence
   initEditeur(maison)
+  poserMaison(maison)
   initLangage({
     // Comme ⌘P : l'onglet s'ouvre, puis la définition est montrée.
     ouvrirA: async (chemin, plage) => {

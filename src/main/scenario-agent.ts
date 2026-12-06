@@ -14,6 +14,17 @@ import { spawnSync } from 'child_process'
 import type { BrowserWindow } from 'electron'
 import { terminauxDeLArbre } from '../shared/spaces'
 
+// Un space neuf dont l'écran de choix lance tout de suite un terminal (comme Entrée).
+export const SPACE_TERMINAL = `(async () => {
+  const r = await window.berger.demander('berger:structure', { type: 'space.nouveau' })
+  if (r.erreur) return r
+  const c = await window.berger.demander('berger:structure', {
+    type: 'panneau.choisir', space: r.space, onglet: r.onglet, panneau: r.panneau,
+    dossier: ${JSON.stringify(homedir())}, choix: { genre: 'terminal' }
+  })
+  return c.erreur ? c : r
+})()`
+
 // BERGER_SCENARIO=agent BERGER_DONNEES=<dossier à part> BERGER_SCENARIO_ETAPES=blanc|base|lisibilite,…  (infos : une commande inconnue devient une note)
 //   La vue agent, dans un space créé puis fermé et un dossier `berger-essai…`.
 //   Le dossier de données à part ouvre un workspace vide : aucun terminal
@@ -99,9 +110,7 @@ export async function jouerAgent(o: {
     } else {
       const deja = await js<number>(`document.querySelectorAll('.xterm-hote').length`)
       if (deja) throw new Error(`${deja} terminal affiché avant le space de test`)
-      const r = await js<{ space?: string; erreur?: string }>(
-        `window.berger.demander('berger:structure', { type: 'space.nouveau' })`
-      )
+      const r = await js<{ space?: string; erreur?: string }>(SPACE_TERMINAL)
       space = r.space ?? ''
     }
     if (!/^sp[0-9a-f]{32}$/.test(space)) throw new Error(`space inattendu « ${space} »`)

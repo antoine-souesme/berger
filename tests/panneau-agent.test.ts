@@ -3,6 +3,7 @@ import {
   MOD_AGENT,
   MOD_NOUVEAU,
   adresseAgent,
+  adresseDuBloc,
   estAdresseAgent,
   lirePanneau,
   panneauDeAdresse,
@@ -125,4 +126,13 @@ test('terminalDePanneau : un faux terminal du core pour la colonne', () => {
   expect(bloque.turn).toBe(2)
   expect(terminalDePanneau(p, etat({ travaille: true }), null, 0).status?.state).toBe('working')
   expect(terminalDePanneau(p, etat({ erreur: 'x' }), null, 0).status?.state).toBe('error')
+})
+
+test('adresseDuBloc : terminal, agent, rien pour un écran de choix', () => {
+  expect(adresseDuBloc({ id: 'p0', content: { terminal: 't1' } })).toBe('t1')
+  expect(adresseDuBloc({ id: 'p1', content: { mod: MOD_AGENT, props } })).toBe('agent:p1')
+  expect(adresseDuBloc({ id: 'p2', content: { mod: MOD_NOUVEAU, props: { dossier: '/a' } } })).toBe(
+    null
+  )
+  expect(adresseDuBloc({ id: 'p3', content: { mod: 'files', props: {} } })).toBe(null)
 })

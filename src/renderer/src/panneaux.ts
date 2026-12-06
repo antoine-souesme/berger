@@ -11,6 +11,8 @@ import {
   type Noeud
 } from '../../shared/arbre'
 import { COULEUR_AGENT } from '../../shared/libelles'
+import { adresseDuBloc, lirePanneau } from '../../shared/panneau-agent'
+import { donnerClavierChoix, ecranDeChoix, oublierChoixSauf } from './panneau-choix'
 import type { ActionClavier } from '../../shared/raccourcis'
 import type { VueOnglet, VueSpace } from '../../shared/spaces'
 import { changer, etat, ongletAffiche, spaceAffiche } from './etat'
@@ -23,6 +25,8 @@ import {
   donnerClavierAgent,
   enVueAgent,
   oublierVuesAgentSauf,
+  ouvrirDansTerminal,
+  peutOuvrirDansTerminal,
   peutVueAgent,
   poserVueAgent,
   terminalChoisi
@@ -49,7 +53,9 @@ function ongletTerminal(): { space: VueSpace; onglet: VueOnglet } | null {
 // Le dossier où lancer un terminal à côté du panneau qui a le clavier.
 export function dossierDuClavier(space: VueSpace, onglet: VueOnglet | null): string {
   const bloc = onglet ? panneauClavier(onglet) : null
-  const adresse = bloc?.content?.terminal
+  const p = lirePanneau(bloc?.content)
+  if (p.genre === 'nouveau') return p.dossier
+  const adresse = bloc ? adresseDuBloc(bloc) : null
   return (adresse && etat().vue.terminaux[adresse]?.cwd) || space.dossier
 }
 
@@ -68,16 +74,64 @@ function croixPanneau(): HTMLElement {
   return b
 }
 
+// « Ouvrir dans le terminal » d'un panneau d'agent (Claude au repos).
+function boutonVersTerminal(adresse: string): HTMLElement {
+  const b = document.createElement('button')
+  b.className = 'vers-terminal'
+  const possible = peutOuvrirDansTerminal(adresse)
+  b.disabled = !possible
+  b.title = possible
+    ? 'Ouvrir dans le terminal'
+    : 'Ouvrir dans le terminal (Claude doit être au repos)'
+  b.setAttribute('aria-label', b.title)
+  b.append(icone('terminal', 'currentColor', 13))
+  b.addEventListener('click', (e) => {
+    e.stopPropagation()
+    void ouvrirDansTerminal(adresse)
+  })
+  return b
+}
+
 function remplirBandeau(bandeau: HTMLElement, bloc: Bloc): void {
-  const adresse = bloc.content?.terminal
+  const panneau = lirePanneau(bloc.content)
+  if (panneau.genre === 'nouveau') {
+    const nom = document.createElement('span')
+    nom.className = 'programme'
+    nom.textContent = 'Nouveau panneau'
+    bandeau.replaceChildren(icone('plus', 'var(--gris-clair)'), nom, croixPanneau())
+    return
+  }
+  const adresse = adresseDuBloc(bloc)
   if (!adresse) {
     const nom = document.createElement('span')
     nom.className = 'programme'
-    nom.textContent = 'Panneau de Herdr'
+    nom.textContent = 'Panneau de l’app Herdr'
     const mod = document.createElement('span')
     mod.className = 'gris'
     mod.textContent = bloc.content?.mod ?? ''
     bandeau.replaceChildren(icone('puzzle', 'var(--gris-clair)'), nom, mod, croixPanneau())
+    return
+  }
+  if (panneau.genre === 'agent') {
+    // Le nom du compte et le sujet de la conversation, comme le titre que Claude Code
+    // donne à son terminal.
+    const t = etat().vue.terminaux[adresse]
+    const nom = document.createElement('span')
+    nom.className = 'programme'
+    nom.textContent = 'Claude Code'
+    const compte = panneau.props.compte
+    const titre = document.createElement('span')
+    titre.className = 'gris'
+    titre.textContent = [`~/${compte.slice(compte.lastIndexOf('/') + 1)}`, t?.dossier]
+      .filter(Boolean)
+      .join(' · ')
+    bandeau.replaceChildren(
+      icone('bot', t?.agent ? COULEUR_AGENT : 'var(--gris-clair)'),
+      nom,
+      titre,
+      boutonVersTerminal(adresse),
+      croixPanneau()
+    )
     return
   }
   const t = etat().vue.terminaux[adresse]
@@ -109,7 +163,7 @@ function choisirPanneau(onglet: string, panneau: string): void {
   changer((e) => (e.focus[onglet] = panneau))
 }
 
-function dessinerPanneau(onglet: VueOnglet, bloc: Bloc): HTMLElement {
+function dessinerPanneau(space: VueSpace, onglet: VueOnglet, bloc: Bloc): HTMLElement {
   const p = document.createElement('div')
   p.className = 'panneau'
   p.dataset['panneau'] = bloc.id
@@ -118,14 +172,20 @@ function dessinerPanneau(onglet: VueOnglet, bloc: Bloc): HTMLElement {
   remplirBandeau(bandeau, bloc)
   const corps = document.createElement('div')
   corps.className = 'corps'
-  const adresse = bloc.content?.terminal
+  const contenu = lirePanneau(bloc.content)
+  const adresse = contenu.genre === 'terminal' ? contenu.adresse : undefined
   if (adresse) {
     const t = etat().vue.terminaux[adresse]
     const arret = raisonArret(adresse)
     if (!t || !t.vivant) corps.append(message('Terminal terminé'))
     else if (arret) corps.append(message(`Terminal injoignable (${arret})`))
     else corps.append(vueTerminal(adresse))
-  }
+  } else if (contenu.genre === 'nouveau') {
+    corps.append(
+      ecranDeChoix({ space: space.id, onglet: onglet.id, panneau: bloc.id }, contenu.dossier)
+    )
+  } else if (contenu.genre === 'autre') corps.append(message('Panneau de l’app Herdr'))
+  const agent = contenu.genre === 'agent' ? adresseDuBloc(bloc)! : null
   p.append(bandeau, corps)
   p.addEventListener('mousedown', () => choisirPanneau(onglet.id, bloc.id))
   p.addEventListener('focusin', () => choisirPanneau(onglet.id, bloc.id))
@@ -154,6 +214,16 @@ function dessinerPanneau(onglet: VueOnglet, bloc: Bloc): HTMLElement {
         icone: 'maximize-2',
         faire: () => actionPanneau({ type: 'panneau.agrandir' })
       },
+      ...(agent
+        ? [
+            {
+              libelle: 'Ouvrir dans le terminal',
+              icone: 'terminal',
+              inactif: !peutOuvrirDansTerminal(agent),
+              faire: () => void ouvrirDansTerminal(agent)
+            }
+          ]
+        : []),
       ...(adresse
         ? [
             {
@@ -263,7 +333,7 @@ function dessinerNoeud(
   bords: Bords = TOUS_LES_BORDS
 ): HTMLElement {
   if (n.type === 'block') {
-    const p = dessinerPanneau(onglet, n)
+    const p = dessinerPanneau(space, onglet, n)
     p.style.setProperty('--coins', coins(bords))
     return p
   }
@@ -297,9 +367,10 @@ function dessinerNoeud(
 function adressesAffichees(onglet: VueOnglet): string[] {
   const blocs = feuilles(onglet.racine)
   const agrandi = blocs.find((b) => b.id === etat().agrandi[onglet.id])
-  return (agrandi ? [agrandi] : blocs).flatMap((b) =>
-    b.content?.terminal ? [b.content.terminal] : []
-  )
+  return (agrandi ? [agrandi] : blocs).flatMap((b) => {
+    const a = adresseDuBloc(b)
+    return a ? [a] : []
+  })
 }
 
 export function adressesDeLOngletAffiche(): Set<string> {
@@ -317,11 +388,13 @@ export function dessinerOnglet(space: VueSpace, onglet: VueOnglet): void {
     const a = b.content?.terminal
     return a ? `${a}:${e.vue.terminaux[a]?.vivant ? 1 : 0}:${raisonArret(a) ?? ''}` : ''
   })
-  const sig = JSON.stringify([space.id, onglet.id, onglet.racine, agrandi?.id, vivants])
+  // La conversation d'un panneau d'agent (props.session) ne change pas son dessin.
+  const racineDessin = JSON.stringify(onglet.racine, (k, v) => (k === 'session' ? undefined : v))
+  const sig = JSON.stringify([space.id, onglet.id, racineDessin, agrandi?.id, vivants])
   if (sig !== signature) {
     signature = sig
     const racine = agrandi
-      ? dessinerPanneau(onglet, agrandi)
+      ? dessinerPanneau(space, onglet, agrandi)
       : dessinerNoeud(onglet.racine, space, onglet)
     racine.style.flex = '1 1 0'
     zone().replaceChildren(racine)
@@ -332,24 +405,37 @@ export function dessinerOnglet(space: VueSpace, onglet: VueOnglet): void {
     }
   }
   oublierVuesAgentSauf(new Set(adressesAffichees(onglet)))
+  oublierChoixSauf(
+    new Set(blocs.filter((b) => lirePanneau(b.content).genre === 'nouveau').map((b) => b.id))
+  )
   for (const p of zone().querySelectorAll<HTMLElement>('.panneau')) {
-    const a = blocs.find((b) => b.id === p.dataset['panneau'])?.content?.terminal
+    const bloc = blocs.find((b) => b.id === p.dataset['panneau'])
+    const a = bloc ? adresseDuBloc(bloc) : null
     if (a) poserVueAgent(p.querySelector('.corps')!, a)
   }
   const clavier = panneauClavier(onglet)
   for (const p of zone().querySelectorAll<HTMLElement>('.panneau'))
     p.classList.toggle('clavier', p.dataset['panneau'] === clavier?.id)
   // Le clavier va au terminal du panneau choisi quand ce choix change.
-  const adresse = clavier?.content?.terminal
+  const adresse = clavier ? (adresseDuBloc(clavier) ?? undefined) : undefined
   const agent = !!adresse && enVueAgent(adresse)
-  const cle = `${onglet.id}/${clavier?.id}/${agent}`
+  // Le genre compte : un écran de choix devenu terminal ou agent reprend le clavier.
+  const genre = clavier ? lirePanneau(clavier.content).genre : ''
+  const cle = `${onglet.id}/${clavier?.id}/${genre}/${agent}`
+  // Un écran de choix prend le clavier : Entrée lance le terminal.
+  if (clavier && genre === 'nouveau' && cle !== dernierClavier) {
+    if (!dialogueOuvert()) donnerClavierChoix(clavier.id)
+    dernierClavier = cle
+  }
   if (cle !== dernierClavier && adresse) {
     const actif = document.activeElement
     // Un dialogue ouvert ou un champ de saisie gardent le clavier.
     const occupe = dialogueOuvert() || (actif instanceof HTMLInputElement && actif.id !== 'filtre')
     // Claude vient de se fermer sous la frappe : le clavier ne passe pas au shell.
     const perdue =
-      !agent && !terminalChoisi(adresse) && dernierClavier === `${onglet.id}/${clavier?.id}/true`
+      !agent &&
+      !terminalChoisi(adresse) &&
+      dernierClavier === `${onglet.id}/${clavier?.id}/${genre}/true`
     if (!occupe && agent) donnerClavierAgent(adresse)
     else if (perdue) (actif as HTMLElement | null)?.blur()
     else if (!occupe && !aLeClavier(adresse)) donnerClavier(adresse)
@@ -409,6 +495,19 @@ export async function actionPanneau(
         const r = await window.berger.demander<number>('berger:question', {
           message: `Fermer le dernier panneau ferme aussi le space « ${space.nom} ». Continuer ?`,
           boutons: ['Fermer', 'Annuler'],
+          defaut: 1,
+          annuler: 1
+        })
+        if (r !== 0) return
+      }
+      // Un agent qui travaille ou attend une réponse : on demande avant de l'arrêter.
+      const agent = adresseDuBloc(bloc)
+      const t = agent && agent !== bloc.content?.terminal ? etat().vue.terminaux[agent] : undefined
+      if (t && (t.agent === 'travail' || t.agent === 'attente')) {
+        const r = await window.berger.demander<number>('berger:question', {
+          message: 'Arrêter cet agent ?',
+          detail: 'Fermer le panneau arrête son Claude ; la conversation se reprendra ailleurs.',
+          boutons: ['Arrêter', 'Annuler'],
           defaut: 1,
           annuler: 1
         })
