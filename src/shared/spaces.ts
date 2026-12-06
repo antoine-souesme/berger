@@ -2,6 +2,7 @@
 // affichée par Berger (spaces, onglets et leurs arbres, terminaux).
 import { cleVu } from './vus'
 import type { Noeud } from './arbre'
+import { adresseAgent, lirePanneau } from './panneau-agent'
 import {
   dossierAffiche,
   etatAgent,
@@ -83,10 +84,17 @@ const ETATS: Record<string, string> = {
   error: 'erreur'
 }
 
+// Les adresses d'un arbre : ses terminaux, et l'adresse fictive de ses panneaux
+// d'agent (`agent:<id du bloc>`). Un écran de choix n'en a pas.
 export function terminauxDeLArbre(noeud: unknown): string[] {
   if (!noeud || typeof noeud !== 'object') return []
-  const n = noeud as { type?: string; content?: { terminal?: string }; children?: unknown[] }
-  if (n.type === 'block') return n.content?.terminal ? [n.content.terminal] : []
+  const n = noeud as { type?: string; id?: string; content?: unknown; children?: unknown[] }
+  if (n.type === 'block') {
+    const p = lirePanneau(n.content)
+    if (p.genre === 'terminal') return [p.adresse]
+    if (p.genre === 'agent' && n.id) return [adresseAgent(n.id)]
+    return []
+  }
   return (n.children ?? []).flatMap(terminauxDeLArbre)
 }
 

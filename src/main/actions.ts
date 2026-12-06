@@ -145,7 +145,13 @@ export function brancherActions(
         crees.add(space)
         const adresse = await lancer(space, onglet, homedir())
         const place = await ecrireEtPlacer(
-          { type: 'space.nouveau', space, onglet, panneau: idHerdr('p'), adresse },
+          {
+            type: 'space.nouveau',
+            space,
+            onglet,
+            panneau: idHerdr('p'),
+            contenu: { terminal: adresse }
+          },
           adresse
         )
         crees.add(place.space)
@@ -158,7 +164,13 @@ export function brancherActions(
         const onglet = idHerdr('tb')
         const adresse = await lancer(d.space, onglet, d.dossier)
         const place = await ecrireEtPlacer(
-          { type: 'onglet.nouveau', space: d.space, onglet, panneau: idHerdr('p'), adresse },
+          {
+            type: 'onglet.nouveau',
+            space: d.space,
+            onglet,
+            panneau: idHerdr('p'),
+            contenu: { terminal: adresse }
+          },
           adresse
         )
         return { ok: true, ...place }
@@ -174,7 +186,7 @@ export function brancherActions(
             sens: d.sens,
             nouveau: idHerdr('p'),
             conteneur: idHerdr('s'),
-            adresse
+            contenu: { terminal: adresse }
           },
           adresse
         )

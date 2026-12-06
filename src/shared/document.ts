@@ -12,13 +12,14 @@ import {
   type Noeud,
   type Sens
 } from './arbre'
+import type { Contenu } from './panneau-agent'
 
 export type Action =
-  | { type: 'onglet.nouveau'; space: string; onglet: string; panneau: string; adresse: string }
+  | { type: 'onglet.nouveau'; space: string; onglet: string; panneau: string; contenu: Contenu }
   | { type: 'onglet.renommer'; space: string; onglet: string; nom: string }
   | { type: 'onglet.fermer'; space: string; onglet: string }
   | { type: 'space.renommer'; space: string; nom: string }
-  | { type: 'space.nouveau'; space: string; onglet: string; panneau: string; adresse: string }
+  | { type: 'space.nouveau'; space: string; onglet: string; panneau: string; contenu: Contenu }
   | { type: 'space.fermer'; space: string }
   | {
       type: 'panneau.diviser'
@@ -28,9 +29,11 @@ export type Action =
       sens: Sens
       nouveau: string
       conteneur: string
-      adresse: string
+      contenu: Contenu
     }
   | { type: 'panneau.fermer'; space: string; onglet: string; panneau: string }
+  // Remplace le contenu d'un bloc (écran de choix → terminal ou agent) ; garde son id et sa taille.
+  | { type: 'panneau.contenu'; space: string; onglet: string; panneau: string; contenu: Contenu }
   | { type: 'panneau.echanger'; space: string; onglet: string; a: string; b: string }
   | { type: 'panneau.poids'; space: string; onglet: string; conteneur: string; poids: number[] }
 
@@ -133,39 +136,62 @@ function blocDe(racine: Noeud, adresse: string): Bloc | undefined {
 }
 
 // Un onglet neuf d'un seul panneau, comme `tab.new` de Herdr.
-const ongletNeuf = (onglet: string, panneau: string, adresse: string): OngletDoc => ({
+const ongletNeuf = (onglet: string, panneau: string, contenu: Contenu): OngletDoc => ({
   id: onglet,
   name: '',
   root: {
     type: 'row',
     id: onglet,
-    children: [{ type: 'block', id: panneau, content: { terminal: adresse }, size: { weight: 1 } }]
+    children: [{ type: 'block', id: panneau, content: { ...contenu }, size: { weight: 1 } }]
   }
 })
 
-const dejaRange = (doc: Doc, adresse: string): boolean =>
-  (doc.spaces ?? []).some((s) => (s.tabs ?? []).some((o) => terminauxDe(o.root).includes(adresse)))
+// Seul un terminal peut avoir été rangé par Herdr avant nous.
+const terminalDe = (c: Contenu): string | null => ('terminal' in c ? c.terminal : null)
+
+const dejaRange = (doc: Doc, c: Contenu): boolean => {
+  const adresse = terminalDe(c)
+  return (
+    adresse !== null &&
+    (doc.spaces ?? []).some((s) =>
+      (s.tabs ?? []).some((o) => terminauxDe(o.root).includes(adresse))
+    )
+  )
+}
+
+// Remplace le contenu d'un bloc, en gardant tout le reste.
+function changerContenu(racine: Noeud, panneau: string, contenu: Contenu): Noeud {
+  if (racine.type === 'block')
+    return racine.id === panneau ? { ...racine, content: { ...contenu } } : racine
+  let change = false
+  const enfants = (racine.children ?? []).map((n) => {
+    const m = changerContenu(n, panneau, contenu)
+    if (m !== n) change = true
+    return m
+  })
+  return change ? { ...racine, children: enfants } : racine
+}
 
 export function appliquer(docBrut: unknown, action: Action): unknown {
   if (!docBrut || typeof docBrut !== 'object') return docBrut
   const doc = docBrut as Doc
   switch (action.type) {
     case 'onglet.nouveau':
-      if (dejaRange(doc, action.adresse)) return doc
+      if (dejaRange(doc, action.contenu)) return doc
       return changerSpace(doc, action.space, (s) => ({
         ...s,
-        tabs: [...(s.tabs ?? []), ongletNeuf(action.onglet, action.panneau, action.adresse)]
+        tabs: [...(s.tabs ?? []), ongletNeuf(action.onglet, action.panneau, action.contenu)]
       }))
     case 'space.nouveau':
       // Herdr a pu adopter le terminal avant nous : on ne le double pas.
-      if (dejaRange(doc, action.adresse)) return doc
+      if (dejaRange(doc, action.contenu)) return doc
       if ((doc.spaces ?? []).some((s) => s.id === action.space)) return doc
       return avecSpaces(doc, [
         ...(doc.spaces ?? []),
         {
           id: action.space,
           name: '',
-          tabs: [ongletNeuf(action.onglet, action.panneau, action.adresse)]
+          tabs: [ongletNeuf(action.onglet, action.panneau, action.contenu)]
         }
       ])
     case 'space.fermer':
@@ -191,12 +217,17 @@ export function appliquer(docBrut: unknown, action: Action): unknown {
         const n = changerPoids(r, action.conteneur, action.poids)
         return JSON.stringify(n) === JSON.stringify(r) ? r : n
       })
+    case 'panneau.contenu':
+      return changerRacine(doc, action.space, action.onglet, (r) =>
+        changerContenu(r, action.panneau, action.contenu)
+      )
     case 'panneau.diviser':
       return changerRacine(doc, action.space, action.onglet, (r) => {
         if (!feuilles(r).some((f) => f.id === action.panneau)) return r
-        if (dejaAcote(r, action.panneau, action.sens, action.adresse)) return r
+        const adresse = terminalDe(action.contenu)
+        if (adresse !== null && dejaAcote(r, action.panneau, action.sens, adresse)) return r
         let base = r
-        const adopte = blocDe(r, action.adresse)
+        const adopte = adresse !== null ? blocDe(r, adresse) : undefined
         if (adopte) {
           // Herdr a rangé le terminal avant nous : on le déplace au lieu de le doubler.
           if (adopte.id === action.panneau) return r
@@ -206,7 +237,7 @@ export function appliquer(docBrut: unknown, action: Action): unknown {
           base,
           action.panneau,
           action.sens,
-          { type: 'block', id: action.nouveau, content: { terminal: action.adresse } },
+          { type: 'block', id: action.nouveau, content: { ...action.contenu } },
           action.conteneur
         )
       })
@@ -236,5 +267,18 @@ export function placeDe(
       const bloc = o.root ? blocDe(o.root, adresse) : undefined
       if (bloc) return { space: s.id, onglet: o.id, panneau: bloc.id }
     }
+  return null
+}
+
+// Où est rangé un panneau, d'après son id.
+export function placeDuPanneau(
+  docBrut: unknown,
+  panneau: string
+): { space: string; onglet: string; panneau: string } | null {
+  const doc = (docBrut ?? {}) as Doc
+  for (const s of doc.spaces ?? [])
+    for (const o of s.tabs ?? [])
+      if (o.root && feuilles(o.root).some((f) => f.id === panneau))
+        return { space: s.id, onglet: o.id, panneau }
   return null
 }
