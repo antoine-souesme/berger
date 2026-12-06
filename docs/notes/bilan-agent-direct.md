@@ -59,6 +59,9 @@ provoqué en vrai : il est vérifié par les tests avec des messages `api_retry`
   Notifications (« Mise en arrière-plan refusée »).
 - Une réponse en direct ne se déroule plus mot à mot (elle s'écrit d'elle-même) ; l'étape
   `deroule` du scénario ne voit donc plus de déroulé quand le texte est venu en direct.
+- Une image jointe part comme image jusqu'à 3,75 Mo sur le disque (5 Mo en base64, la
+  limite de l'API) et non 5 Mo comme le disait la spec : au-delà, l'API refuserait le
+  message en entier. Plus grande, seul son chemin part.
 - Quitter Berger restait bloqué quand plus aucun Claude n'était à arrêter (le
   `app.quit()` rappelé pendant `will-quit` était ignoré) : il est maintenant rappelé au
   tour suivant (`src/main/index.ts`).

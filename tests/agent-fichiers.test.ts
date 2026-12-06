@@ -75,7 +75,9 @@ test('mediaImage : formats acceptés par Claude, moins de 5 Mo', () => {
   expect(mediaImage('/a/b.mp4', 10)).toBeNull()
   expect(mediaImage('/a/b.heic', 10)).toBeNull()
   expect(mediaImage('/a/b.png', 5 * 1024 * 1024)).toBeNull()
-  expect(mediaImage('/a/b.png', 5 * 1024 * 1024 - 1)).toBe('image/png')
+  // L'API compte l'image en base64 (un tiers de plus) : 5 Mo encodés au plus.
+  expect(mediaImage('/a/b.png', 4 * 1024 * 1024)).toBeNull()
+  expect(mediaImage('/a/b.png', 3 * 1024 * 1024)).toBe('image/png')
 })
 
 test('imagesAEnvoyer : les images lisibles, dans l’ordre', async () => {

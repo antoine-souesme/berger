@@ -33,8 +33,9 @@ export const estImage = (chemin: string): boolean =>
   /\.(png|jpe?g|gif|webp|bmp|tiff?|heic)$/i.test(chemin)
 
 // Une image jointe que Claude peut voir : partie comme image (en plus de son chemin dans
-// le texte) si son format convient et qu'elle fait moins de 5 Mo ; sinon null (chemin seul).
-const IMAGE_MAX = 5 * 1024 * 1024
+// le texte) si son format convient et qu'elle fait moins de 5 Mo une fois en base64 (la
+// limite de l'API, soit 3,75 Mo sur le disque) ; sinon null (chemin seul).
+const IMAGE_MAX = (5 * 1024 * 1024 * 3) / 4
 const MEDIAS: Record<string, string> = {
   png: 'image/png',
   jpg: 'image/jpeg',
@@ -44,7 +45,7 @@ const MEDIAS: Record<string, string> = {
 }
 export function mediaImage(chemin: string, taille: number): string | null {
   const ext = /\.([a-z]+)$/i.exec(chemin)?.[1]?.toLowerCase() ?? ''
-  return MEDIAS[ext] && taille < IMAGE_MAX ? MEDIAS[ext] : null
+  return MEDIAS[ext] && taille <= IMAGE_MAX ? MEDIAS[ext] : null
 }
 
 // Les images jointes à envoyer comme images, lues par le processus principal (le rendu
