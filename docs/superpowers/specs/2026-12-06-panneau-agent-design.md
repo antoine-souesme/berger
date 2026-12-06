@@ -27,10 +27,8 @@ agent.
   questions, fins de plan, messages pendant le travail, modèle, effort, mode,
   commandes, jauges.
 - Un Claude Code lancé dans un terminal (à la main, par `hc run`, depuis l'app
-  Herdr) retrouve exactement la vue agent d'avant la PR #25 : bascule entre le
-  terminal et la vue, lecture de l'écran et frappe des touches pour répondre aux
-  autorisations et questions, file « Reprendre » / « Forcer », écran `/usage`
-  (décidé par Antoine le 6 décembre 2026).
+  Herdr) reste un simple terminal du core, sans vue agent (voir « Un Claude dans
+  un terminal »).
 
 ## Ce que ce n'est pas
 
@@ -102,7 +100,7 @@ programme à part).
   est supprimé, sans réglage qui le remplace (décidé par Antoine le 6 décembre
   2026 : « la vue par défaut des paramètres, tu peux la supprimer »). « Terminal »
   est toujours choisi d'office dans l'écran de choix, et un terminal où tourne
-  Claude Code s'affiche d'abord en terminal ; la bascule montre la vue agent. Une
+  Claude Code s'affiche en terminal, sans bascule. Une
   valeur `vueParDefaut` déjà écrite dans `reglages.json` est ignorée.
 
 ### Où est rangé un panneau d'agent
@@ -199,31 +197,31 @@ programme à part).
 - « Ouvrir dans le terminal » (menu du panneau ou du bandeau) : Claude doit être
   au repos ; Berger arrête ce Claude, remplace le bloc par un terminal lancé
   dans le même dossier, et y tape `claude --resume <session>` avec le même
-  compte (`commandeReprise`). Le panneau devient un terminal ordinaire, avec la
-  vue agent d'avant la PR #25.
+  compte (`commandeReprise`). Le panneau devient un terminal ordinaire.
 - Les commandes faites par Berger restent (`/clear`, `/resume`, `/restart`,
   `/permissions`, `/model`, `/effort`) ; `/restart` et la pastille de mise à
   jour relancent le Claude du panneau sur la même conversation.
 - `/clear` et `/resume` changent la conversation du panneau : `props.session`
   suit, pour que la réouverture de Berger reprenne la bonne.
 
-### Un Claude dans un terminal : la vue d'avant la PR #25
+### Un Claude dans un terminal : un simple terminal
 
-- Tout ce que la PR #25 a retiré pour les terminaux revient, tel qu'il était au
-  commit `3b0b548` (develop juste avant la fusion de la PR #25) : la bascule
-  terminal / vue agent, la lecture de l'écran (`lireChoix`, `lireMode`), la
-  frappe des touches (`agent-envoi.ts`, `agent-reglage.ts`), la file
-  « Reprendre » / « Forcer », l'écran `/usage`, les jauges lues par la ligne
-  d'état, `src/shared/conversation.ts`.
-- L'écran de départ dans un shell (boutons de compte qui lançaient Claude dans le
-  terminal) ne revient pas : l'écran de choix le remplace (choix). La bascule ne
-  s'affiche donc que dans un terminal où Claude Code tourne déjà.
-- Ce qui a été amélioré depuis pour les deux vues (apparence des cartes, jauges)
-  peut être partagé, tant que le comportement d'un Claude de terminal reste
-  celui d'avant.
-- Les terminaux où tourne encore un hôte lancé par la version de la PR #25 :
-  Berger ne les reconnaît plus, ils s'affichent comme des terminaux ordinaires ;
-  Ctrl-C ou la fermeture du panneau les arrête (choix ; rien à migrer).
+Correction d'Antoine du 6 décembre 2026, après la PR #26 : « Terminal =
+herdr-core, GUI agent = SDK ». La version précédente de cette section (vue agent
+d'avant la PR #25 pour un Claude de terminal, par lecture d'écran et frappe des
+touches) venait d'un malentendu ; elle est annulée.
+
+- Un terminal où tourne Claude Code est un terminal ordinaire du core, et rien
+  d'autre : pas de bascule vers la vue agent, pas de lecture d'écran, pas de
+  frappe de touches par Berger, pas de lien vers un panneau d'agent.
+- Tout le code de pilotage d'un Claude de terminal disparaît : lecture de l'écran
+  (`lireChoix`, `lireMode`…), frappe (`agent-envoi.ts`, `agent-reglage.ts`), file
+  « Reprendre » / « Forcer », écran `/usage`, jauges lues par la ligne d'état,
+  suivi du journal d'un Claude de terminal, et leurs tests et étapes de scénario.
+- Ce qui reste : un agent de terminal apparaît dans la colonne avec son état
+  (rapports OSC 7501 du core), ses sons et notifications, et un clic montre son
+  terminal.
+- « Ouvrir dans le terminal », depuis un panneau d'agent, reste.
 
 ## Contraintes
 
@@ -244,17 +242,13 @@ programme à part).
 
 ## Ce qui reste au constructeur
 
-- La façon de ramener le code d'avant la PR #25 pour les terminaux sans perdre
-  ce que la PR a apporté au panneau d'agent (fichiers partagés comme
-  `agent.ts`, `vue-agent.ts`, `jauges.ts`, `ecran-agent.ts`).
 - Les noms exacts des mods et des champs de `props`.
 - Le branchement exact entre le processus principal et la logique de l'hôte, et
   ce qui reste de `src/shared/hote.ts`.
 - La façon de faire apparaître les panneaux d'agent dans la colonne et les
   notifications à côté des agents du core.
 - Le scénario `agent` (`src/main/scenario-agent.ts`) : à réécrire pour l'écran de
-  choix et le panneau d'agent, et à compléter par les étapes d'avant la PR #25
-  pour un Claude de terminal (frappe, bascule, `/usage`) ; `CLAUDE.md` à mettre
+  choix et le panneau d'agent, sans étape pour un Claude de terminal ; `CLAUDE.md` à mettre
   à jour en conséquence.
 - Le bilan `docs/notes/` et la ligne de `docs/suivi/ROADMAP.md`.
 
@@ -275,7 +269,6 @@ Vu dans l'application lancée, dans un space de test :
   conversation, et le premier message la continue ;
 - un onglet qui ne contient qu'un panneau d'agent survit à la relance ;
 - « Ouvrir dans le terminal » reprend la même conversation dans un terminal ;
-- un Claude Code lancé dans un terminal : bascule, carte d'autorisation réglée
-  par la frappe des touches, file « Reprendre » / « Forcer », `/usage`, comme
-  avant la PR #25 ;
+- un Claude Code lancé dans un terminal : un terminal ordinaire, sans bascule ni
+  vue agent, présent dans la colonne avec son état ;
 - `npm test` et `npm run typecheck` passent.
