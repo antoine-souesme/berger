@@ -16,6 +16,7 @@ export type FausseRequete = {
   fermee: boolean
   emettre(m: Message): void
   finir(): void
+  echouer(e: Error): void // la lecture des messages lève
   demander(
     outil: string,
     entree: Record<string, unknown>,
@@ -23,22 +24,88 @@ export type FausseRequete = {
   ): Promise<unknown>
 }
 
-export function fauxSdk(o: { lever?: Error } = {}): {
+// Un Claude d'avance (`prewarm`) : le test décide de la réponse à la prise et de sa mort.
+export type FausseReserve = {
+  options: Options
+  fermee: boolean
+  prise: { options: Record<string, unknown> } | null
+  requete: FausseRequete | null
+  accepter(): void
+  refuser(raison: string): void
+  mourir(): void
+}
+
+export function fauxSdk(
+  o: {
+    lever?: Error
+    // Ce que rend `rewindFiles` (aperçu ou vrai retour).
+    rewind?: (message: string, options?: { dryRun?: boolean }) => unknown
+    prewarmLeve?: Error
+  } = {}
+): {
   query: (p: { prompt: AsyncIterable<Message>; options: Options }) => unknown
   requetes: FausseRequete[]
+  prewarm: (p: { options: Options }) => Promise<unknown>
+  reserves: FausseReserve[]
 } {
   const requetes: FausseRequete[] = []
-  const query = ({
+  const reserves: FausseReserve[] = []
+  const query = (p: { prompt: AsyncIterable<Message>; options: Options }): unknown => {
+    const { r, objet } = fabriquer(p)
+    requetes.push(r)
+    return objet
+  }
+  const prewarm = async ({ options }: { options: Options }): Promise<unknown> => {
+    if (o.prewarmLeve) throw o.prewarmLeve
+    let accepter: () => void = () => {}
+    let refuser: (e: Error) => void = () => {}
+    let mourir: () => void = () => {}
+    const claimed = new Promise<{ sessionId: string }>((ok, ko) => {
+      accepter = () => ok({ sessionId: 's-prise' })
+      refuser = ko
+    })
+    claimed.catch(() => {})
+    const exited = new Promise<void>((ok) => (mourir = ok))
+    const f: FausseReserve = {
+      options,
+      fermee: false,
+      prise: null,
+      requete: null,
+      accepter: () => accepter(),
+      refuser: (raison) => refuser(new Error(raison)),
+      mourir: () => mourir()
+    }
+    reserves.push(f)
+    return {
+      claimed,
+      exited,
+      claim(p: { prompt: AsyncIterable<Message>; options: Record<string, unknown> }) {
+        if (f.prise || f.fermee) throw new Error('déjà prise')
+        f.prise = { options: p.options }
+        const { r, objet } = fabriquer({ prompt: p.prompt, options })
+        f.requete = r
+        return objet
+      },
+      close() {
+        f.fermee = true
+        if (f.requete) f.requete.fermee = true
+        refuser(new Error('spare_closed'))
+        mourir()
+      }
+    }
+  }
+  const fabriquer = ({
     prompt,
     options
   }: {
     prompt: AsyncIterable<Message>
     options: Options
-  }): unknown => {
+  }): { r: FausseRequete; objet: unknown } => {
     const sortie: Message[] = []
     let attente: ((v: IteratorResult<Message>) => void) | null = null
     let echec: ((e: Error) => void) | null = null
     let fini = false
+    let erreur: Error | null = null
     const r: FausseRequete = {
       options,
       recus: [],
@@ -55,6 +122,11 @@ export function fauxSdk(o: { lever?: Error } = {}): {
         fini = true
         if (attente) attente({ value: undefined, done: true })
       },
+      echouer(e) {
+        fini = true
+        erreur = e
+        if (echec) echec(e)
+      },
       demander(outil, entree, suggestions) {
         return options.canUseTool!(outil, entree, {
           signal: new AbortController().signal,
@@ -62,8 +134,9 @@ export function fauxSdk(o: { lever?: Error } = {}): {
         })
       }
     }
-    requetes.push(r)
+    // Comme le vrai SDK : la file n'est lue qu'une fois le processus lancé.
     void (async () => {
+      await new Promise((ok) => setTimeout(ok, 0))
       for await (const m of prompt) r.recus.push(m)
     })()
     const noter =
@@ -72,12 +145,13 @@ export function fauxSdk(o: { lever?: Error } = {}): {
         r.appels.push({ quoi, args })
         return rendu
       }
-    return {
+    const objet = {
       [Symbol.asyncIterator]() {
         return this
       },
       next(): Promise<IteratorResult<Message>> {
         if (o.lever) return Promise.reject(o.lever)
+        if (erreur) return Promise.reject(erreur)
         if (sortie.length) return Promise.resolve({ value: sortie.shift()!, done: false })
         if (fini) return Promise.resolve({ value: undefined, done: true })
         return new Promise((ok, ko) => {
@@ -104,6 +178,10 @@ export function fauxSdk(o: { lever?: Error } = {}): {
       applyFlagSettings: noter('applyFlagSettings'),
       stopTask: noter('stopTask'),
       backgroundTasks: noter('backgroundTasks', true),
+      rewindFiles: async (message: string, options?: { dryRun?: boolean }) => {
+        r.appels.push({ quoi: 'rewindFiles', args: options ? [message, options] : [message] })
+        return o.rewind ? o.rewind(message, options) : { canRewind: true, filesChanged: [] }
+      },
       // Pas noté : demandé à chaque lancement.
       initializationResult: async () => ({
         account: { subscriptionType: 'Claude Max' },
@@ -118,6 +196,7 @@ export function fauxSdk(o: { lever?: Error } = {}): {
         rate_limits: null
       })
     }
+    return { r, objet }
   }
-  return { query, requetes }
+  return { query, requetes, prewarm, reserves }
 }

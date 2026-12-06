@@ -5,6 +5,7 @@
 import { readFile } from 'fs/promises'
 import { join } from 'path'
 import { creerHote, type Hote, type QueryFn } from '../hote/hote'
+import type { Reserve } from './reserve-claude'
 import type { EtatHote, Nouvelle, Ordre } from '../shared/hote'
 import { DIRECT_VIDE, type Direct } from '../shared/direct'
 import {
@@ -47,7 +48,14 @@ type Entree = {
 }
 
 // Les ordres qui ont besoin d'un Claude lancé : sans lui, il est lancé d'abord.
-const AVEC_CLAUDE = new Set<Ordre['type']>(['envoyer', 'regler', 'commandes'])
+const AVEC_CLAUDE = new Set<Ordre['type']>([
+  'envoyer',
+  'regler',
+  'commandes',
+  'apercu-retour',
+  'retour-code',
+  'retour-conversation'
+])
 
 export function creerAgentsPanneau(o: {
   berger: string // basename(app.getPath('userData'))
@@ -56,8 +64,11 @@ export function creerAgentsPanneau(o: {
   claude: () => string
   ecrireProps(place: PlaceAgent, props: PropsAgent): Promise<void> // par ecrireDoc
   trace?: (ligne: string) => void
+  // Les Claude d'avance : un par compte des panneaux de ce Berger, pris par un panneau neuf.
+  reserve?: Reserve
 }): AgentsPanneau {
   const entrees = new Map<string, Entree>()
+  const comptesVus = new Set<string>() // un Claude d'avance a été demandé pour eux
   const ecouteurs = new Set<() => void>()
   const prevenir = (): void => {
     for (const f of ecouteurs) f()
@@ -134,6 +145,7 @@ export function creerAgentsPanneau(o: {
       claude: o.claude,
       query: o.query,
       trace: o.trace,
+      ...(o.reserve ? { prendre: (c, r) => o.reserve!.prendre(p.compte, c, r) } : {}),
       reglages: () =>
         Promise.all(
           [
@@ -218,6 +230,13 @@ export function creerAgentsPanneau(o: {
           change = true
         }
       }
+      // Un Claude d'avance par compte des panneaux de ce Berger (au lancement, puis pour
+      // un compte nouveau) ; après chaque prise, la réserve en refait un.
+      for (const e of entrees.values())
+        if (aMoi(e) && !comptesVus.has(e.place.props.compte)) {
+          comptesVus.add(e.place.props.compte)
+          o.reserve?.preparer(e.place.props.compte)
+        }
       // Panneau fermé (ici ou dans l'app Herdr) : son Claude s'arrête.
       for (const [id, e] of entrees)
         if (!vus.has(id)) {

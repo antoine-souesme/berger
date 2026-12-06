@@ -47,6 +47,10 @@ export type EtatHote = {
   version: string | null // version de Claude Code lancée
   debut: number | null // lancement du processus de Claude (ms) : les commandes de fond d'avant sont mortes
   abonnement: string | null // l'abonnement du compte (« Claude Max »…), donné au lancement
+  // Retour en arrière : la conversation `session` est coupée après cette entrée du journal.
+  // Claude n'écrit la copie coupée qu'au premier message ; d'ici là, la vue lit l'ancienne
+  // jusqu'à ce point.
+  coupe: string | null
 }
 
 export type Reponse =
@@ -71,6 +75,11 @@ export type Ordre =
   | { n: number; type: 'arreter-fond'; tache: string }
   // ⌃B : la commande ou le sous-agent `outil` (tool_use_id), ou tout ce qui bloque le tour.
   | { n: number; type: 'arriere-plan'; outil?: string }
+  // Retour en arrière (`src/shared/retour.ts`) : `message`, l'uuid du message choisi ;
+  // `point`, l'entrée du journal juste avant lui (null : premier message, conversation neuve).
+  | { n: number; type: 'apercu-retour'; message: string }
+  | { n: number; type: 'retour-code'; message: string }
+  | { n: number; type: 'retour-conversation'; point: string | null }
 
 // Hôte → Berger.
 export type Nouvelle =

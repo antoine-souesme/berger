@@ -2,7 +2,7 @@ import { app, dialog, shell, BrowserWindow, ipcMain } from 'electron'
 import { basename, join } from 'path'
 import { homedir } from 'os'
 import { existsSync, realpathSync, unlinkSync, writeFileSync } from 'fs'
-import { query } from '@anthropic-ai/claude-agent-sdk'
+import { prewarm, query } from '@anthropic-ai/claude-agent-sdk'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { Coeur, type EtatConnexion } from './coeur'
@@ -13,6 +13,7 @@ import { brancherFichiers } from './fichiers'
 import { brancherActions } from './actions'
 import { brancherAgent, comptesProposes } from './agent'
 import { creerAgentsPanneau } from './agents-panneau'
+import { creerReserve } from './reserve-claude'
 import { ecrireDoc } from './ecriture'
 import { brancherEtat } from './etat'
 import { poserMenu } from './menu'
@@ -185,11 +186,19 @@ app.whenReady().then(() => {
     if (!coeur.requetes) return Promise.reject(new Error('Déconnecté de herdr-core.'))
     return coeur.requetes.requete(methode, params)
   }
+  const trace = process.env['BERGER_TRACE']
+    ? (l: string): void => console.log(`[berger] ${l}`)
+    : undefined
+  // BERGER_SANS_RESERVE : sans Claude d'avance (mesure du démarrage habituel).
+  const reserve = process.env['BERGER_SANS_RESERVE']
+    ? undefined
+    : creerReserve({ prewarm, claude: claudeInstalle, maison: homedir(), trace })
   const agents = creerAgentsPanneau({
     berger: basename(app.getPath('userData')),
     maison: homedir(),
     query,
     claude: claudeInstalle,
+    reserve,
     // Seulement si le bloc est encore un panneau d'agent de ce Berger (voir document.ts).
     ecrireProps: async (place, props) => {
       await ecrireDoc(requete, {
@@ -199,7 +208,7 @@ app.whenReady().then(() => {
         props
       })
     },
-    trace: process.env['BERGER_TRACE'] ? (l) => console.log(`[berger] ${l}`) : undefined
+    trace
   })
   const actions = brancherActions(coeur, () => fenetre, {
     agents,
@@ -251,9 +260,10 @@ app.whenReady().then(() => {
     agentsFermes = true
     // Au tour suivant : rappelé pendant `will-quit` (aucun Claude à arrêter, tout est
     // déjà fini), `app.quit()` serait ignoré et Berger ne quitterait pas.
-    void Promise.race([agents.fermerTout(), new Promise((ok) => setTimeout(ok, 3000))]).then(() =>
-      setTimeout(() => app.quit(), 0)
-    )
+    void Promise.race([
+      Promise.all([agents.fermerTout(), reserve?.fermer()]),
+      new Promise((ok) => setTimeout(ok, 3000))
+    ]).then(() => setTimeout(() => app.quit(), 0))
   })
 
   ipcMain.on('berger:attacher', (_e, { adresse, cols, rows, actif }) =>
@@ -331,13 +341,17 @@ app.whenReady().then(() => {
     w.webContents.on('did-finish-load', () => {
       if (joue) return
       joue = true
-      jouerScenario(w, async (id) => {
-        const r = await coeur.requetes?.requete<{ value: { spaces?: { id: string }[] } }>(
-          'doc.get',
-          { name: 'herdr-app' }
-        )
-        return r?.value.spaces?.find((s) => s.id === id) ?? null
-      })
+      jouerScenario(
+        w,
+        async (id) => {
+          const r = await coeur.requetes?.requete<{ value: { spaces?: { id: string }[] } }>(
+            'doc.get',
+            { name: 'herdr-app' }
+          )
+          return r?.value.spaces?.find((s) => s.id === id) ?? null
+        },
+        reserve ? (c) => reserve.prete(c) : undefined
+      )
       // BERGER_REGLAGES=<rubrique> ouvre les réglages sur cette rubrique.
       const rubrique = process.env['BERGER_REGLAGES']
       if (rubrique)

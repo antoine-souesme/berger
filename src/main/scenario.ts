@@ -94,7 +94,12 @@ async function allerAuSpace(wc: Electron.WebContents, space: string | undefined)
   app.exit(1)
 }
 
-export function jouerScenario(w: BrowserWindow, lireSpace: LireSpace): void {
+export function jouerScenario(
+  w: BrowserWindow,
+  lireSpace: LireSpace,
+  // Un Claude d'avance attend pour ce compte (étape `demarrage` du scénario `agent`).
+  reservePrete?: (compte: string) => boolean
+): void {
   const scenario = process.env['BERGER_SCENARIO']
   if (!scenario) return
   lireSpaceDuDocument = lireSpace
@@ -187,7 +192,7 @@ export function jouerScenario(w: BrowserWindow, lireSpace: LireSpace): void {
   }
 
   if (scenario === 'agent') {
-    void jouerAgent({ w, capture, lireSpace })
+    void jouerAgent({ w, capture, lireSpace, reservePrete })
     return
   }
 

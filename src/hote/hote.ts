@@ -3,6 +3,8 @@
 // panneau d'agent (`src/main/agents-panneau.ts`) et l'appelle directement.
 import type {
   CanUseTool,
+  ClaimOptions,
+  HookCallback,
   Options,
   PermissionMode,
   PermissionResult,
@@ -13,6 +15,7 @@ import type {
 import { demandeDe, resultatDe } from '../shared/demandes'
 import { DIRECT_VIDE, appliquerDirect, type Direct } from '../shared/direct'
 import { versionDuLien } from '../shared/maj-claude'
+import { REFUS_COUPURE, estRefusCoupure } from '../shared/retour'
 import { effortDesReglages, effortDuHook, modeleDeDepart } from '../shared/reglages-claude'
 import {
   MODES_HOTE,
@@ -38,7 +41,60 @@ export type OptionsHote = {
   // Les réglages de Claude Code, du plus fort au plus faible (local, projet, utilisateur) :
   // l'effort de départ, que le SDK ne donne pas.
   reglages?: () => Promise<unknown[]>
+  // Un Claude d'avance (`src/main/reserve-claude.ts`), pris par un panneau neuf : null si
+  // rien n'est prêt. Jamais pour une reprise (le SDK ne la permet pas).
+  prendre?: Prendre
 }
+
+// Ce vers quoi renvoient les fonctions qu'un Claude d'avance a reçues à son lancement
+// (`prewarm()` les fige) : celles de l'hôte qui l'a pris.
+export type Relais = {
+  canUseTool: CanUseTool
+  hook: HookCallback // l'effort appliqué au tour (PreToolUse et Stop)
+  stderr: (d: string) => void
+}
+export type Prise = { requete: Query; claimed: Promise<unknown> }
+export type Prendre = (
+  claim: { prompt: AsyncIterable<SDKUserMessage>; options: ClaimOptions },
+  relais: Relais
+) => Prise | null
+
+// L'environnement de Claude pour ce compte, le même pour un lancement et un Claude d'avance.
+export function envClaude(compte: string, maison: string): Record<string, string | undefined> {
+  const e: Record<string, string | undefined> = { ...process.env }
+  delete e.ELECTRON_RUN_AS_NODE // sinon les applications Electron lancées par Claude démarrent en Node
+  // Lancé par le SDK, Claude Code n'allume pas ses outils d'artifacts (publication de
+  // pages), qu'il a d'office dans un terminal (vérifié avec la 2.1.337).
+  e.CLAUDE_CODE_ARTIFACT ??= '1'
+  if (compte === `${maison}/.claude`) delete e.CLAUDE_CONFIG_DIR
+  else e.CLAUDE_CONFIG_DIR = compte
+  return e
+}
+
+// Les options qui ne dépendent pas de la session : celles qu'un Claude d'avance fige.
+export function optionsDeBase(o: {
+  claude: string
+  compte: string
+  maison: string
+  relais: Relais
+}): Options {
+  return {
+    pathToClaudeCodeExecutable: o.claude,
+    settingSources: ['user', 'project', 'local'],
+    env: envClaude(o.compte, o.maison),
+    canUseTool: o.relais.canUseTool,
+    includePartialMessages: true,
+    agentProgressSummaries: true,
+    promptSuggestions: true,
+    enableFileCheckpointing: true, // retour en arrière des fichiers (`rewindFiles`)
+    hooks: {
+      PreToolUse: [{ hooks: [o.relais.hook] }],
+      Stop: [{ hooks: [o.relais.hook] }]
+    },
+    stderr: o.relais.stderr
+  }
+}
+
 export type Hote = {
   etat(): EtatHote
   ordre(o: Ordre): Promise<Nouvelle>
@@ -62,29 +118,80 @@ type Attente = {
   resoudre: (r: PermissionResult) => void
 }
 
-// La file d'entrée de Claude : on y pousse les messages, la requête les lit.
+// La file d'entrée de Claude : on y pousse les messages, la requête les lit. Un nouveau
+// lecteur prend la place du précédent, qui s'arrête (Claude d'avance refusé : le
+// lancement habituel reprend la même file, avec les messages remis en tête).
 function fileEntree(): AsyncIterable<SDKUserMessage> & {
   pousser(m: SDKUserMessage): void
+  remettre(m: SDKUserMessage[]): void
+  revoquer(): void
   fermer(): void
 } {
   const tampon: SDKUserMessage[] = []
   let reveil: (() => void) | null = null
   let close = false
+  let lecteur = 0
+  const reveiller = (): void => {
+    const r = reveil
+    reveil = null
+    r?.()
+  }
   return {
     pousser(m) {
       tampon.push(m)
-      reveil?.()
+      reveiller()
+    },
+    remettre(m) {
+      tampon.unshift(...m)
+      reveiller()
+    },
+    // Le lecteur en cours s'arrête tout de suite : il ne prend plus rien, même réveillé
+    // avant que le suivant ne commence à lire.
+    revoquer() {
+      lecteur++
+      reveiller()
     },
     fermer() {
       close = true
-      reveil?.()
+      reveiller()
     },
-    async *[Symbol.asyncIterator]() {
-      for (;;) {
-        while (tampon.length) yield tampon.shift()!
-        if (close) return
-        await new Promise<void>((ok) => (reveil = ok))
-        reveil = null
+    [Symbol.asyncIterator]() {
+      const moi = ++lecteur
+      reveiller()
+      return {
+        async next(): Promise<IteratorResult<SDKUserMessage>> {
+          for (;;) {
+            if (moi !== lecteur || (close && !tampon.length))
+              return { value: undefined, done: true }
+            if (tampon.length) return { value: tampon.shift()!, done: false }
+            await new Promise<void>((ok) => (reveil = ok))
+          }
+        },
+        async return(): Promise<IteratorResult<SDKUserMessage>> {
+          return { value: undefined, done: true }
+        }
+      }
+    }
+  }
+}
+
+// Les messages lus par un Claude d'avance, gardés pour être remis s'il refuse la prise.
+function lectureNotee(
+  file: AsyncIterable<SDKUserMessage>,
+  lus: SDKUserMessage[]
+): AsyncIterable<SDKUserMessage> {
+  return {
+    [Symbol.asyncIterator]() {
+      const it = file[Symbol.asyncIterator]()
+      return {
+        async next() {
+          const r = await it.next()
+          if (!r.done) lus.push(r.value)
+          return r
+        },
+        async return() {
+          return { value: undefined, done: true }
+        }
       }
     }
   }
@@ -119,7 +226,8 @@ export function creerHote(o: OptionsHote): Hote {
     erreur: null,
     version: null,
     debut: null,
-    abonnement: null
+    abonnement: null,
+    coupe: null
   }
   const ecouteurs = new Set<(e: EtatHote) => void>()
   const ecouteursDirect = new Set<(d: Direct) => void>()
@@ -141,6 +249,11 @@ export function creerHote(o: OptionsHote): Hote {
   // (`/restart`, `/clear`, `/resume`), sinon il reprendrait les réglages par défaut.
   const choisis: { modele?: string; mode?: PermissionMode; effort?: string } = {}
   let duTerminal = new Set<string>() // commandes qui n'ont de sens que dans l'interface de Claude Code
+  // Une conversation coupée (retour en arrière) : si Claude refuse la coupure, on rouvre
+  // celle-ci, entière (génération de la requête coupée, session d'avant).
+  let coupure: { g: number; session: string } | null = null
+  // La coupure tant que Claude n'a pas annoncé la copie : une relance la refait.
+  let aCouper: { session: string; point: string } | null = null
 
   const copie = (): EtatHote => structuredClone(etat)
   function diffuser(): void {
@@ -158,17 +271,6 @@ export function creerHote(o: OptionsHote): Hote {
     if (d === direct) return
     direct = d
     minuterieDirect ??= setTimeout(envoyerDirect, DIRECT_TOUS_LES)
-  }
-
-  const env = (): Record<string, string | undefined> => {
-    const e: Record<string, string | undefined> = { ...process.env }
-    delete e.ELECTRON_RUN_AS_NODE // sinon les applications Electron lancées par Claude démarrent en Node
-    // Lancé par le SDK, Claude Code n'allume pas ses outils d'artifacts (publication de
-    // pages), qu'il a d'office dans un terminal (vérifié avec la 2.1.337).
-    e.CLAUDE_CODE_ARTIFACT ??= '1'
-    if (o.compte === `${o.maison}/.claude`) delete e.CLAUDE_CONFIG_DIR
-    else e.CLAUDE_CONFIG_DIR = o.compte
-    return e
   }
 
   const canUseTool: CanUseTool = (outil, entree, { signal, suggestions }) =>
@@ -191,12 +293,15 @@ export function creerHote(o: OptionsHote): Hote {
     diffuser()
   }
 
-  async function lire(g: number, requete: Query): Promise<void> {
+  // `prise` : un Claude d'avance dont la prise n'est pas encore répondue ; s'il la refuse,
+  // sa fin ne compte pas (le lancement habituel a pris le relais).
+  async function lire(g: number, requete: Query, prise?: Promise<unknown>): Promise<void> {
     try {
       for await (const m of requete) {
         if (g !== generation) return
         await traiter(m, requete)
       }
+      await prise
       if (g !== generation || ferme) return
       // Claude s'est arrêté seul : la conversation se reprendra au prochain message.
       q = null
@@ -206,7 +311,9 @@ export function creerHote(o: OptionsHote): Hote {
       etat.erreur = 'Claude s’est arrêté.' + (stderr ? ` ${stderr}` : '')
       diffuser()
     } catch (e) {
+      await prise
       if (g !== generation || ferme) return
+      if (refusDeCoupure(g, message(e))) return
       q = null
       file = null
       changerDirect(DIRECT_VIDE)
@@ -215,6 +322,21 @@ export function creerHote(o: OptionsHote): Hote {
       diffuser()
       if (!lance) o.fini?.()
     }
+  }
+
+  // Claude refuse le point de coupure : la conversation d'avant est rouverte, entière,
+  // sans nouvel essai de la même coupure.
+  function refusDeCoupure(g: number, texte: string): boolean {
+    if (!coupure || coupure.g !== g || !estRefusCoupure(texte)) return false
+    const session = coupure.session
+    coupure = null
+    aCouper = null
+    o.trace?.(`rewind refused, resuming ${session}`)
+    fermerRequete()
+    ouvrir(session)
+    etat.erreur = REFUS_COUPURE
+    diffuser()
+    return true
   }
 
   async function traiter(m: SDKMessage, requete: Query): Promise<void> {
@@ -228,6 +350,9 @@ export function creerHote(o: OptionsHote): Hote {
         if (m.subtype === 'init') {
           lance = true
           etat.session = m.session_id
+          // La copie coupée existe : c'est elle que Claude continue.
+          aCouper = null
+          etat.coupe = null
           etat.modele = m.model
           etat.version = m.claude_code_version ?? etat.version
           duTerminal = new Set(m.terminal_slash_commands ?? [])
@@ -258,6 +383,20 @@ export function creerHote(o: OptionsHote): Hote {
         }
         return
       case 'result': {
+        // La réponse d'un Claude d'avance qui refuse la prise : le lancement habituel suit.
+        if (
+          m.is_error &&
+          [m.subtype === 'success' ? m.result : '', ...(m.subtype !== 'success' ? m.errors : [])]
+            .join(' ')
+            .includes('not_claimed')
+        )
+          return
+        if (
+          m.is_error &&
+          m.subtype !== 'success' &&
+          refusDeCoupure(generation, (m.errors ?? []).join(' '))
+        )
+          return
         if (!etatsVus) etat.travaille = false
         if (m.is_error && m.subtype === 'success' && m.result) etat.erreur = m.result
         diffuser()
@@ -313,8 +452,21 @@ export function creerHote(o: OptionsHote): Hote {
     diffuser()
   }
 
-  function ouvrir(reprendre: string | null): void {
-    const g = ++generation
+  // Le relais de cet hôte : ce que reçoit Claude, lancé ici ou d'avance.
+  const relais: Relais = {
+    canUseTool: (...a) => canUseTool(...a),
+    hook: (entree) => hookEffort(entree),
+    stderr: (d) => {
+      const l = d.trim().split('\n').pop()?.trim()
+      if (l) stderr = l.slice(0, 300)
+    }
+  }
+
+  // `coupe` : la conversation `reprendre` est copiée et coupée après cette entrée du journal.
+  function ouvrir(reprendre: string | null, coupe?: string): void {
+    if (reprendre && coupe) aCouper = { session: reprendre, point: coupe }
+    else if (aCouper && aCouper.session === reprendre) coupe = aCouper.point
+    else aCouper = null
     file = fileEntree()
     stderr = ''
     etat.session = reprendre
@@ -324,30 +476,73 @@ export function creerHote(o: OptionsHote): Hote {
     etat.contexte = null
     etatsVus = false
     changerDirect(DIRECT_VIDE)
+    lancer(reprendre, coupe, !reprendre)
+  }
+
+  // Lance Claude sur la file courante : un Claude d'avance s'il y en a un (panneau neuf),
+  // sinon par `query`.
+  function lancer(reprendre: string | null, coupe: string | undefined, avance: boolean): void {
+    const g = ++generation
+    coupure = coupe && reprendre ? { g, session: reprendre } : null
+    etat.coupe = coupure ? coupe! : null
     etat.debut = Date.now()
     const claude = typeof o.claude === 'function' ? o.claude() : o.claude
     etat.version = versionDuLien(claude) ?? etat.version
-    const options: Options = {
-      cwd: o.dossier,
-      pathToClaudeCodeExecutable: claude,
-      settingSources: ['user', 'project', 'local'],
-      env: env(),
-      canUseTool,
-      includePartialMessages: true,
-      agentProgressSummaries: true,
-      promptSuggestions: true,
-      hooks: {
-        PreToolUse: [{ hooks: [hookEffort] }],
-        Stop: [{ hooks: [hookEffort] }]
-      },
-      stderr: (d) => {
-        const l = d.trim().split('\n').pop()?.trim()
-        if (l) stderr = l.slice(0, 300)
+    const entree = file!
+    if (avance && o.prendre) {
+      const lus: SDKUserMessage[] = []
+      const options: ClaimOptions = { cwd: o.dossier }
+      if (choisis.modele) options.model = choisis.modele
+      if (choisis.mode) options.permissionMode = choisis.mode
+      let prise: Prise | null = null
+      try {
+        prise = o.prendre({ prompt: lectureNotee(entree, lus), options }, relais)
+      } catch (e) {
+        o.trace?.(`spare not taken: ${message(e)}`)
+      }
+      if (prise) {
+        const requete = prise.requete
+        q = requete
+        o.trace?.('spare taken')
+        const repondue = prise.claimed.then(
+          () => o.trace?.('spare claimed'),
+          (e) => {
+            const raison = message(e)
+            // Claude tourne déjà, sans le modèle demandé : il est redonné.
+            if (raison.startsWith('option_not_applied')) {
+              o.trace?.(`spare claimed without an option: ${raison}`)
+              void redonner(requete)
+              return
+            }
+            o.trace?.(`spare refused, usual start: ${raison}`)
+            if (g !== generation || ferme || file !== entree) return
+            try {
+              requete.close()
+            } catch {
+              // déjà fermée
+            }
+            entree.revoquer()
+            entree.remettre(lus)
+            lancer(null, undefined, false)
+          }
+        )
+        void redonner(requete)
+        void infosDeDepart(g, requete)
+        void lire(g, requete, repondue)
+        return
       }
     }
+    const options: Options = {
+      ...optionsDeBase({ claude, compte: o.compte, maison: o.maison, relais }),
+      cwd: o.dossier
+    }
     if (reprendre) options.resume = reprendre
+    if (coupure) {
+      options.resumeSessionAt = coupe
+      options.forkSession = true
+    }
     try {
-      q = o.query({ prompt: file, options })
+      q = o.query({ prompt: entree, options })
       void redonner(q)
       void infosDeDepart(g, q)
     } catch (e) {
@@ -514,6 +709,25 @@ export function creerHote(o: OptionsHote): Hote {
             x.n,
             (await q.supportedCommands()).filter((c) => !duTerminal.has(c.name))
           )
+        case 'apercu-retour':
+        case 'retour-code': {
+          if (etat.travaille || attentes.length) return ko(x.n, 'Claude travaille.')
+          if (!q) ouvrir(etat.session)
+          const r = await q!.rewindFiles(
+            x.message,
+            x.type === 'apercu-retour' ? { dryRun: true } : undefined
+          )
+          return ok(x.n, r)
+        }
+        case 'retour-conversation': {
+          if (etat.travaille || attentes.length) return ko(x.n, 'Claude travaille.')
+          const session = etat.session
+          fermerRequete()
+          if (x.point && session) ouvrir(session, x.point)
+          else ouvrir(null)
+          diffuser()
+          return ok(x.n)
+        }
         case 'nouvelle':
         case 'reprendre':
         case 'relancer': {

@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  existsSync,
   readFileSync,
   realpathSync,
   utimesSync,
@@ -101,6 +102,7 @@ export async function jouerAgent(o: {
   w: BrowserWindow
   capture: (nom: string) => Promise<void>
   lireSpace: (id: string) => Promise<unknown>
+  reservePrete?: (compte: string) => boolean
 }): Promise<void> {
   const { w, capture } = o
   const wc = w.webContents
@@ -404,6 +406,8 @@ export async function jouerAgent(o: {
       if (etapes.includes('refus')) await refus(outils)
       if (etapes.includes('outils-artefacts')) await outilsArtefacts(outils)
       if (etapes.includes('resume-sous-agent')) await resumeSousAgent(outils)
+      if (etapes.includes('retour')) await retour(outils)
+      if (etapes.includes('demarrage')) await demarrage(outils, o.reservePrete)
       if (etapes.includes('relance')) await relance(outils)
       if (etapes.includes('reprise')) await reprise(outils)
       if (etapes.includes('permissions')) await permissions(outils)
@@ -2334,4 +2338,175 @@ async function resumeSousAgent(x: Outils): Promise<void> {
   await x.capture('resume-sous-agent')
   await x.attendre('tour fini', `!P.querySelector('.vue-agent.au-travail')`, 180_000)
   await x.regler('mode', 'default')
+}
+
+// Retour en arrière : Claude crée un fichier puis le modifie, en deux messages. Retour au
+// second avec « code et conversation » (fichier revenu, conversation coupée avant lui,
+// message dans le champ) ; renvoyé, puis « code » seul (double Échap) et « conversation »
+// seule.
+async function retour(x: Outils): Promise<void> {
+  const fichier = join(x.dossier, 'retour.txt')
+  const contenu = (): string =>
+    existsSync(fichier) ? readFileSync(fichier, 'utf8').trim() : '(absent)'
+  const moi = (): Promise<string[]> => x.textes('.agent-fil > .agent-moi:not(.en-attente)')
+  const champ = (): Promise<string> => x.panneau(`P.querySelector('.vue-agent textarea').value`)
+  const reponses = (): Promise<number> => x.panneau(`P.querySelectorAll('.agent-texte').length`)
+  const second =
+    'Avec l’outil Edit (pas Bash), remplace « un » par « deux » dans retour.txt. Réponds seulement OK.'
+  await x.regler('mode', 'acceptEdits')
+  await x.ecrire(
+    'Avec l’outil Write (pas Bash), crée le fichier retour.txt contenant exactement la ligne « un ». Réponds seulement OK.'
+  )
+  await x.attendre('réponse 1', `P.querySelectorAll('.agent-texte').length >= 1`, 90_000)
+  await x.repos()
+  await x.ecrire(second)
+  await x.attendre('réponse 2', `P.querySelectorAll('.agent-texte').length >= 2`, 90_000)
+  await x.repos()
+  await x.pause(1000)
+  const session = await x.session()
+  x.note(`fichier : ${contenu()}, messages : ${JSON.stringify(await moi())}, session ${session}`)
+  if (contenu() !== 'deux') throw new Error('Claude n’a pas modifié le fichier')
+  // Le bouton au survol du second message.
+  const r = await x.panneau<{ x: number; y: number }>(
+    `(() => { const r = [...P.querySelectorAll('.agent-fil > .agent-moi')].at(-1).getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } })()`
+  )
+  x.souris('mouseMove', r.x, r.y)
+  await x.pause(400)
+  await x.capture('retour-0-survol')
+  x.note(
+    `bouton : ${await x.panneau(`(() => { const b = [...P.querySelectorAll('.agent-moi .agent-retour-bouton')].at(-1); return b ? b.title + ' / ' + getComputedStyle(b).opacity : 'absent' })()`)}`
+  )
+  const ouvrirCarte = async (i: number): Promise<string> => {
+    await x.cliquer('.agent-moi .agent-retour-bouton', i)
+    await x.attendre('carte', `P.querySelector('.agent-choix.retour [data-retour]')`, 30_000)
+    const t = (await x.textes('.agent-choix.retour'))[0] ?? ''
+    x.note(`carte : ${JSON.stringify(t)}`)
+    return t
+  }
+  // 1. Code et conversation.
+  const carte = await ouvrirCarte(1)
+  if (!carte.includes('1 fichier modifié depuis (+1 −1)')) throw new Error('aperçu inattendu')
+  await x.capture('retour-1-carte')
+  await x.cliquer('.agent-choix.retour [data-retour="les-deux"]')
+  await x.attendre('carte partie', `!P.querySelector('.agent-choix.retour')`, 30_000)
+  await x.attendre(
+    'conversation coupée',
+    `P.querySelectorAll('.agent-fil > .agent-moi').length === 1`,
+    30_000
+  )
+  await x.pause(1000)
+  x.note(`après les deux : fichier ${contenu()}, messages ${JSON.stringify(await moi())}`)
+  x.note(`champ : ${JSON.stringify(await champ())}`)
+  if (contenu() !== 'un') throw new Error('le fichier n’est pas revenu')
+  if ((await champ()) !== second) throw new Error('le message n’est pas revenu dans le champ')
+  await x.capture('retour-2-les-deux')
+  // Renvoyé : Claude continue la conversation coupée (une nouvelle session).
+  await x.panneau(
+    `P.querySelector('.vue-agent textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`
+  )
+  await x.attendre('réponse renvoyée', `P.querySelectorAll('.agent-texte').length >= 2`, 90_000)
+  await x.repos()
+  await x.pause(1500)
+  const copie = await x.session()
+  x.note(`renvoyé : fichier ${contenu()}, session ${copie} (avant ${session})`)
+  if (!copie || copie === session) throw new Error('la conversation coupée n’est pas une nouvelle')
+  if (contenu() !== 'deux') throw new Error('Claude n’a pas refait la modification')
+  // 2. Code seul, par le double Échap dans le champ vide.
+  const echap = `P.querySelector('.vue-agent textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`
+  await x.panneau(`P.querySelector('.vue-agent textarea').focus()`)
+  await x.panneau(echap)
+  await x.pause(150)
+  await x.panneau(echap)
+  await x.attendre('carte par double Échap', `P.querySelector('.agent-choix.retour [data-retour]')`)
+  x.note(`carte : ${JSON.stringify((await x.textes('.agent-choix.retour'))[0])}`)
+  await x.cliquer('.agent-choix.retour [data-retour="code"]')
+  await x.attendre(
+    'note',
+    `[...P.querySelectorAll('.agent-note')].some((n) => n.textContent.startsWith('Fichiers restaurés'))`
+  )
+  const n = await reponses()
+  x.note(`code seul : fichier ${contenu()}, messages ${JSON.stringify(await moi())}, réponses ${n}`)
+  if (contenu() !== 'un') throw new Error('le fichier n’est pas revenu')
+  if ((await moi()).length !== 2) throw new Error('la conversation a changé')
+  await x.capture('retour-3-code')
+  // Échap ferme la carte sans rien faire.
+  await x.panneau(echap)
+  await x.pause(150)
+  await x.panneau(echap)
+  await x.attendre('carte', `P.querySelector('.agent-choix.retour [data-retour]')`)
+  await x.panneau(echap)
+  await x.attendre('carte fermée par Échap', `!P.querySelector('.agent-choix.retour')`, 5000)
+  // 3. Conversation seule : le fichier ne bouge pas.
+  const avant = contenu()
+  await ouvrirCarte(1)
+  await x.cliquer('.agent-choix.retour [data-retour="conversation"]')
+  await x.attendre(
+    'conversation coupée',
+    `P.querySelectorAll('.agent-fil > .agent-moi').length === 1`,
+    30_000
+  )
+  await x.pause(1000)
+  x.note(
+    `conversation seule : fichier ${contenu()} (avant ${avant}), champ ${JSON.stringify(await champ())}`
+  )
+  if (contenu() !== avant) throw new Error('le fichier a changé')
+  await x.capture('retour-4-conversation')
+  await x.panneau(
+    `(() => { const c = P.querySelector('.vue-agent textarea'); c.value = ''; c.dispatchEvent(new Event('input', { bubbles: true })) })()`
+  )
+}
+
+// Démarrage : un panneau d'agent neuf remplace celui du scénario ; temps entre le clic sur
+// le compte et la réponse au premier message. Avec un Claude d'avance prêt, ou sans
+// (BERGER_SANS_RESERVE=1 : Berger lancé sans réserve).
+async function demarrage(x: Outils, prete?: (compte: string) => boolean): Promise<void> {
+  if (prete) {
+    for (const fin = Date.now() + 60_000; Date.now() < fin && !prete(COMPTE_ESSAI);)
+      await x.pause(300)
+    x.note(`Claude d’avance prêt : ${prete(COMPTE_ESSAI)}`)
+  } else x.note('sans Claude d’avance')
+  const onglet = (await x.lireSpace())?.tabs?.[0]?.id
+  const ancien = x.t.replace(/^agent:/, '')
+  const r = await x.js<{ panneau?: string; erreur?: string }>(
+    `window.berger.demander('berger:structure', ${JSON.stringify({
+      type: 'panneau.diviser',
+      space: x.space,
+      onglet,
+      panneau: ancien,
+      sens: 'right',
+      dossier: x.dossier
+    })})`
+  )
+  if (!r.panneau) throw new Error(`découpage : ${r.erreur}`)
+  await x.js(
+    `window.berger.demander('berger:structure', ${JSON.stringify({
+      type: 'panneau.fermer',
+      space: x.space,
+      onglet,
+      panneau: ancien
+    })})`
+  )
+  x.changerPanneau(r.panneau)
+  await x.attendre('écran de choix', `P.querySelector('.panneau-choix button')`, 10_000)
+  await x.attendre(
+    'panneau seul',
+    `document.querySelectorAll('#zone-terminaux .panneau').length === 1`,
+    10_000
+  )
+  await x.pause(500)
+  const debut = Date.now()
+  await x.panneau(
+    `[...P.querySelectorAll('.panneau-choix button')].find((b) => b.innerText.includes('~/.claude-antoine')).click()`
+  )
+  await x.attendre('panneau d’agent', `P.querySelector('.vue-agent[data-pilote="hote"]')`, 30_000)
+  const affiche = Date.now() - debut
+  await x.regler('modele', 'haiku')
+  await x.ecrire('Réponds seulement OK, sans outil.')
+  await x.attendre('réponse', `P.querySelector('.agent-texte')`, 90_000)
+  const total = Date.now() - debut
+  x.note(
+    `démarrage ${prete ? 'avec' : 'sans'} Claude d’avance : panneau en ${affiche} ms, réponse en ${total} ms`
+  )
+  await x.repos()
+  await x.capture(`demarrage-${prete ? 'avec' : 'sans'}`)
 }

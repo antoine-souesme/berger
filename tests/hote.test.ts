@@ -4,8 +4,15 @@ import type { EtatHote } from '../src/shared/hote'
 import { DIRECT_VIDE, type Direct } from '../src/shared/direct'
 import { fauxSdk } from './faux/sdk'
 
-function monter(o: { compte?: string; reprendre?: string | null; lever?: Error } = {}) {
-  const sdk = fauxSdk({ lever: o.lever })
+function monter(
+  o: {
+    compte?: string
+    reprendre?: string | null
+    lever?: Error
+    rewind?: (message: string, options?: { dryRun?: boolean }) => unknown
+  } = {}
+) {
+  const sdk = fauxSdk({ lever: o.lever, rewind: o.rewind })
   const etats: EtatHote[] = []
   let finis = 0
   const hote = creerHote({
@@ -431,4 +438,159 @@ test('Claude arrêté seul : le direct repart de zéro', async () => {
   r().finir()
   await vi.waitFor(() => expect(hote.etat().erreur).toMatch(/arrêté/))
   expect(hote.direct()).toEqual(DIRECT_VIDE)
+})
+
+const init = (session: string): Record<string, unknown> => ({
+  type: 'system',
+  subtype: 'init',
+  session_id: session,
+  model: 'm',
+  permissionMode: 'default'
+})
+
+test('suivi des fichiers allumé', () => {
+  expect(monter().r().options.enableFileCheckpointing).toBe(true)
+})
+
+test('aperçu du retour : rewindFiles à blanc', async () => {
+  const apercu = { canRewind: true, filesChanged: ['a.ts'], insertions: 2, deletions: 1 }
+  const { hote, r } = monter({ rewind: () => apercu })
+  expect(await hote.ordre({ n: 1, type: 'apercu-retour', message: 'u3' })).toEqual({
+    type: 'resultat',
+    n: 1,
+    ok: true,
+    valeur: apercu
+  })
+  expect(r().appels).toContainEqual({ quoi: 'rewindFiles', args: ['u3', { dryRun: true }] })
+  expect((await hote.ordre({ n: 2, type: 'retour-code', message: 'u3' })).ok).toBe(true)
+  expect(r().appels.at(-1)).toEqual({ quoi: 'rewindFiles', args: ['u3'] })
+})
+
+test('aperçu du retour : Claude lancé d’abord s’il ne l’est pas', async () => {
+  const { hote, sdk } = monter({ reprendre: 's-1' })
+  await hote.ordre({ n: 1, type: 'quitter' })
+  const avant = sdk.requetes.length
+  expect((await hote.ordre({ n: 2, type: 'apercu-retour', message: 'u3' })).ok).toBe(true)
+  expect(sdk.requetes).toHaveLength(avant + 1)
+  expect(sdk.requetes.at(-1)!.options.resume).toBe('s-1')
+})
+
+test('retour refusé pendant le travail', async () => {
+  const { hote, sdk, r } = monter()
+  await hote.ordre({ n: 1, type: 'envoyer', texte: 'un' })
+  for (const x of [
+    { n: 2, type: 'apercu-retour' as const, message: 'u1' },
+    { n: 3, type: 'retour-code' as const, message: 'u1' },
+    { n: 4, type: 'retour-conversation' as const, point: 'u0' }
+  ])
+    expect(await hote.ordre(x)).toEqual({
+      type: 'resultat',
+      n: x.n,
+      ok: false,
+      erreur: 'Claude travaille.'
+    })
+  expect(sdk.requetes).toHaveLength(1)
+  expect(r().appels.filter((a) => a.quoi === 'rewindFiles')).toEqual([])
+})
+
+test('retour de la conversation : coupée au point, sur une copie', async () => {
+  const { hote, sdk, r } = monter()
+  r().emettre(init('s-1'))
+  await vi.waitFor(() => expect(hote.etat().session).toBe('s-1'))
+  await hote.ordre({ n: 1, type: 'regler', quoi: 'modele', valeur: 'haiku' })
+  await hote.ordre({ n: 2, type: 'regler', quoi: 'mode', valeur: 'acceptEdits' })
+  await hote.ordre({ n: 3, type: 'regler', quoi: 'effort', valeur: 'low' })
+  expect((await hote.ordre({ n: 4, type: 'retour-conversation', point: 'u2' })).ok).toBe(true)
+  expect(sdk.requetes[0].fermee).toBe(true)
+  expect(sdk.requetes[1].options).toMatchObject({
+    resume: 's-1',
+    resumeSessionAt: 'u2',
+    forkSession: true
+  })
+  await vi.waitFor(() =>
+    expect(sdk.requetes[1].appels).toEqual([
+      { quoi: 'setModel', args: ['haiku'] },
+      { quoi: 'setPermissionMode', args: ['acceptEdits'] },
+      { quoi: 'applyFlagSettings', args: [{ effortLevel: 'low' }] }
+    ])
+  )
+  r().emettre(init('s-2'))
+  await vi.waitFor(() => expect(hote.etat().session).toBe('s-2'))
+})
+
+test('retour au premier message : conversation neuve', async () => {
+  const { hote, sdk, r } = monter()
+  r().emettre(init('s-1'))
+  await vi.waitFor(() => expect(hote.etat().session).toBe('s-1'))
+  expect((await hote.ordre({ n: 1, type: 'retour-conversation', point: null })).ok).toBe(true)
+  expect(sdk.requetes[1].options.resume).toBeUndefined()
+  expect(sdk.requetes[1].options.resumeSessionAt).toBeUndefined()
+  expect(hote.etat().session).toBeNull()
+})
+
+test('refus de coupure (résultat) : rouvert sans coupure, erreur dite', async () => {
+  const { hote, sdk, r } = monter()
+  r().emettre(init('s-1'))
+  await vi.waitFor(() => expect(hote.etat().session).toBe('s-1'))
+  await hote.ordre({ n: 1, type: 'retour-conversation', point: 'u2' })
+  r().emettre({
+    type: 'result',
+    subtype: 'error_during_execution',
+    is_error: true,
+    errors: ['Resume rejected by --resume-drops-turn: queued message']
+  })
+  await vi.waitFor(() => expect(sdk.requetes).toHaveLength(3))
+  expect(sdk.requetes[1].fermee).toBe(true)
+  expect(sdk.requetes[2].options.resume).toBe('s-1')
+  expect(sdk.requetes[2].options.resumeSessionAt).toBeUndefined()
+  expect(sdk.requetes[2].options.forkSession).toBeUndefined()
+  expect(hote.etat().session).toBe('s-1')
+  expect(hote.etat().coupe).toBeNull()
+  expect(hote.etat().erreur).toBe('Claude a refusé de revenir à ce message.')
+  await new Promise((ok) => setTimeout(ok, 20))
+  expect(sdk.requetes).toHaveLength(3) // jamais de nouvel essai
+})
+
+test('refus de coupure (exception) : rouvert sans coupure', async () => {
+  const { hote, sdk, r } = monter()
+  r().emettre(init('s-1'))
+  await vi.waitFor(() => expect(hote.etat().session).toBe('s-1'))
+  await hote.ordre({ n: 1, type: 'retour-conversation', point: 'u2' })
+  r().echouer(
+    new Error('Claude Code returned an error result: Resume rejected by --resume-drops-turn: x')
+  )
+  await vi.waitFor(() => expect(sdk.requetes).toHaveLength(3))
+  expect(sdk.requetes[2].options.resume).toBe('s-1')
+  expect(sdk.requetes[2].options.resumeSessionAt).toBeUndefined()
+  expect(hote.etat().erreur).toBe('Claude a refusé de revenir à ce message.')
+})
+
+test('retour de la conversation : la coupure est dans l’état jusqu’à la copie', async () => {
+  const { hote, sdk, r } = monter()
+  r().emettre(init('s-1'))
+  await vi.waitFor(() => expect(hote.etat().session).toBe('s-1'))
+  expect(hote.etat().coupe).toBeNull()
+  await hote.ordre({ n: 1, type: 'retour-conversation', point: 'u2' })
+  expect(hote.etat()).toMatchObject({ session: 's-1', coupe: 'u2' })
+  // Relancé avant tout message : la même coupure.
+  await hote.ordre({ n: 2, type: 'relancer' })
+  expect(sdk.requetes[2].options).toMatchObject({ resume: 's-1', resumeSessionAt: 'u2' })
+  expect(hote.etat().coupe).toBe('u2')
+  r().emettre(init('s-2'))
+  await vi.waitFor(() => expect(hote.etat().session).toBe('s-2'))
+  expect(hote.etat().coupe).toBeNull()
+  await hote.ordre({ n: 3, type: 'relancer' })
+  expect(sdk.requetes[3].options.resume).toBe('s-2')
+  expect(sdk.requetes[3].options.resumeSessionAt).toBeUndefined()
+})
+
+test('retour puis /resume ailleurs : plus de coupure', async () => {
+  const { hote, sdk, r } = monter()
+  r().emettre(init('s-1'))
+  await vi.waitFor(() => expect(hote.etat().session).toBe('s-1'))
+  await hote.ordre({ n: 1, type: 'retour-conversation', point: 'u2' })
+  await hote.ordre({ n: 2, type: 'reprendre', session: 's-9' })
+  expect(hote.etat().coupe).toBeNull()
+  await hote.ordre({ n: 3, type: 'reprendre', session: 's-1' })
+  expect(sdk.requetes[3].options.resumeSessionAt).toBeUndefined()
 })

@@ -93,6 +93,7 @@ const etat = (e: Partial<EtatHote> = {}): EtatHote => ({
   version: null,
   debut: null,
   abonnement: null,
+  coupe: null,
   ...e
 })
 

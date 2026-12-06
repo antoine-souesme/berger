@@ -2,7 +2,7 @@
 // leur réglage (`notifications` de reglages.json) : chaque sorte s'allume ou
 // s'éteint ; absente ou invalide, elle prend sa valeur par défaut.
 
-export type SorteNotification = 'copie' | 'arrierePlan'
+export type SorteNotification = 'copie' | 'arrierePlan' | 'retour'
 
 export const SORTES_NOTIFICATIONS: {
   id: SorteNotification
@@ -20,6 +20,12 @@ export const SORTES_NOTIFICATIONS: {
     id: 'arrierePlan',
     nom: 'Mise en arrière-plan refusée',
     description: 'Quand Claude ne peut pas mettre une commande ou un sous-agent en arrière-plan',
+    parDefaut: true
+  },
+  {
+    id: 'retour',
+    nom: 'Retour en arrière impossible',
+    description: 'Quand une conversation ou des fichiers ne peuvent pas revenir à un message',
     parDefaut: true
   }
 ]
