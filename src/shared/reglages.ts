@@ -2,6 +2,7 @@
 // écrit par la fenêtre des réglages et modifiable à la main). Une valeur
 // absente ou invalide prend sa valeur par défaut ; les autres sont gardées.
 import type { ThemeConnu } from './themes'
+import { REFLEXIONS, type Reflexion } from './hote'
 import { lireNotifications, type SorteNotification } from './notifications'
 
 export type Reglages = {
@@ -44,6 +45,7 @@ export type Reglages = {
     espacement: number
     policeCode: string | null
     tailleCode: number
+    reflexion: Reflexion // au lancement d'un Claude ; chaque panneau peut en choisir une autre
   }
   // Sons des agents ; `fini` et `attente` : un fichier son à la place de celui
   // de macOS (null : celui de macOS).
@@ -98,7 +100,8 @@ export const REGLAGES_PAR_DEFAUT: Reglages = {
     interligne: 1.55,
     espacement: 0,
     policeCode: null,
-    tailleCode: 12
+    tailleCode: 12,
+    reflexion: 'resumee'
   },
   sons: { actifs: true, fini: null, attente: null },
   notifications: lireNotifications(undefined),
@@ -177,7 +180,10 @@ export function lireReglages(brut: unknown): Reglages {
       interligne: nombre(v['interligne'], 1, 2, d.vueAgent.interligne),
       espacement: entier(v['espacement'], -2, 10, d.vueAgent.espacement),
       policeCode: fichier(v['policeCode']),
-      tailleCode: entier(v['tailleCode'], 8, 32, d.vueAgent.tailleCode)
+      tailleCode: entier(v['tailleCode'], 8, 32, d.vueAgent.tailleCode),
+      reflexion: REFLEXIONS.includes(v['reflexion'] as Reflexion)
+        ? (v['reflexion'] as Reflexion)
+        : d.vueAgent.reflexion
     },
     sons: {
       actifs: booleen(s['actifs'], d.sons.actifs),

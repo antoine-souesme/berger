@@ -85,6 +85,17 @@ test('INTEGREES : /restart relance Claude Code', () => {
   })
 })
 
+test('INTEGREES : les écrans de la vue et /reload', () => {
+  const noms = INTEGREES.map((c) => c.nom)
+  for (const n of ['mcp', 'agents', 'context', 'cost', 'status', 'reload'])
+    expect(noms).toContain(n)
+  expect(INTEGREES).toContainEqual({ nom: 'mcp', description: 'Voir et gérer les serveurs MCP' })
+  expect(INTEGREES).toContainEqual({
+    nom: 'reload',
+    description: 'Recharger les skills, les plugins et les styles de réponse'
+  })
+})
+
 test('commandesDeHote : sans celles que Berger fait ou qui ouvrent un écran de Claude Code', () => {
   expect(
     commandesDeHote([

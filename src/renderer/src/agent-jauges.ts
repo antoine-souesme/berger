@@ -1,24 +1,35 @@
 // Sous le champ de message : le modèle et son effort, puis les jauges contexte, 5 h, semaine. Sans
 // valeur, la jauge est absente.
 import { EFFORTS, MODELES, MODES, MODES_PROPOSES, nomModele } from '../../shared/ecran-agent'
-import type { ModeHote } from '../../shared/hote'
+import { REFLEXIONS, type ModeHote, type Reflexion } from '../../shared/hote'
+import { LIBELLES_REFLEXION } from '../../shared/ecrans-agent'
 import { ouvrirMenu } from './menus'
 import type { Jauge, Jauges } from '../../shared/jauges'
 import type { Artefact } from '../../shared/conversation'
 
 const ROUGE = 50
 
-function jauge(nom: string, j: Jauge | null, rougeAuDela: number | null): HTMLElement[] {
+function jauge(
+  nom: string,
+  j: Jauge | null,
+  rougeAuDela: number | null,
+  ouvrir: (() => void) | null = null
+): HTMLElement[] {
   if (!j) return []
   const pct = Math.max(0, Math.floor(j.pct))
-  const g = document.createElement('span')
+  const g = document.createElement(ouvrir ? 'button' : 'span')
   g.className = 'agent-jauge'
+  if (ouvrir) {
+    ;(g as HTMLButtonElement).type = 'button'
+    g.classList.add('ouvre')
+    g.addEventListener('click', ouvrir)
+  }
   g.classList.toggle('rouge', rougeAuDela !== null && j.pct > rougeAuDela)
   const remise =
     j.remise === null
       ? ''
       : ` · remise à zéro ${new Date(j.remise).toLocaleString('fr-FR', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`
-  g.title = `${nom} : ${pct} %${remise}`
+  g.title = `${nom} : ${pct} %${remise}${ouvrir ? ' · clic : le détail' : ''}`
   const libelle = document.createElement('span')
   libelle.textContent = nom
   const barre = document.createElement('span')
@@ -32,7 +43,7 @@ function jauge(nom: string, j: Jauge | null, rougeAuDela: number | null): HTMLEl
   return [g]
 }
 
-export type Regler = (quoi: 'modele' | 'effort' | 'mode', valeur: string) => void
+export type Regler = (quoi: 'modele' | 'effort' | 'mode' | 'reflexion', valeur: string) => void
 type Proposee = { valeur: string; libelle: string }
 
 // Un réglage de la session : un clic ouvre ses choix, au-dessus.
@@ -78,7 +89,7 @@ function reglage(
   })
   return [b]
 }
-const ICONES = { modele: 'bot', effort: 'monitor', mode: 'pencil' }
+const ICONES = { modele: 'bot', effort: 'monitor', mode: 'pencil', reflexion: 'ampoule' }
 const simple = (v: string): Proposee => ({ valeur: v, libelle: v })
 
 export function remplirJauges(
@@ -88,7 +99,9 @@ export function remplirJauges(
   regler: Regler | null, // null : panneau d'un autre Berger, rien ne se change d'ici
   miseAJour: string | null = null,
   relancer: () => void = () => {},
-  artefact: Artefact | null = null
+  artefact: Artefact | null = null,
+  ouvrirContexte: (() => void) | null = null, // l'écran `/context`, au clic sur sa jauge
+  reflexion: Reflexion | null = null // panneau piloté ici seulement
 ): void {
   const contenu = [
     ...reglage(
@@ -116,9 +129,17 @@ export function remplirJauges(
       (p) => p.valeur === mode,
       regler
     ),
+    ...reglage(
+      'Réflexion',
+      'reflexion',
+      reflexion ? `réflexion ${LIBELLES_REFLEXION[reflexion].toLowerCase()}` : null,
+      REFLEXIONS.map((r) => ({ valeur: r, libelle: LIBELLES_REFLEXION[r] })),
+      (p) => p.valeur === reflexion,
+      regler
+    ),
     ...(j
       ? [
-          ...jauge('Contexte', j.contexte, ROUGE),
+          ...jauge('Contexte', j.contexte, ROUGE, ouvrirContexte),
           ...jauge('5 h', j.cinqHeures, null),
           ...jauge('Semaine', j.semaine, null)
         ]

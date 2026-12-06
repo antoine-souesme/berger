@@ -140,3 +140,8 @@ du 3 décembre 2026). Bilan : `docs/notes/bilan-vue-agent.md`.
   `docs/notes/bilan-agent-retour-demarrage.md`) : « Revenir ici » et double Échap (code,
   conversation ou les deux, comme Claude Code), et un Claude d'avance par compte pris par un
   panneau d'agent neuf. Branche `feature/agent-retour-demarrage`.
+- Écrans, commandes et réglages venus du SDK (spec
+  `docs/superpowers/specs/2026-12-06-agent-ecrans-commandes-design.md`, bilan
+  `docs/notes/bilan-agent-ecrans-commandes.md`) : `/mcp`, `/agents`, `/context`, `/cost`,
+  `/status` et `/reload` gérés par la vue, choix de la réflexion, carte « le modèle refuse ».
+  Branche `feature/agent-ecrans-commandes`.

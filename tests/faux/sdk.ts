@@ -22,6 +22,15 @@ export type FausseRequete = {
     entree: Record<string, unknown>,
     suggestions?: unknown[]
   ): Promise<unknown>
+  // Un dialogue de Claude (`onUserDialog`) ; `annuler` : Claude le retire (signal `abort`).
+  dialogue(
+    genre: string,
+    payload: Record<string, unknown>,
+    dejaAnnule?: boolean
+  ): {
+    reponse: Promise<unknown>
+    annuler(): void
+  }
 }
 
 // Un Claude d'avance (`prewarm`) : le test décide de la réponse à la prise et de sa mort.
@@ -41,6 +50,10 @@ export function fauxSdk(
     // Ce que rend `rewindFiles` (aperçu ou vrai retour).
     rewind?: (message: string, options?: { dryRun?: boolean }) => unknown
     prewarmLeve?: Error
+    // Ce que rendent les méthodes des écrans (`mcpServerStatus`, `supportedAgents`…).
+    rendus?: Record<string, unknown>
+    // Les méthodes qui lèvent (rejet de la promesse).
+    leve?: Record<string, Error>
   } = {}
 ): {
   query: (p: { prompt: AsyncIterable<Message>; options: Options }) => unknown
@@ -132,6 +145,18 @@ export function fauxSdk(
           signal: new AbortController().signal,
           suggestions
         })
+      },
+      dialogue(genre, payload, dejaAnnule = false) {
+        const c = new AbortController()
+        if (dejaAnnule) c.abort()
+        const f = options.onUserDialog as (
+          r: { dialogKind: string; payload: Record<string, unknown> },
+          o: { signal: AbortSignal; requestId: string }
+        ) => Promise<unknown>
+        return {
+          reponse: f({ dialogKind: genre, payload }, { signal: c.signal, requestId: 'r1' }),
+          annuler: () => c.abort()
+        }
       }
     }
     // Comme le vrai SDK : la file n'est lue qu'une fois le processus lancé.
@@ -143,6 +168,7 @@ export function fauxSdk(
       (quoi: string, rendu?: unknown) =>
       async (...args: unknown[]): Promise<unknown> => {
         r.appels.push({ quoi, args })
+        if (o.leve?.[quoi]) throw o.leve[quoi]
         return rendu
       }
     const objet = {
@@ -191,10 +217,31 @@ export function fauxSdk(
         { name: 'compact', description: 'Résume', argumentHint: '' }
       ]),
       getContextUsage: noter('getContextUsage', { percentage: 62, totalTokens: 1, maxTokens: 2 }),
-      usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: noter('usage', {
-        rate_limits_available: false,
-        rate_limits: null
-      })
+      usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: noter(
+        'usage',
+        o.rendus?.usage ?? { rate_limits_available: false, rate_limits: null }
+      ),
+      mcpServerStatus: noter('mcpServerStatus', o.rendus?.mcpServerStatus ?? []),
+      toggleMcpServer: noter('toggleMcpServer'),
+      reconnectMcpServer: noter('reconnectMcpServer'),
+      supportedAgents: noter('supportedAgents', o.rendus?.supportedAgents ?? []),
+      accountInfo: noter('accountInfo', o.rendus?.accountInfo ?? { email: 'a@b.fr' }),
+      reloadSkills: noter('reloadSkills', o.rendus?.reloadSkills ?? { skills: [] }),
+      reloadPlugins: noter(
+        'reloadPlugins',
+        o.rendus?.reloadPlugins ?? {
+          commands: [],
+          agents: [],
+          plugins: [],
+          mcpServers: [],
+          error_count: 0
+        }
+      ),
+      reloadOutputStyles: noter(
+        'reloadOutputStyles',
+        o.rendus?.reloadOutputStyles ?? { available_output_styles: [] }
+      ),
+      setMaxThinkingTokens: noter('setMaxThinkingTokens')
     }
     return { r, objet }
   }

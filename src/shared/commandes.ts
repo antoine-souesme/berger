@@ -8,7 +8,13 @@ export const INTEGREES: Commande[] = [
   { nom: 'compact', description: 'Résumer la conversation pour libérer du contexte' },
   { nom: 'restart', description: 'Relancer Claude Code et garder la session' },
   { nom: 'resume', description: 'Reprendre une autre conversation de ce dossier' },
-  { nom: 'permissions', description: 'Voir et changer les autorisations' }
+  { nom: 'permissions', description: 'Voir et changer les autorisations' },
+  { nom: 'mcp', description: 'Voir et gérer les serveurs MCP' },
+  { nom: 'agents', description: 'Voir les agents disponibles' },
+  { nom: 'context', description: 'Voir ce qui remplit le contexte' },
+  { nom: 'cost', description: 'Voir le coût de la session' },
+  { nom: 'status', description: 'Voir l’état de Claude et du compte' },
+  { nom: 'reload', description: 'Recharger les skills, les plugins et les styles de réponse' }
 ]
 
 const sansGuillemets = (t: string): string => {

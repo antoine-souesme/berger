@@ -24,7 +24,7 @@ import { brancherWorkspaces } from './workspaces'
 import { brancherEtatFichiers } from './etat-fichiers'
 import { brancherLangage } from './services/langage'
 import { brancherSchemas } from './services/schemas'
-import { brancherReglages, themeApplication } from './reglages'
+import { brancherReglages, etatReglages, themeApplication } from './reglages'
 import { brancherSons } from './sons'
 import { brancherMajCore } from './maj-core'
 import { couleursFenetre } from '../shared/themes'
@@ -199,6 +199,7 @@ app.whenReady().then(() => {
     query,
     claude: claudeInstalle,
     reserve,
+    reflexion: () => etatReglages().reglages.vueAgent.reflexion,
     // Seulement si le bloc est encore un panneau d'agent de ce Berger (voir document.ts).
     ecrireProps: async (place, props) => {
       await ecrireDoc(requete, {

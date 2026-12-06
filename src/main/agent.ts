@@ -35,7 +35,10 @@ import { commandesEnCours } from '../shared/arriere-plan'
 import { jaugesDeHote, type Jauges } from '../shared/jauges'
 import { dossierAffiche } from '../shared/libelles'
 import { miseAJourDispo, versionDuLien } from '../shared/maj-claude'
-import type { EtatHote, Nouvelle, Ordre } from '../shared/hote'
+import type { ActionMcpHote, EcranHote, EtatHote, Nouvelle, Ordre } from '../shared/hote'
+
+const ECRANS: EcranHote[] = ['mcp', 'agents', 'contexte', 'cout', 'statut']
+const ACTIONS_MCP: ActionMcpHote[] = ['couper', 'rallumer', 'reconnecter']
 import { adresseAgent, panneauDeAdresse } from '../shared/panneau-agent'
 import type { Direct } from '../shared/direct'
 import type { EnvoiAgent, Pilote } from '../shared/vue-agent-pilote'
@@ -336,6 +339,7 @@ export function brancherAgent(
       mode: etatHote?.mode ?? null,
       modele: etatHote?.modele ?? null,
       effort: etatHote?.effort ?? null,
+      reflexion: etatHote?.reflexion ?? null,
       jauges,
       suggestion: etatHote?.suggestion ?? null,
       pilotePar,
@@ -462,6 +466,37 @@ export function brancherAgent(
   ipcMain.handle('berger:agent-regler', (_e, { adresse, quoi, valeur }) =>
     repondre(() => ordre(adresse, { type: 'regler', quoi, valeur }))
   )
+  // Les écrans de la vue (`/mcp`, `/agents`, `/context`, `/cost`, `/status`) : les données
+  // du SDK, Claude lancé au besoin.
+  ipcMain.handle('berger:agent-ecran', async (_e, { adresse, quoi }) => {
+    try {
+      if (!ECRANS.includes(quoi)) throw new Error('Écran inconnu.')
+      const valeur = await ordre(adresse, { type: 'ecran', quoi })
+      if (quoi === 'statut' && valeur && typeof valeur === 'object') {
+        const v = valeur as Record<string, unknown>
+        for (const k of ['dossier', 'compteDossier'])
+          if (typeof v[k] === 'string') v[k] = dossierAffiche(v[k] as string, homedir())
+      }
+      return { ok: true, valeur }
+    } catch (e) {
+      return { erreur: (e as Error).message }
+    }
+  })
+  ipcMain.handle('berger:agent-mcp', (_e, { adresse, action, serveur }) =>
+    repondre(async () => {
+      if (!ACTIONS_MCP.includes(action) || typeof serveur !== 'string' || !serveur)
+        throw new Error('Demande inconnue.')
+      await ordre(adresse, { type: 'mcp', action, serveur })
+    })
+  )
+  // `/reload` : skills, plugins et styles de réponse relus sans relancer Claude.
+  ipcMain.handle('berger:agent-recharger', async (_e, { adresse }) => {
+    try {
+      return { ok: true, valeur: await ordre(adresse, { type: 'recharger' }) }
+    } catch (e) {
+      return { erreur: (e as Error).message }
+    }
+  })
   // La conversation d'un sous-agent, relue tant qu'elle est ouverte : le journal
   // n'est relu que s'il a grandi.
   const lus = new Map<string, { taille: number; elements: Element[] }>()

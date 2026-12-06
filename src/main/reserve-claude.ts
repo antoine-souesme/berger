@@ -90,7 +90,9 @@ export function creerReserve(o: {
           ? a.relais.canUseTool(...x)
           : Promise.resolve({ behavior: 'deny', message: 'Aucun panneau.' }),
       hook: (...x) => (a.relais ? a.relais.hook(...x) : Promise.resolve({ continue: true })),
-      stderr: (d) => a.relais?.stderr(d)
+      stderr: (d) => a.relais?.stderr(d),
+      dialogue: (...x) =>
+        a.relais ? a.relais.dialogue(...x) : Promise.resolve({ behavior: 'cancelled' })
     }
     o.trace?.(`spare starting (${compte})`)
     o.prewarm({ options: optionsDeBase({ claude, compte, maison: o.maison, relais }) }).then(

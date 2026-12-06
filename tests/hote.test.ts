@@ -10,9 +10,12 @@ function monter(
     reprendre?: string | null
     lever?: Error
     rewind?: (message: string, options?: { dryRun?: boolean }) => unknown
+    rendus?: Record<string, unknown>
+    leve?: Record<string, Error>
+    reflexion?: 'resumee' | 'masquee' | 'coupee'
   } = {}
 ) {
-  const sdk = fauxSdk({ lever: o.lever, rewind: o.rewind })
+  const sdk = fauxSdk({ lever: o.lever, rewind: o.rewind, rendus: o.rendus, leve: o.leve })
   const etats: EtatHote[] = []
   let finis = 0
   const hote = creerHote({
@@ -22,7 +25,8 @@ function monter(
     reprendre: o.reprendre ?? null,
     claude: '/m/.local/share/claude/versions/2.1.337',
     query: sdk.query as unknown as QueryFn,
-    fini: () => void finis++
+    fini: () => void finis++,
+    ...(o.reflexion ? { reflexion: o.reflexion } : {})
   })
   hote.surEtat((e) => etats.push(e))
   return { sdk, etats, finis: () => finis, hote, r: () => sdk.requetes[sdk.requetes.length - 1] }
@@ -593,4 +597,298 @@ test('retour puis /resume ailleurs : plus de coupure', async () => {
   expect(hote.etat().coupe).toBeNull()
   await hote.ordre({ n: 3, type: 'reprendre', session: 's-1' })
   expect(sdk.requetes[3].options.resumeSessionAt).toBeUndefined()
+})
+
+// --- Écrans, rechargement, réflexion, dialogue de refus -------------------------------
+
+const REFUS = {
+  originalModel: 'claude-opus-5-5',
+  fallbackModel: 'claude-sonnet-4-6',
+  guidanceText: 'Essaie un autre modèle.'
+}
+
+test('options du dialogue de refus', () => {
+  const { r } = monter()
+  expect(r().options.supportedDialogKinds).toEqual(['refusal_fallback_prompt'])
+  expect(typeof r().options.onUserDialog).toBe('function')
+})
+
+test('dialogue de refus répondu dans la carte', async () => {
+  const { hote, r } = monter()
+  const d = r().dialogue('refusal_fallback_prompt', REFUS)
+  const demande = hote.etat().demande
+  expect(demande).toMatchObject({
+    genre: 'refus',
+    titre: 'Opus 5.5 a refusé cette demande.',
+    texte: 'Essaie un autre modèle.',
+    lien: null,
+    modele: 'Sonnet 4.6'
+  })
+  // Une réponse d'un autre genre est refusée sans fermer la carte.
+  expect(
+    await hote.ordre({
+      n: 1,
+      type: 'repondre',
+      id: demande!.id,
+      reponse: { genre: 'permission', choix: 'oui' }
+    })
+  ).toMatchObject({ ok: false })
+  expect(hote.etat().demande).not.toBeNull()
+  expect(
+    (
+      await hote.ordre({
+        n: 2,
+        type: 'repondre',
+        id: demande!.id,
+        reponse: { genre: 'refus', choix: 'retry_fallback' }
+      })
+    ).ok
+  ).toBe(true)
+  expect(await d.reponse).toEqual({ behavior: 'completed', result: 'retry_fallback' })
+  expect(hote.etat().demande).toBeNull()
+})
+
+test('dialogue d’un autre genre : annulé sans rien montrer', async () => {
+  const { hote, r } = monter()
+  const d = r().dialogue('autre_chose', { x: 1 })
+  expect(hote.etat().demande).toBeNull()
+  expect(await d.reponse).toEqual({ behavior: 'cancelled' })
+})
+
+test('dialogue annulé', async () => {
+  const { hote, r } = monter()
+  const d = r().dialogue('refusal_fallback_prompt', REFUS)
+  const id = hote.etat().demande!.id
+  d.annuler()
+  expect(hote.etat().demande).toBeNull()
+  expect(await d.reponse).toEqual({ behavior: 'cancelled' })
+  expect(
+    await hote.ordre({
+      n: 1,
+      type: 'repondre',
+      id,
+      reponse: { genre: 'refus', choix: 'cancelled' }
+    })
+  ).toMatchObject({ ok: false, erreur: 'Déjà répondu.' })
+})
+
+test('dialogue de refus arrêté par Antoine : annulé une seule fois', async () => {
+  const { hote, r } = monter()
+  const d = r().dialogue('refusal_fallback_prompt', REFUS)
+  await hote.ordre({ n: 1, type: 'arreter' })
+  expect(await d.reponse).toEqual({ behavior: 'cancelled' })
+  d.annuler()
+  expect(hote.etat().demande).toBeNull()
+})
+
+test('dialogue de refus : le texte retiré quitte le direct', async () => {
+  const { hote, r } = monter()
+  r().emettre(flux({ type: 'message_start', message: { id: 'msg_1' } }))
+  r().emettre(flux({ type: 'content_block_start', index: 0, content_block: { type: 'text' } }))
+  r().emettre(
+    flux({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Bon' } })
+  )
+  await vi.waitFor(() => expect(hote.direct().texte?.texte).toBe('Bon'))
+  r().dialogue('refusal_fallback_prompt', { ...REFUS, retractedMessageUuids: ['u1'] })
+  expect(hote.direct().texte).toBeNull()
+})
+
+test('écrans : les méthodes du SDK', async () => {
+  const mcp = [{ name: 'x', status: 'connected' }]
+  const { hote, r } = monter({
+    rendus: {
+      mcpServerStatus: mcp,
+      supportedAgents: [{ name: 'Explore', description: 'Cherche' }],
+      accountInfo: { email: 'a@b.fr', subscriptionType: 'max' }
+    }
+  })
+  expect(await hote.ordre({ n: 1, type: 'ecran', quoi: 'mcp' })).toEqual({
+    type: 'resultat',
+    n: 1,
+    ok: true,
+    valeur: mcp
+  })
+  expect((await hote.ordre({ n: 2, type: 'ecran', quoi: 'agents' })).valeur).toEqual([
+    { name: 'Explore', description: 'Cherche' }
+  ])
+  await hote.ordre({ n: 3, type: 'ecran', quoi: 'contexte' })
+  // Le détail complet (pas le résumé de la jauge).
+  expect(r().appels.find((a) => a.quoi === 'getContextUsage')?.args).toEqual([])
+  const statut = (await hote.ordre({ n: 4, type: 'ecran', quoi: 'statut' })) as {
+    valeur: Record<string, unknown>
+  }
+  expect(statut.valeur).toMatchObject({
+    compte: { email: 'a@b.fr', subscriptionType: 'max' },
+    version: '2.1.337',
+    dossier: '/m/dev/x',
+    compteDossier: '/m/.claude-antoine',
+    mcp
+  })
+})
+
+test('écran du coût : les tours depuis le lancement', async () => {
+  const { hote, r } = monter({
+    rendus: { usage: { session: { total_cost_usd: 0.5 }, rate_limits: null } }
+  })
+  r().emettre({
+    type: 'result',
+    subtype: 'success',
+    is_error: false,
+    result: 'ok',
+    total_cost_usd: 0.25,
+    duration_ms: 1000,
+    usage: { input_tokens: 3, output_tokens: 4 },
+    modelUsage: {}
+  })
+  await vi.waitFor(async () =>
+    expect(
+      (
+        (await hote.ordre({ n: 1, type: 'ecran', quoi: 'cout' })) as {
+          valeur: { tours: unknown[] }
+        }
+      ).valeur.tours
+    ).toHaveLength(1)
+  )
+  const c = (await hote.ordre({ n: 2, type: 'ecran', quoi: 'cout' })) as {
+    valeur: { tours: { total_cost_usd: number }[]; debut: number; session: unknown }
+  }
+  expect(c.valeur.tours[0].total_cost_usd).toBe(0.25)
+  expect(c.valeur.debut).toBeGreaterThan(0)
+  expect(c.valeur.session).toEqual({ total_cost_usd: 0.5 })
+  // Un nouveau Claude repart de zéro.
+  await hote.ordre({ n: 3, type: 'nouvelle' })
+  const d = (await hote.ordre({ n: 4, type: 'ecran', quoi: 'cout' })) as {
+    valeur: { tours: unknown[] }
+  }
+  expect(d.valeur.tours).toEqual([])
+})
+
+test('écran sans Claude lancé', async () => {
+  const mcp = [{ name: 'x', status: 'pending' }]
+  const { hote, sdk, r } = monter({ rendus: { mcpServerStatus: mcp } })
+  r().finir()
+  await vi.waitFor(() => expect(hote.etat().erreur).toMatch(/arrêté/))
+  const avant = sdk.requetes.length
+  expect(await hote.ordre({ n: 1, type: 'ecran', quoi: 'mcp' })).toEqual({
+    type: 'resultat',
+    n: 1,
+    ok: true,
+    valeur: mcp
+  })
+  expect(sdk.requetes).toHaveLength(avant + 1)
+})
+
+test('ordre mcp : couper, rallumer, reconnecter', async () => {
+  const { hote, r } = monter()
+  expect((await hote.ordre({ n: 1, type: 'mcp', action: 'couper', serveur: 'x' })).ok).toBe(true)
+  await hote.ordre({ n: 2, type: 'mcp', action: 'rallumer', serveur: 'x' })
+  await hote.ordre({ n: 3, type: 'mcp', action: 'reconnecter', serveur: 'y' })
+  expect(r().appels.filter((a) => a.quoi.endsWith('McpServer'))).toEqual([
+    { quoi: 'toggleMcpServer', args: ['x', false] },
+    { quoi: 'toggleMcpServer', args: ['x', true] },
+    { quoi: 'reconnectMcpServer', args: ['y'] }
+  ])
+})
+
+test('recharger : skills, plugins et styles', async () => {
+  const { hote, r } = monter({
+    rendus: {
+      reloadSkills: { skills: [{ name: 'a' }, { name: 'b' }] },
+      reloadPlugins: { plugins: [{ name: 'p' }], commands: [], agents: [], error_count: 0 }
+    }
+  })
+  expect(await hote.ordre({ n: 1, type: 'recharger' })).toEqual({
+    type: 'resultat',
+    n: 1,
+    ok: true,
+    valeur: { skills: 2, plugins: 1 }
+  })
+  expect(r().appels.find((a) => a.quoi === 'reloadPlugins')?.args).toEqual([{ refuseIfBusy: true }])
+  expect(r().appels.some((a) => a.quoi === 'reloadOutputStyles')).toBe(true)
+})
+
+test('recharger refusé pendant le travail', async () => {
+  const { hote, r } = monter()
+  await hote.ordre({ n: 1, type: 'envoyer', texte: 'un' })
+  expect(await hote.ordre({ n: 2, type: 'recharger' })).toEqual({
+    type: 'resultat',
+    n: 2,
+    ok: false,
+    erreur: 'Claude travaille.'
+  })
+  expect(r().appels.some((a) => a.quoi.startsWith('reload'))).toBe(false)
+})
+
+test('réflexion : le défaut au lancement', () => {
+  expect(monter().r().options.thinking).toEqual({ type: 'adaptive', display: 'summarized' })
+  expect(monter().hote.etat().reflexion).toBe('resumee')
+  const { r, hote } = monter({ reflexion: 'coupee' })
+  expect(r().options.thinking).toEqual({ type: 'disabled' })
+  expect(hote.etat().reflexion).toBe('coupee')
+})
+
+test('réflexion réglée pendant la session', async () => {
+  const { hote, r } = monter()
+  expect(
+    (await hote.ordre({ n: 1, type: 'regler', quoi: 'reflexion', valeur: 'masquee' })).ok
+  ).toBe(true)
+  expect(hote.etat().reflexion).toBe('masquee')
+  await hote.ordre({ n: 2, type: 'regler', quoi: 'reflexion', valeur: 'coupee' })
+  expect(hote.etat().reflexion).toBe('coupee')
+  expect(r().appels.filter((a) => a.quoi === 'setMaxThinkingTokens')).toEqual([
+    { quoi: 'setMaxThinkingTokens', args: [null, 'omitted'] },
+    { quoi: 'setMaxThinkingTokens', args: [0] }
+  ])
+  expect(
+    await hote.ordre({ n: 3, type: 'regler', quoi: 'reflexion', valeur: 'beaucoup' })
+  ).toMatchObject({ ok: false })
+})
+
+test('réflexion redonnée à la relance', async () => {
+  const { hote, r } = monter()
+  await hote.ordre({ n: 1, type: 'regler', quoi: 'reflexion', valeur: 'masquee' })
+  await hote.ordre({ n: 2, type: 'nouvelle' })
+  expect(r().options.thinking).toEqual({ type: 'adaptive', display: 'omitted' })
+  await vi.waitFor(() =>
+    expect(r().appels.filter((a) => a.quoi === 'setMaxThinkingTokens')).toEqual([
+      { quoi: 'setMaxThinkingTokens', args: [null, 'omitted'] }
+    ])
+  )
+  expect(hote.etat().reflexion).toBe('masquee')
+  await hote.ordre({ n: 3, type: 'reprendre', session: 's-autre' })
+  expect(r().options.thinking).toEqual({ type: 'adaptive', display: 'omitted' })
+})
+
+test('recharger refusé quand Claude a du travail de fond : rien de rechargé', async () => {
+  const occupe = Object.assign(new Error('Session busy'), { errorCode: 'reload_plugins_busy' })
+  const { hote, r } = monter({ leve: { reloadPlugins: occupe } })
+  expect(await hote.ordre({ n: 1, type: 'recharger' })).toEqual({
+    type: 'resultat',
+    n: 1,
+    ok: false,
+    erreur: 'Claude travaille.'
+  })
+  expect(r().appels.some((a) => a.quoi === 'reloadSkills' || a.quoi === 'reloadOutputStyles')).toBe(
+    false
+  )
+})
+
+test('dialogue déjà annulé à son arrivée : aucune carte', async () => {
+  const { hote, r } = monter()
+  const d = r().dialogue('refusal_fallback_prompt', REFUS, true)
+  expect(hote.etat().demande).toBeNull()
+  expect(await d.reponse).toEqual({ behavior: 'cancelled' })
+})
+
+test('autorisation déjà annulée à son arrivée : aucune carte', async () => {
+  const { hote, r } = monter()
+  const c = new AbortController()
+  c.abort()
+  const p = (r().options.canUseTool as (o: string, e: object, x: object) => Promise<unknown>)(
+    'Bash',
+    { command: 'ls' },
+    { signal: c.signal }
+  )
+  expect(hote.etat().demande).toBeNull()
+  expect(await p).toMatchObject({ behavior: 'deny' })
 })
