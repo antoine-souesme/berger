@@ -11,7 +11,11 @@ test('sortes : « Texte copié » allumée par défaut', () => {
 
 test('réglage : absent ou invalide = défaut, clés inconnues ignorées', () => {
   expect(lireNotifications(undefined)).toEqual({ copie: true, arrierePlan: true, retour: true })
-  expect(lireNotifications({ copie: false })).toEqual({ copie: false, arrierePlan: true, retour: true })
+  expect(lireNotifications({ copie: false })).toEqual({
+    copie: false,
+    arrierePlan: true,
+    retour: true
+  })
   expect(lireNotifications({ copie: 'non', autre: true })).toEqual({
     copie: true,
     arrierePlan: true,

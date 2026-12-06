@@ -227,3 +227,36 @@ test('le direct d’un panneau : celui de son Claude, vide à l’arrêt, rien p
   expect(recus.at(-1)).toEqual({ panneau: 'p1', texte: null })
   expect(agents.direct('p1')).toBeNull()
 })
+
+test('Claude d’avance : un par compte des panneaux de ce Berger, une seule fois', () => {
+  const prepares: string[] = []
+  const reserve = {
+    preparer: (c: string) => void prepares.push(c),
+    prendre: () => null,
+    fermer: async () => {}
+  }
+  const sdk = fauxSdk()
+  const agents = creerAgentsPanneau({
+    berger: 'Berger',
+    maison: '/m',
+    query: sdk.query as unknown as QueryFn,
+    claude: () => '/m/.local/bin/claude',
+    ecrireProps: async () => {},
+    reserve
+  })
+  const d = doc([
+    { id: 'p1', props: props() },
+    { id: 'p2', props: props() },
+    { id: 'p3', props: props({ compte: '/m/.claude', berger: 'Berger-dev' }) }
+  ])
+  agents.synchroniser(d)
+  agents.synchroniser(d)
+  expect(prepares).toEqual(['/m/.claude-antoine'])
+  agents.synchroniser(
+    doc([
+      { id: 'p1', props: props() },
+      { id: 'p4', props: props({ compte: '/m/.claude' }) }
+    ])
+  )
+  expect(prepares).toEqual(['/m/.claude-antoine', '/m/.claude'])
+})
