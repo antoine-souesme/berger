@@ -36,7 +36,8 @@ type Entree = {
   depuis: number | null // dernier changement d'état (ms)
   tour: number // tours finis depuis le lancement de Berger
   fini: boolean // a fini un tour, pas encore repris
-  sessionEcrite: string | null
+  sessionEcrite: string | null // dernière session écrite avec succès
+  ecriture: Promise<void> | null // une écriture à la fois, toujours la dernière session
 }
 
 // Les ordres qui ont besoin d'un Claude lancé : sans lui, il est lancé d'abord.
@@ -74,6 +75,26 @@ export function creerAgentsPanneau(o: {
     return e.fini ? 'done' : 'idle'
   }
 
+  const aEcrire = (e: Entree): string | null => {
+    const s = e.etat?.session ?? null
+    return s && s !== e.place.props.session && s !== e.sessionEcrite ? s : null
+  }
+  const ecrireSession = (e: Entree): void => {
+    if (e.ecriture || !aEcrire(e)) return
+    e.ecriture = (async () => {
+      for (let session = aEcrire(e); session; session = aEcrire(e)) {
+        try {
+          await o.ecrireProps(e.place, { ...e.place.props, session })
+          e.sessionEcrite = session
+        } catch (err) {
+          // Refaite au prochain état.
+          console.error('[berger] agent panel session not saved:', (err as Error).message)
+          return
+        }
+      }
+    })().finally(() => (e.ecriture = null))
+  }
+
   const surEtat = (e: Entree, x: EtatHote): void => {
     const avant = e.etat
     e.etat = x
@@ -88,13 +109,7 @@ export function creerAgentsPanneau(o: {
       e.depuis = Date.now()
     }
     // La conversation du panneau suit `/clear` et `/resume` : la réouverture la reprend.
-    if (x.session && x.session !== e.place.props.session && x.session !== e.sessionEcrite) {
-      e.sessionEcrite = x.session
-      const props = { ...e.place.props, session: x.session }
-      o.ecrireProps(e.place, props).catch((err) =>
-        console.error('[berger] agent panel session not saved:', (err as Error).message)
-      )
-    }
+    ecrireSession(e)
     prevenir()
   }
 
@@ -156,7 +171,8 @@ export function creerAgentsPanneau(o: {
             depuis: null,
             tour: 0,
             fini: false,
-            sessionEcrite: null
+            sessionEcrite: null,
+            ecriture: null
           })
           change = true
         } else if (JSON.stringify(e.place) !== JSON.stringify(place)) {

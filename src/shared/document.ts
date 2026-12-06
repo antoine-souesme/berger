@@ -12,7 +12,7 @@ import {
   type Noeud,
   type Sens
 } from './arbre'
-import { lirePanneau, type Contenu } from './panneau-agent'
+import { lirePanneau, MOD_AGENT, type Contenu, type PropsAgent } from './panneau-agent'
 
 export type Action =
   | { type: 'onglet.nouveau'; space: string; onglet: string; panneau: string; contenu: Contenu }
@@ -34,6 +34,9 @@ export type Action =
   | { type: 'panneau.fermer'; space: string; onglet: string; panneau: string }
   // Remplace le contenu d'un bloc (écran de choix → terminal ou agent) ; garde son id et sa taille.
   | { type: 'panneau.contenu'; space: string; onglet: string; panneau: string; contenu: Contenu }
+  // Les props d'un panneau d'agent (sa conversation), si le bloc est encore un panneau
+  // d'agent de ce Berger : sinon rien ne change.
+  | { type: 'panneau.props'; panneau: string; berger: string; props: PropsAgent }
   | { type: 'panneau.echanger'; space: string; onglet: string; a: string; b: string }
   | { type: 'panneau.poids'; space: string; onglet: string; conteneur: string; poids: number[] }
 
@@ -250,6 +253,19 @@ export function appliquer(docBrut: unknown, action: Action): unknown {
         (fait.spaces ?? []).map((s) =>
           s.id === place.space && !s.folder ? { ...s, ...dossier } : s
         )
+      )
+    }
+    case 'panneau.props': {
+      const place = placeDuPanneau(doc, action.panneau)
+      if (!place) return doc
+      const bloc = (doc.spaces ?? [])
+        .find((s) => s.id === place.space)
+        ?.tabs?.find((t) => t.id === place.onglet)
+      const actuel = (bloc?.root ? feuilles(bloc.root) : []).find((f) => f.id === action.panneau)
+      const lu = lirePanneau(actuel?.content)
+      if (lu.genre !== 'agent' || lu.props.berger !== action.berger) return doc
+      return changerRacine(doc, place.space, place.onglet, (r) =>
+        changerContenu(r, action.panneau, { mod: MOD_AGENT, props: action.props })
       )
     }
     case 'panneau.diviser':

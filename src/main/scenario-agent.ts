@@ -13,7 +13,7 @@ import { join } from 'path'
 import { spawnSync } from 'child_process'
 import { app, type BrowserWindow } from 'electron'
 import { terminauxDeLArbre } from '../shared/spaces'
-import { MOD_AGENT } from '../shared/panneau-agent'
+import { MOD_AGENT, MOD_NOUVEAU } from '../shared/panneau-agent'
 import { ecrireDoc } from './ecriture'
 import { Hc } from './hc'
 
@@ -140,6 +140,17 @@ export async function jouerAgent(o: {
           )
         )
       if (vivants.length) throw new Error(`${id} a encore un terminal : ${vivants.join(' ')}`)
+      // Un panneau d'agent hors d'un dossier d'essai : ce space n'est pas un space de test.
+      const etranger = (doc?.tabs ?? [])
+        .flatMap((x) => blocsDe(x.root))
+        .some((b) => {
+          const mod = b.content?.['mod']
+          const props = b.content?.['props'] as { dossier?: string } | undefined
+          return (
+            mod !== undefined && mod !== MOD_NOUVEAU && !props?.dossier?.includes('/berger-essai')
+          )
+        })
+      if (etranger) throw new Error(`${id} n'est pas un space d'essai`)
       await js(
         `window.berger.demander('berger:structure', { type: 'space.fermer', space: ${JSON.stringify(id)} })`
       )

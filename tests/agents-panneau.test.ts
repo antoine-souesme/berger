@@ -35,7 +35,10 @@ const doc = (blocs: { id: string; props: PropsAgent }[]): unknown => ({
   ]
 })
 
-function monter(berger = 'Berger') {
+function monter(
+  berger = 'Berger',
+  avant: (p: PropsAgent) => Promise<void> = async () => {}
+) {
   const sdk = fauxSdk()
   const ecrits: { place: PlaceAgent; props: PropsAgent }[] = []
   const agents = creerAgentsPanneau({
@@ -44,6 +47,7 @@ function monter(berger = 'Berger') {
     query: sdk.query as unknown as QueryFn,
     claude: () => '/m/.local/bin/claude',
     ecrireProps: async (place, p) => {
+      await avant(p)
       ecrits.push({ place, props: p })
     }
   })
@@ -113,6 +117,44 @@ test('session changée : props suivies', async () => {
   r().emettre({ type: 'system', subtype: 'status', permissionMode: 'default' })
   await new Promise((ok) => setTimeout(ok, 20))
   expect(ecrits).toHaveLength(1)
+  await agents.fermerTout()
+})
+
+test('session : une écriture ratée est refaite au prochain état', async () => {
+  let rate = true
+  const { agents, ecrits, r } = monter('Berger', async () => {
+    if (rate) {
+      rate = false
+      throw new Error('core absent')
+    }
+  })
+  const erreur = vi.spyOn(console, 'error').mockImplementation(() => {})
+  agents.synchroniser(doc([{ id: 'p1', props: props() }]))
+  agents.lancer('p1')
+  r().emettre({ type: 'system', subtype: 'init', session_id: 's2', model: 'claude-haiku' })
+  await new Promise((ok) => setTimeout(ok, 20))
+  expect(ecrits).toHaveLength(0)
+  r().emettre({ type: 'system', subtype: 'status', permissionMode: 'default' })
+  await vi.waitFor(() => expect(ecrits.map((e) => e.props.session)).toEqual(['s2']))
+  erreur.mockRestore()
+  await agents.fermerTout()
+})
+
+test('session : deux changements rapides, la dernière reste écrite', async () => {
+  let lente = true
+  const { agents, ecrits, r } = monter('Berger', async () => {
+    if (lente) {
+      lente = false
+      await new Promise((ok) => setTimeout(ok, 50))
+    }
+  })
+  agents.synchroniser(doc([{ id: 'p1', props: props() }]))
+  agents.lancer('p1')
+  r().emettre({ type: 'system', subtype: 'init', session_id: 's2', model: 'claude-haiku' })
+  await new Promise((ok) => setTimeout(ok, 5))
+  r().emettre({ type: 'system', subtype: 'init', session_id: 's3', model: 'claude-haiku' })
+  await new Promise((ok) => setTimeout(ok, 120))
+  expect(ecrits.map((e) => e.props.session).at(-1)).toBe('s3')
   await agents.fermerTout()
 })
 

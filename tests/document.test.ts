@@ -415,3 +415,32 @@ test('space.nouveau : le space prend le dossier de son écran de choix', () => {
   }) as any
   expect(d.spaces.find((s: any) => s.id === 'spN').folder).toBe('/h/projet')
 })
+
+test('panneau.props : seulement sur un panneau d’agent de ce Berger', () => {
+  const props = { compte: '/h/.claude', dossier: '/a', session: null, berger: 'Berger' }
+  const agent = appliquer(doc, {
+    type: 'panneau.contenu',
+    space: 'sp1',
+    onglet: 'tb2',
+    panneau: 'p3',
+    contenu: { mod: MOD_AGENT, props }
+  }) as any
+  const d = appliquer(agent, {
+    type: 'panneau.props',
+    panneau: 'p3',
+    berger: 'Berger',
+    props: { ...props, session: 's2' }
+  }) as any
+  expect(d.spaces[0].tabs[1].root.children[0].content.props.session).toBe('s2')
+  // Devenu un terminal entre-temps, ou à un autre Berger : rien ne change.
+  const terminal = appliquer(agent, {
+    type: 'panneau.contenu',
+    space: 'sp1',
+    onglet: 'tb2',
+    panneau: 'p3',
+    contenu: { terminal: 't9' }
+  })
+  const p = { type: 'panneau.props', panneau: 'p3', berger: 'Berger', props } as const
+  expect(appliquer(terminal, p)).toBe(terminal)
+  expect(appliquer(agent, { ...p, berger: 'Berger-dev' })).toBe(agent)
+})

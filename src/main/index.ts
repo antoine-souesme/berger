@@ -14,8 +14,6 @@ import { brancherActions } from './actions'
 import { brancherAgent, comptesProposes } from './agent'
 import { creerAgentsPanneau } from './agents-panneau'
 import { ecrireDoc } from './ecriture'
-import { placeDuPanneau } from '../shared/document'
-import { MOD_AGENT } from '../shared/panneau-agent'
 import { brancherEtat } from './etat'
 import { poserMenu } from './menu'
 import { jouerScenario } from './scenario'
@@ -192,14 +190,13 @@ app.whenReady().then(() => {
     maison: homedir(),
     query,
     claude: claudeInstalle,
+    // Seulement si le bloc est encore un panneau d'agent de ce Berger (voir document.ts).
     ecrireProps: async (place, props) => {
-      const doc = ((await requete('doc.get', { name: 'herdr-app' })) as { value: unknown }).value
-      const ici = placeDuPanneau(doc, place.panneau)
-      if (!ici) return
       await ecrireDoc(requete, {
-        type: 'panneau.contenu',
-        ...ici,
-        contenu: { mod: MOD_AGENT, props }
+        type: 'panneau.props',
+        panneau: place.panneau,
+        berger: basename(app.getPath('userData')),
+        props
       })
     },
     trace: process.env['BERGER_TRACE'] ? (l) => console.log(`[berger] ${l}`) : undefined
