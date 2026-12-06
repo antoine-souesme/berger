@@ -1,0 +1,436 @@
+// L'hôte : lance Claude Code par l'Agent SDK, garde son état, répond aux ordres de Berger.
+// Sans entrée ni sortie propres : `index.ts` le branche au terminal et à la prise.
+import type {
+  CanUseTool,
+  Options,
+  PermissionMode,
+  PermissionResult,
+  Query,
+  SDKMessage,
+  SDKUserMessage
+} from '@anthropic-ai/claude-agent-sdk'
+import { demandeDe, resultatDe } from '../shared/demandes'
+import {
+  MODES_HOTE,
+  PROTOCOLE,
+  type Demande,
+  type EtatHote,
+  type JaugeHote,
+  type Nouvelle,
+  type Ordre
+} from '../shared/hote'
+import { etatCoreDe, kindDe, ligneEvenement, rapport7501, type Saisie } from '../shared/terminal-hote'
+
+export type QueryFn = typeof import('@anthropic-ai/claude-agent-sdk').query
+export type OptionsHote = {
+  compte: string
+  maison: string
+  dossier: string
+  reprendre: string | null
+  claude: string // chemin de l'exécutable
+  query: QueryFn // le vrai, ou un faux en test
+  ecrire: (s: string) => void // stdout du terminal
+  sortir?: (code: number) => void // fin du processus : après `quitter`, ou si Claude ne se lance pas
+  delaiSortie?: number // le temps que Berger voie l'erreur avant la sortie
+}
+export type Hote = {
+  etat(): EtatHote
+  ordre(o: Ordre): Promise<Nouvelle>
+  saisie(t: Saisie): void
+  surEtat(f: (e: EtatHote) => void): () => void
+  fermer(): Promise<void>
+}
+
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
+const USAGE_TOUS_LES = 5 * 60_000
+
+type Attente = {
+  demande: Demande
+  entree: Record<string, unknown>
+  suggestions: unknown[] | undefined
+  resoudre: (r: PermissionResult) => void
+}
+
+// La file d'entrée de Claude : on y pousse les messages, la requête les lit.
+function fileEntree(): AsyncIterable<SDKUserMessage> & {
+  pousser(m: SDKUserMessage): void
+  fermer(): void
+} {
+  const tampon: SDKUserMessage[] = []
+  let reveil: (() => void) | null = null
+  let close = false
+  return {
+    pousser(m) {
+      tampon.push(m)
+      reveil?.()
+    },
+    fermer() {
+      close = true
+      reveil?.()
+    },
+    async *[Symbol.asyncIterator]() {
+      for (;;) {
+        while (tampon.length) yield tampon.shift()!
+        if (close) return
+        await new Promise<void>((ok) => (reveil = ok))
+        reveil = null
+      }
+    }
+  }
+}
+
+// Une limite d'usage : la part utilisée (0..1 ou 0..100) et la remise (secondes ou ms).
+function jauge(utilisation: number | undefined, remise: number | undefined): JaugeHote | null {
+  if (typeof utilisation !== 'number' || !Number.isFinite(utilisation)) return null
+  const pct = Math.round(utilisation <= 1 ? utilisation * 100 : utilisation)
+  const r = typeof remise === 'number' && remise > 0 ? (remise < 1e12 ? remise * 1000 : remise) : null
+  return { pct, remise: r }
+}
+
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e)).trim() || 'Erreur inconnue.'
+
+export function creerHote(o: OptionsHote): Hote {
+  const etat: EtatHote = {
+    protocole: PROTOCOLE,
+    session: o.reprendre,
+    compte: o.compte,
+    dossier: o.dossier,
+    travaille: false,
+    demande: null,
+    mode: null,
+    modele: null,
+    effort: null,
+    contexte: null,
+    cinqHeures: null,
+    semaine: null,
+    suggestion: null,
+    erreur: null
+  }
+  const ecouteurs = new Set<(e: EtatHote) => void>()
+  const attentes: Attente[] = []
+  const repondus = new Set<string>()
+  const gardes: string[] = []
+  let avant: EtatHote | null = null
+  let dernierRapport = ''
+  let q: Query | null = null
+  let file: ReturnType<typeof fileEntree> | null = null
+  let generation = 0
+  let lance = false // Claude a déjà répondu au moins une fois (init)
+  let etatsVus = false // Claude annonce lui-même au travail / au repos
+  let dernierUsage = 0
+  let numero = 0
+  let stderr = ''
+  let ferme = false
+
+  const copie = (): EtatHote => structuredClone(etat)
+  function diffuser(): void {
+    etat.demande = attentes[0]?.demande ?? null
+    const r = rapport7501(etatCoreDe(etat), kindDe(etat), etat.erreur ?? undefined)
+    if (r !== dernierRapport) {
+      dernierRapport = r
+      o.ecrire(r)
+    }
+    const ligne = ligneEvenement(avant, etat)
+    if (ligne) o.ecrire(ligne + '\r\n')
+    avant = copie()
+    for (const f of ecouteurs) f(copie())
+  }
+
+  const env = (): Record<string, string | undefined> => {
+    const e: Record<string, string | undefined> = { ...process.env }
+    delete e.ELECTRON_RUN_AS_NODE // sinon les applications Electron lancées par Claude démarrent en Node
+    if (o.compte === `${o.maison}/.claude`) delete e.CLAUDE_CONFIG_DIR
+    else e.CLAUDE_CONFIG_DIR = o.compte
+    return e
+  }
+
+  const canUseTool: CanUseTool = (outil, entree, { signal, suggestions }) =>
+    new Promise<PermissionResult>((resoudre) => {
+      const demande = demandeDe(`d${++numero}`, outil, entree, suggestions)
+      const a: Attente = { demande, entree, suggestions, resoudre }
+      attentes.push(a)
+      signal?.addEventListener('abort', () => {
+        const i = attentes.indexOf(a)
+        if (i < 0) return
+        attentes.splice(i, 1)
+        repondus.add(demande.id)
+        resoudre({ behavior: 'deny', message: 'Annulé.' })
+        apresReponse()
+      })
+      diffuser()
+    })
+
+  function apresReponse(): void {
+    diffuser()
+    if (!attentes.length) for (const t of gardes.splice(0)) pousser(t)
+  }
+
+  async function lire(g: number, requete: Query): Promise<void> {
+    try {
+      for await (const m of requete) {
+        if (g !== generation) return
+        await traiter(m, requete)
+      }
+      if (g !== generation || ferme) return
+      // Claude s'est arrêté seul : la conversation se reprendra au prochain message.
+      q = null
+      file = null
+      etat.travaille = false
+      etat.erreur = 'Claude s’est arrêté.' + (stderr ? ` ${stderr}` : '')
+      diffuser()
+    } catch (e) {
+      if (g !== generation || ferme) return
+      q = null
+      file = null
+      etat.travaille = false
+      etat.erreur = message(e) + (stderr && !message(e).includes(stderr) ? ` (${stderr})` : '')
+      diffuser()
+      if (!lance) setTimeout(() => o.sortir?.(1), o.delaiSortie ?? 3000)
+    }
+  }
+
+  async function traiter(m: SDKMessage, requete: Query): Promise<void> {
+    switch (m.type) {
+      case 'system':
+        if (m.subtype === 'init') {
+          lance = true
+          etat.session = m.session_id
+          etat.modele = m.model
+          if (MODES_HOTE.includes(m.permissionMode as never)) etat.mode = m.permissionMode as EtatHote['mode']
+          const effort = (m as { effort?: string | null }).effort
+          if (effort) etat.effort = effort
+          etat.erreur = null
+          diffuser()
+        } else if (m.subtype === 'session_state_changed') {
+          etatsVus = true
+          if (m.state === 'running' && !etat.travaille) {
+            etat.travaille = true
+            diffuser()
+          } else if (m.state === 'idle' && etat.travaille) {
+            etat.travaille = false
+            diffuser()
+          }
+        } else if (m.subtype === 'status' && m.permissionMode && MODES_HOTE.includes(m.permissionMode as never)) {
+          etat.mode = m.permissionMode as EtatHote['mode']
+          diffuser()
+        }
+        return
+      case 'result': {
+        if (!etatsVus) etat.travaille = false
+        if (m.is_error && m.subtype === 'success' && m.result) etat.erreur = m.result
+        diffuser()
+        await releverContexte(requete)
+        return
+      }
+      case 'rate_limit_event': {
+        const i = m.rate_limit_info
+        const j = jauge(i.utilization, i.resetsAt)
+        if (!j) return
+        if (i.rateLimitType === 'five_hour') etat.cinqHeures = j
+        else if (i.rateLimitType === 'seven_day') etat.semaine = j
+        else return
+        diffuser()
+        return
+      }
+      case 'prompt_suggestion':
+        etat.suggestion = m.suggestion
+        diffuser()
+        return
+    }
+  }
+
+  async function releverContexte(requete: Query): Promise<void> {
+    try {
+      const c = await requete.getContextUsage({ detail: 'summary' })
+      if (typeof c?.percentage === 'number') etat.contexte = { pct: Math.round(c.percentage), remise: null }
+    } catch {
+      // le contexte reste tel quel
+    }
+    if (Date.now() - dernierUsage > USAGE_TOUS_LES) {
+      dernierUsage = Date.now()
+      try {
+        const u = await requete.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })
+        const l = u?.rate_limits
+        const remise = (s: string | null | undefined): number | undefined => (s ? Date.parse(s) || undefined : undefined)
+        if (l?.five_hour) etat.cinqHeures = jauge(l.five_hour.utilization ?? undefined, remise(l.five_hour.resets_at)) ?? etat.cinqHeures
+        if (l?.seven_day) etat.semaine = jauge(l.seven_day.utilization ?? undefined, remise(l.seven_day.resets_at)) ?? etat.semaine
+      } catch {
+        // pas de limites : les jauges restent absentes
+      }
+    }
+    diffuser()
+  }
+
+  function ouvrir(reprendre: string | null): void {
+    const g = ++generation
+    file = fileEntree()
+    stderr = ''
+    etat.session = reprendre
+    etat.travaille = false
+    etat.erreur = null
+    etat.suggestion = null
+    etat.contexte = null
+    etatsVus = false
+    const options: Options = {
+      cwd: o.dossier,
+      pathToClaudeCodeExecutable: o.claude,
+      settingSources: ['user', 'project', 'local'],
+      env: env(),
+      canUseTool,
+      includePartialMessages: false,
+      promptSuggestions: true,
+      stderr: (d) => {
+        const l = d.trim().split('\n').pop()?.trim()
+        if (l) stderr = l.slice(0, 300)
+      }
+    }
+    if (reprendre) options.resume = reprendre
+    try {
+      q = o.query({ prompt: file, options })
+    } catch (e) {
+      q = null
+      etat.erreur = message(e)
+      diffuser()
+      if (!lance) setTimeout(() => o.sortir?.(1), o.delaiSortie ?? 3000)
+      return
+    }
+    void lire(g, q)
+  }
+
+  function fermerRequete(): void {
+    generation++
+    for (const a of attentes.splice(0)) {
+      repondus.add(a.demande.id)
+      a.resoudre({ behavior: 'deny', message: 'Arrêté par Antoine.', interrupt: true })
+    }
+    file?.fermer()
+    try {
+      q?.close()
+    } catch {
+      // déjà fermée
+    }
+    q = null
+    file = null
+  }
+
+  function pousser(texte: string): void {
+    if (!q) ouvrir(etat.session)
+    const m: SDKUserMessage = {
+      type: 'user',
+      message: { role: 'user', content: texte },
+      parent_tool_use_id: null
+    }
+    if (etat.travaille) m.priority = 'next'
+    file!.pousser(m)
+    etat.travaille = true
+    etat.erreur = null
+    etat.suggestion = null
+    diffuser()
+  }
+
+  async function arreter(): Promise<void> {
+    for (const a of attentes.splice(0)) {
+      repondus.add(a.demande.id)
+      a.resoudre({ behavior: 'deny', message: 'Arrêté par Antoine.', interrupt: true })
+    }
+    diffuser()
+    await q?.interrupt()
+    if (gardes.length) for (const t of gardes.splice(0)) pousser(t)
+  }
+
+  const ok = (n: number, valeur?: unknown): Nouvelle =>
+    valeur === undefined ? { type: 'resultat', n, ok: true } : { type: 'resultat', n, ok: true, valeur }
+  const ko = (n: number, erreur: string): Nouvelle => ({ type: 'resultat', n, ok: false, erreur })
+
+  async function ordre(x: Ordre): Promise<Nouvelle> {
+    try {
+      switch (x.type) {
+        case 'envoyer':
+          pousser(x.texte)
+          return ok(x.n)
+        case 'arreter':
+          await arreter()
+          return ok(x.n)
+        case 'repondre': {
+          const i = attentes.findIndex((a) => a.demande.id === x.id)
+          if (i < 0) return ko(x.n, repondus.has(x.id) ? 'Déjà répondu.' : 'Demande inconnue.')
+          const a = attentes[i]
+          const r = resultatDe(a.demande, x.reponse, a.entree, a.suggestions)
+          attentes.splice(i, 1)
+          repondus.add(x.id)
+          a.resoudre(r as PermissionResult)
+          apresReponse()
+          return ok(x.n)
+        }
+        case 'regler': {
+          if (!q) return ko(x.n, 'Claude n’est pas lancé.')
+          if (x.quoi === 'modele') {
+            await q.setModel(x.valeur)
+            etat.modele = x.valeur
+          } else if (x.quoi === 'mode') {
+            if (!MODES_HOTE.includes(x.valeur as never)) return ko(x.n, 'Mode inconnu.')
+            const r = await q.setPermissionMode(x.valeur as PermissionMode)
+            const mode = r?.mode ?? x.valeur
+            etat.mode = MODES_HOTE.includes(mode as never) ? (mode as EtatHote['mode']) : etat.mode
+          } else {
+            if (!EFFORTS.includes(x.valeur)) return ko(x.n, 'Effort inconnu.')
+            await q.applyFlagSettings({ effortLevel: x.valeur as never })
+            etat.effort = x.valeur
+          }
+          diffuser()
+          return ok(x.n)
+        }
+        case 'commandes':
+          if (!q) return ok(x.n, [])
+          return ok(x.n, await q.supportedCommands())
+        case 'nouvelle':
+        case 'reprendre':
+        case 'relancer': {
+          if (etat.travaille || attentes.length) return ko(x.n, 'Claude travaille.')
+          const session = x.type === 'nouvelle' ? null : x.type === 'reprendre' ? x.session : etat.session
+          fermerRequete()
+          ouvrir(session)
+          diffuser()
+          return ok(x.n)
+        }
+        case 'quitter':
+          if (etat.travaille || attentes.length) return ko(x.n, 'Claude travaille.')
+          await fermer()
+          setTimeout(() => o.sortir?.(0), 0)
+          return ok(x.n)
+        case 'arreter-fond':
+          if (!q) return ko(x.n, 'Claude n’est pas lancé.')
+          await q.stopTask(x.tache)
+          return ok(x.n)
+      }
+    } catch (e) {
+      return ko(x.n, message(e))
+    }
+  }
+
+  async function fermer(): Promise<void> {
+    if (ferme) return
+    fermerRequete()
+    ferme = true
+    o.ecrire(rapport7501('clear'))
+  }
+
+  diffuser()
+  ouvrir(o.reprendre)
+
+  return {
+    etat: copie,
+    ordre,
+    saisie(t) {
+      if (t.type === 'arret') void arreter()
+      else if (attentes.length) gardes.push(t.texte)
+      else pousser(t.texte)
+    },
+    surEtat(f) {
+      ecouteurs.add(f)
+      f(copie())
+      return () => ecouteurs.delete(f)
+    },
+    fermer
+  }
+}
