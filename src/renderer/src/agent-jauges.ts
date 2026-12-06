@@ -8,17 +8,27 @@ import type { Artefact } from '../../shared/conversation'
 
 const ROUGE = 50
 
-function jauge(nom: string, j: Jauge | null, rougeAuDela: number | null): HTMLElement[] {
+function jauge(
+  nom: string,
+  j: Jauge | null,
+  rougeAuDela: number | null,
+  ouvrir: (() => void) | null = null
+): HTMLElement[] {
   if (!j) return []
   const pct = Math.max(0, Math.floor(j.pct))
-  const g = document.createElement('span')
+  const g = document.createElement(ouvrir ? 'button' : 'span')
+  if (ouvrir) {
+    ;(g as HTMLButtonElement).type = 'button'
+    g.classList.add('ouvre')
+    g.addEventListener('click', ouvrir)
+  }
   g.className = 'agent-jauge'
   g.classList.toggle('rouge', rougeAuDela !== null && j.pct > rougeAuDela)
   const remise =
     j.remise === null
       ? ''
       : ` · remise à zéro ${new Date(j.remise).toLocaleString('fr-FR', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`
-  g.title = `${nom} : ${pct} %${remise}`
+  g.title = `${nom} : ${pct} %${remise}${ouvrir ? ' · clic : le détail' : ''}`
   const libelle = document.createElement('span')
   libelle.textContent = nom
   const barre = document.createElement('span')
@@ -88,7 +98,8 @@ export function remplirJauges(
   regler: Regler | null, // null : panneau d'un autre Berger, rien ne se change d'ici
   miseAJour: string | null = null,
   relancer: () => void = () => {},
-  artefact: Artefact | null = null
+  artefact: Artefact | null = null,
+  ouvrirContexte: (() => void) | null = null // l'écran `/context`, au clic sur sa jauge
 ): void {
   const contenu = [
     ...reglage(
@@ -118,7 +129,7 @@ export function remplirJauges(
     ),
     ...(j
       ? [
-          ...jauge('Contexte', j.contexte, ROUGE),
+          ...jauge('Contexte', j.contexte, ROUGE, ouvrirContexte),
           ...jauge('5 h', j.cinqHeures, null),
           ...jauge('Semaine', j.semaine, null)
         ]

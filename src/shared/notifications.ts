@@ -2,7 +2,7 @@
 // leur réglage (`notifications` de reglages.json) : chaque sorte s'allume ou
 // s'éteint ; absente ou invalide, elle prend sa valeur par défaut.
 
-export type SorteNotification = 'copie' | 'arrierePlan' | 'retour'
+export type SorteNotification = 'copie' | 'arrierePlan' | 'retour' | 'rechargement'
 
 export const SORTES_NOTIFICATIONS: {
   id: SorteNotification
@@ -26,6 +26,12 @@ export const SORTES_NOTIFICATIONS: {
     id: 'retour',
     nom: 'Retour en arrière impossible',
     description: 'Quand une conversation ou des fichiers ne peuvent pas revenir à un message',
+    parDefaut: true
+  },
+  {
+    id: 'rechargement',
+    nom: 'Rechargement',
+    description: 'Le résultat de /reload (skills, plugins et styles de réponse rechargés)',
     parDefaut: true
   }
 ]

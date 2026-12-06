@@ -11,6 +11,7 @@ export type MenuCommandes = {
   noms: () => ReadonlySet<string>
   maj: () => void
   fermer: () => void // jusqu'à la prochaine frappe
+  relire: () => Promise<void> // la liste des commandes (après `/reload`)
   // Vrai si la touche était pour le menu.
   touche: (ev: KeyboardEvent) => boolean
 }
@@ -173,5 +174,5 @@ export function creerCommandes(adresse: string, saisie: HTMLTextAreaElement): Me
     ev.stopPropagation()
     return true
   }
-  return { el, champ, noms: () => noms, maj, fermer, touche }
+  return { el, champ, noms: () => noms, maj, fermer, touche, relire }
 }

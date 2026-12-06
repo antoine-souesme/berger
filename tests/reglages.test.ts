@@ -38,7 +38,7 @@ test('défauts', () => {
       tailleCode: 12
     },
     sons: { actifs: true, fini: null, attente: null },
-    notifications: { copie: true, arrierePlan: true, retour: true },
+    notifications: { copie: true, arrierePlan: true, retour: true, rechargement: true },
     raccourcis: {}
   })
   expect(lireReglages(null)).toEqual(REGLAGES_PAR_DEFAUT)

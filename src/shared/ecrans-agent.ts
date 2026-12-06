@@ -2,13 +2,33 @@
 // de la carte « le modèle refuse » et du réglage de la réflexion.
 import { lienWeb } from './liens'
 import { nomModele } from './sous-agents'
-import { REFLEXIONS, type Reflexion } from './hote'
+import { REFLEXIONS, type EcranHote, type Reflexion } from './hote'
 
 type Obj = Record<string, unknown>
 const estObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v)
 const chaine = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null)
 const nombre = (v: unknown): number | null =>
   typeof v === 'number' && Number.isFinite(v) ? v : null
+
+// --- Commandes ------------------------------------------------------------------------
+
+export type EcranVue = EcranHote | 'recharger'
+const COMMANDES_ECRANS: Record<string, EcranVue> = {
+  mcp: 'mcp',
+  agents: 'agents',
+  context: 'contexte',
+  cost: 'cout',
+  status: 'statut',
+  reload: 'recharger'
+}
+
+// Une commande que la vue fait elle-même (jamais envoyée à Claude) ; `reste` : ce qui suit
+// (le filtre de `/agents`).
+export function commandeEcran(texte: string): { ecran: EcranVue; reste: string } | null {
+  const m = /^\/([a-z]+)(?:\s+([\s\S]*))?$/.exec(texte.trim())
+  const ecran = m ? COMMANDES_ECRANS[m[1]] : undefined
+  return ecran ? { ecran, reste: (m![2] ?? '').trim() } : null
+}
 
 // --- Serveurs MCP ---------------------------------------------------------------------
 

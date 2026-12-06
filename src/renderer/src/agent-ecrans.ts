@@ -1,8 +1,21 @@
-// Les écrans que la vue agent ouvre à la place de ceux de Claude Code :
-// `/resume` (reprendre une autre conversation du dossier) et `/permissions`.
+// Les écrans que la vue agent ouvre à la place de ceux de Claude Code : `/resume`
+// (reprendre une autre conversation du dossier), `/permissions`, `/mcp`, `/agents`,
+// `/context`, `/cost` et `/status`.
 import { age, filtrerConversations, type Conversation } from '../../shared/reprise'
 import { GENRES, PORTEES, type Genre, type Portee, type Regle } from '../../shared/permissions'
 import { icone } from './icones'
+import {
+  cumulCout,
+  jetonsCourts,
+  lignesMcp,
+  mcpEnAttente,
+  partsContexte,
+  prixAffiche,
+  type ActionMcp,
+  type Tour
+} from '../../shared/ecrans-agent'
+import { nomModele } from '../../shared/ecran-agent'
+import { dureeTour } from '../../shared/activite'
 
 export type Ecran = { el: HTMLElement; focus: () => void }
 
@@ -310,4 +323,398 @@ export function creerPermissions(adresse: string, fermer: () => void): Ecran {
   dessiner()
   void relire()
   return { el: ecran, focus: () => champ.focus() }
+}
+
+// --- Écrans remplis par le SDK (`/mcp`, `/agents`, `/context`, `/cost`, `/status`) ------
+
+type Lu<T> = { ok?: true; valeur?: T; erreur?: string }
+const lireEcran = <T>(adresse: string, quoi: string): Promise<Lu<T>> =>
+  window.berger.demander<Lu<T>>('berger:agent-ecran', { adresse, quoi })
+
+function bouton(texte: string, classe: string, faire: () => void): HTMLButtonElement {
+  const b = el('button', classe, texte) as HTMLButtonElement
+  b.type = 'button'
+  b.addEventListener('click', faire)
+  return b
+}
+
+// Le cadre et le focus d'un écran sans champ : l'écran lui-même prend le clavier (Échap).
+function ecranSansChamp(ecran: HTMLElement): Ecran {
+  ecran.tabIndex = -1
+  return { el: ecran, focus: () => ecran.focus() }
+}
+
+// `/mcp` : un serveur par ligne, son état, d'où il vient, ses outils et ses actions.
+// Rafraîchi après chaque action, et toutes les 2 s tant qu'un serveur est en attente.
+export function creerMcp(adresse: string, fermer: () => void, lecture: boolean): Ecran {
+  const { el: ecran, corps, message } = cadre('Serveurs MCP', fermer)
+  ecran.classList.add('mcp')
+  const liste = el('div', 'agent-ecran-liste')
+  corps.append(liste)
+  let occupe = false
+  let minuterie = 0
+  const LIBELLES: Record<ActionMcp, string> = {
+    couper: 'Couper',
+    rallumer: 'Rallumer',
+    reconnecter: 'Reconnecter'
+  }
+  const agir = async (action: ActionMcp, serveur: string): Promise<void> => {
+    if (occupe || lecture) return
+    occupe = true
+    ecran.classList.add('occupe')
+    message(`${LIBELLES[action]} ${serveur}…`)
+    const r = await window.berger.demander<{ erreur?: string }>('berger:agent-mcp', {
+      adresse,
+      action,
+      serveur
+    })
+    occupe = false
+    ecran.classList.remove('occupe')
+    message(r.erreur ?? '', !!r.erreur)
+    await relire()
+  }
+  const dessiner = (statuts: unknown[]): void => {
+    const lignes = lignesMcp(statuts)
+    liste.replaceChildren(
+      ...lignes.map((l) => {
+        const ligne = el('div', 'agent-mcp')
+        ligne.dataset['serveur'] = l.nom
+        const tete = el('div', 'agent-mcp-tete')
+        const etat = el('span', `agent-mcp-etat ${classeEtat(l.etat)}`, l.etat)
+        tete.append(el('span', 'agent-mcp-nom', l.nom), etat)
+        if (l.origine) tete.append(el('span', 'agent-mcp-origine', l.origine))
+        if (l.outils)
+          tete.append(el('span', 'agent-mcp-outils', `${l.outils} outil${l.outils > 1 ? 's' : ''}`))
+        const actions = el('span', 'agent-mcp-actions')
+        for (const a of l.actions) {
+          const b = bouton(LIBELLES[a], 'agent-ecran-bouton', () => void agir(a, l.nom))
+          b.dataset['action'] = a
+          b.disabled = lecture
+          actions.append(b)
+        }
+        tete.append(actions)
+        ligne.append(tete)
+        if (l.erreur) ligne.append(el('div', 'agent-mcp-erreur', l.erreur))
+        if (l.aConnecter)
+          ligne.append(
+            el(
+              'div',
+              'agent-ecran-note',
+              'Ce serveur demande une connexion : lance /mcp dans Claude Code, dans un terminal.'
+            )
+          )
+        return ligne
+      })
+    )
+    if (!lignes.length) liste.append(el('div', 'agent-ecran-vide', 'Aucun serveur MCP.'))
+  }
+  const relire = async (): Promise<void> => {
+    clearTimeout(minuterie)
+    const r = await lireEcran<unknown[]>(adresse, 'mcp')
+    if (r.erreur) return message(r.erreur, true)
+    if (!occupe) message('')
+    const statuts = Array.isArray(r.valeur) ? r.valeur : []
+    dessiner(statuts)
+    if (mcpEnAttente(statuts))
+      minuterie = window.setTimeout(() => {
+        if (ecran.isConnected) void relire()
+      }, 2000)
+  }
+  message('Lecture des serveurs…')
+  void relire()
+  return ecranSansChamp(ecran)
+}
+
+const classeEtat = (etat: string): string =>
+  ({
+    Connecté: 'connecte',
+    'En échec': 'echec',
+    'Connexion nécessaire': 'echec',
+    'En attente': 'attente',
+    Coupé: 'coupe'
+  })[etat] ?? ''
+
+type Agent = { name: string; description?: string; model?: string }
+
+// `/agents` : les agents disponibles, filtrés par le champ ; un clic (ou ↵) met
+// `@agent-<nom> ` dans le champ du message.
+export function creerAgents(
+  adresse: string,
+  cherche: string,
+  fermer: () => void,
+  choisir: (nom: string) => void,
+  lecture: boolean
+): Ecran {
+  const { el: ecran, corps, message } = cadre('Agents', fermer)
+  ecran.classList.add('agents')
+  const champ = document.createElement('input')
+  champ.type = 'search'
+  champ.className = 'agent-ecran-champ'
+  champ.placeholder = 'Chercher un agent'
+  champ.value = cherche
+  champ.setAttribute('aria-label', 'Chercher un agent')
+  const liste = el('div', 'agent-ecran-liste')
+  liste.setAttribute('role', 'listbox')
+  corps.append(champ, liste)
+  let tous: Agent[] = []
+  let montres: Agent[] = []
+  let choisi = 0
+  const marquer = (): void => {
+    ;[...liste.children].forEach((b, i) => {
+      b.classList.toggle('actif', i === choisi)
+      b.setAttribute('aria-selected', String(i === choisi))
+    })
+    liste.children[choisi]?.scrollIntoView({ block: 'nearest' })
+  }
+  const prendre = (a: Agent): void => {
+    if (!lecture) choisir(a.name)
+  }
+  const dessiner = (): void => {
+    const q = champ.value.trim().toLowerCase()
+    montres = tous.filter(
+      (a) => !q || a.name.toLowerCase().includes(q) || a.description?.toLowerCase().includes(q)
+    )
+    choisi = Math.min(choisi, Math.max(0, montres.length - 1))
+    liste.replaceChildren(
+      ...montres.map((a, i) => {
+        const b = el('button', 'agent-conversation agent-agent') as HTMLButtonElement
+        b.type = 'button'
+        b.disabled = lecture
+        b.setAttribute('role', 'option')
+        const titre = el('span', 'agent-conversation-titre', a.name)
+        if (a.model && a.model !== 'inherit')
+          titre.append(el('span', 'agent-agent-modele', nomModele(a.model) ?? a.model))
+        b.append(titre, el('span', 'agent-agent-description', a.description ?? ''))
+        b.addEventListener('mousemove', () => {
+          if (choisi === i) return
+          choisi = i
+          marquer()
+        })
+        b.addEventListener('click', () => prendre(a))
+        return b
+      })
+    )
+    if (!tous.length) liste.append(el('div', 'agent-ecran-vide', 'Aucun agent.'))
+    else if (!montres.length)
+      liste.append(el('div', 'agent-ecran-vide', 'Aucun agent ne correspond.'))
+    marquer()
+  }
+  champ.addEventListener('input', () => {
+    choisi = 0
+    dessiner()
+  })
+  champ.addEventListener('keydown', (ev) => {
+    if (ev.isComposing) return
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault()
+      const n = montres.length
+      if (!n) return
+      choisi = (choisi + (ev.key === 'ArrowDown' ? 1 : n - 1)) % n
+      marquer()
+    } else if (ev.key === 'Enter') {
+      ev.preventDefault()
+      const a = montres[choisi]
+      if (a) prendre(a)
+    }
+  })
+  message('Lecture des agents…')
+  void lireEcran<Agent[]>(adresse, 'agents').then((r) => {
+    if (r.erreur) return message(r.erreur, true)
+    message('')
+    tous = (Array.isArray(r.valeur) ? r.valeur : []).filter((a) => a && typeof a.name === 'string')
+    dessiner()
+  })
+  return { el: ecran, focus: () => champ.focus() }
+}
+
+// Les couleurs du thème, dans l'ordre des catégories ; le libre et la réserve à part.
+const COULEURS = ['--clavier', '--vert', '--jaune', '--rouge', '--gris-clair', '--vif']
+const couleurPart = (sorte: string, i: number): string =>
+  sorte === 'free'
+    ? 'var(--actif)'
+    : sorte === 'buffer'
+      ? 'var(--gris)'
+      : `var(${COULEURS[i % COULEURS.length]})`
+
+// `/context` : le total, une barre découpée par catégorie et la liste des catégories.
+export function creerContexte(adresse: string, fermer: () => void): Ecran {
+  const { el: ecran, corps, message } = cadre('Contexte', fermer)
+  ecran.classList.add('contexte')
+  message('Calcul du contexte…')
+  void lireEcran<unknown>(adresse, 'contexte').then((r) => {
+    if (r.erreur) return message(r.erreur, true)
+    const c = partsContexte(r.valeur)
+    if (!c) return message('Claude n’a pas donné son contexte.', true)
+    message('')
+    const total = el(
+      'div',
+      'agent-contexte-total',
+      `${jetonsCourts(c.total)} sur ${jetonsCourts(c.max)} jetons, ${Math.round(c.pct)} %`
+    )
+    const barre = el('div', 'agent-contexte-barre')
+    const liste = el('div', 'agent-ecran-liste agent-contexte-liste')
+    let n = 0
+    for (const p of c.parts) {
+      const couleur = couleurPart(p.sorte, p.sorte === 'used' ? n++ : 0)
+      const morceau = el('span')
+      morceau.style.width = `${p.pct}%`
+      morceau.style.background = couleur
+      morceau.title = `${p.nom} : ${jetonsCourts(p.jetons)} jetons`
+      barre.append(morceau)
+      const ligne = el('div', 'agent-contexte-ligne')
+      const pastille = el('span', 'agent-contexte-pastille')
+      pastille.style.background = couleur
+      ligne.append(
+        pastille,
+        el('span', 'agent-contexte-nom', p.nom),
+        el('span', 'agent-contexte-jetons', jetonsCourts(p.jetons)),
+        el('span', 'agent-contexte-pct', `${String(p.pct).replace('.', ',')} %`)
+      )
+      liste.append(ligne)
+    }
+    if (!c.parts.length) liste.append(el('div', 'agent-ecran-vide', 'Pas de détail par catégorie.'))
+    corps.append(total, barre)
+    if (c.seuil !== null)
+      corps.append(
+        el(
+          'div',
+          'agent-ecran-aide',
+          `Résumé automatique de la conversation à ${jetonsCourts(c.seuil)} jetons.`
+        )
+      )
+    corps.append(liste)
+  })
+  return ecranSansChamp(ecran)
+}
+
+type Cout = {
+  tours?: Tour[]
+  debut?: number | null
+  session?: {
+    total_cost_usd?: number
+    total_duration_ms?: number
+    total_api_duration_ms?: number
+    total_lines_added?: number
+    total_lines_removed?: number
+    model_usage?: unknown
+  } | null
+}
+
+function lignesInfos(corps: HTMLElement, lignes: [string, string | HTMLElement | null][]): void {
+  const table = el('div', 'agent-infos')
+  for (const [nom, valeur] of lignes) {
+    if (valeur === null || valeur === '') continue
+    const v = el('span', 'agent-infos-valeur')
+    v.append(valeur)
+    table.append(el('span', 'agent-infos-nom', nom), v)
+  }
+  corps.append(table)
+}
+
+// `/cost` : le coût de la session, sa durée et les jetons lus et écrits.
+export function creerCout(adresse: string, fermer: () => void, abonnement: boolean): Ecran {
+  const { el: ecran, corps, message } = cadre('Coût de la session', fermer)
+  ecran.classList.add('cout')
+  message('Lecture du coût…')
+  void lireEcran<Cout>(adresse, 'cout').then((r) => {
+    if (r.erreur) return message(r.erreur, true)
+    message('')
+    const v = r.valeur ?? {}
+    const s = v.session
+    // L'API d'usage donne le total de la session ; sinon, les tours depuis le lancement.
+    const c =
+      s && typeof s.total_cost_usd === 'number'
+        ? cumulCout([{ total_cost_usd: s.total_cost_usd, modelUsage: s.model_usage }])
+        : cumulCout(v.tours ?? [])
+    const duree =
+      typeof s?.total_duration_ms === 'number'
+        ? s.total_duration_ms
+        : v.debut
+          ? Date.now() - v.debut
+          : null
+    const lignes =
+      typeof s?.total_lines_added === 'number'
+        ? `+${s.total_lines_added} −${s.total_lines_removed ?? 0}`
+        : null
+    const prix = el('div', 'agent-cout-prix', prixAffiche(c.dollars))
+    corps.append(prix)
+    if (abonnement)
+      corps.append(el('div', 'agent-ecran-aide', 'Équivalent au tarif de l’API, non facturé'))
+    lignesInfos(corps, [
+      ['Durée', duree !== null ? dureeTour(duree) : null],
+      [
+        'Temps de l’API',
+        typeof s?.total_api_duration_ms === 'number' ? dureeTour(s.total_api_duration_ms) : null
+      ],
+      ['Jetons lus', `${jetonsCourts(c.lus)}`],
+      ['Jetons écrits', `${jetonsCourts(c.ecrits)}`],
+      ['Lignes modifiées', lignes],
+      ['Tours', String(v.tours?.length ?? 0)]
+    ])
+  })
+  return ecranSansChamp(ecran)
+}
+
+type Statut = {
+  compte?: {
+    email?: string
+    organization?: string
+    subscriptionType?: string
+    tokenSource?: string
+    apiKeySource?: string
+    apiProvider?: string
+  } | null
+  version?: string | null
+  modele?: string | null
+  dossier?: string
+  compteDossier?: string
+  session?: string | null
+  mcp?: unknown[]
+}
+
+// `/status` : version, modèle, compte, dossiers, conversation et serveurs MCP.
+export function creerStatut(adresse: string, fermer: () => void, ouvrirMcp: () => void): Ecran {
+  const { el: ecran, corps, message } = cadre('État de Claude', fermer)
+  ecran.classList.add('statut')
+  message('Lecture de l’état…')
+  void lireEcran<Statut>(adresse, 'statut').then((r) => {
+    if (r.erreur) return message(r.erreur, true)
+    message('')
+    const v = r.valeur ?? {}
+    const c = v.compte ?? {}
+    let session: HTMLElement | null = null
+    if (v.session) {
+      const id = v.session
+      session = el('span', 'agent-infos-session')
+      const copie = bouton('Copier', 'agent-ecran-bouton petit', () => {
+        void navigator.clipboard.writeText(id).then(() => {
+          copie.textContent = 'Copié'
+          setTimeout(() => (copie.textContent = 'Copier'), 1500)
+        })
+      })
+      session.append(el('code', '', id), copie)
+    }
+    const lignes = lignesMcp(v.mcp ?? [])
+    const connectes = lignes.filter((l) => l.etat === 'Connecté').length
+    const mcp = bouton(
+      lignes.length
+        ? `${connectes} connecté${connectes > 1 ? 's' : ''} sur ${lignes.length}`
+        : 'Aucun',
+      'agent-infos-lien',
+      ouvrirMcp
+    )
+    lignesInfos(corps, [
+      ['Claude Code', v.version ? `v${v.version}` : null],
+      ['Modèle', v.modele ? (nomModele(v.modele) ?? v.modele) : null],
+      ['Compte', c.email ?? null],
+      ['Organisation', c.organization ?? null],
+      ['Abonnement', c.subscriptionType ?? null],
+      ['Connexion', c.tokenSource ?? c.apiKeySource ?? c.apiProvider ?? null],
+      ['Dossier du compte', v.compteDossier ?? null],
+      ['Dossier de travail', v.dossier ?? null],
+      ['Conversation', session],
+      ['Serveurs MCP', mcp]
+    ])
+  })
+  return ecranSansChamp(ecran)
 }

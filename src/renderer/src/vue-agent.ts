@@ -31,7 +31,18 @@ import { rappel } from '../../shared/mentions'
 import { nomModele } from '../../shared/ecran-agent'
 import { comptesDiff, creerDiff } from './agent-diff'
 import { creerRecherche, type RechercheAgent } from './agent-recherche'
-import { creerPermissions, creerReprise, type Ecran } from './agent-ecrans'
+import {
+  creerAgents,
+  creerContexte,
+  creerCout,
+  creerMcp,
+  creerPermissions,
+  creerReprise,
+  creerStatut,
+  type Ecran
+} from './agent-ecrans'
+import { commandeEcran } from '../../shared/ecrans-agent'
+import type { EcranHote } from '../../shared/hote'
 import { commandeReprise, estCommandePermissions } from '../../shared/reprise'
 import { creerJoints, pastilleFichier, type Joints } from './agent-fichiers'
 import { derouler } from './agent-deroule'
@@ -98,7 +109,8 @@ type Vue = {
   derniersFonds: string
   questionVue: string | null // la demande dont la carte s'est levée
   choix: string | null // la carte affichée, refaite seulement si elle change
-  ecran: Ecran | null // `/resume` ou `/permissions`, à la place de la conversation
+  ecran: Ecran | null // `/resume`, `/permissions`, `/mcp`…, à la place de la conversation
+  abonnement: string | null // l'abonnement du compte (`/cost`), donné par l'hôte
   pilote: Pilote | undefined // undefined tant que rien n'est reçu
   travailleHote: boolean // Claude au travail, d'après le dernier relevé
   suggestionHote: string | null // le message que Claude propose, donné par l'hôte
@@ -429,6 +441,7 @@ function recevoir(v: Vue, adresse: string, m: EnvoiAgent): void {
   v.erreurHote.hidden = !v.erreurHote.textContent
   if (pilotait !== m.pilote) redessiner()
   v.jetons = m.jetons ?? 0
+  v.abonnement = m.jauges?.abonnement ?? null
   if (m.remise || JSON.stringify(m.sousAgents) !== v.derniersSous) {
     v.derniersSous = JSON.stringify(m.sousAgents)
     v.sousAgents.poser(m.sousAgents, !m.remise)
@@ -455,7 +468,8 @@ function recevoir(v: Vue, adresse: string, m: EnvoiAgent): void {
         },
     m.miseAJour ?? null,
     () => void relancer(v, adresse),
-    m.artefact ?? null
+    m.artefact ?? null,
+    () => ouvrirEcran(v, adresse, { ecran: 'contexte', reste: '' })
   )
   // Un panneau d'agent montre son en-tête dès le lancement, avant tout message.
   majEntete(v.entete, m.session || m.pilote === 'hote' ? m.jauges : null)
@@ -831,6 +845,15 @@ async function envoyerMessage(v: Vue, adresse: string): Promise<void> {
     v.commandes.maj()
     return ouvrirEcran(v, adresse, reprise ? { reprise: reprise.cherche } : 'permissions')
   }
+  // `/mcp`, `/agents`, `/context`, `/cost`, `/status` : un écran de la vue ; `/reload` : une
+  // bulle. Jamais envoyées à Claude.
+  const ecran = chemins.length ? null : commandeEcran(texte)
+  if (ecran) {
+    v.saisie.value = ''
+    v.commandes.maj()
+    if (ecran.ecran === 'recharger') return recharger(adresse)
+    return ouvrirEcran(v, adresse, { ecran: ecran.ecran, reste: ecran.reste })
+  }
   v.saisie.value = ''
   v.joints.poser([])
   v.commandes.maj()
@@ -857,22 +880,70 @@ function fermerEcran(v: Vue): void {
   if (avait) v.saisie.focus()
 }
 
-function ouvrirEcran(v: Vue, adresse: string, quoi: 'permissions' | { reprise: string }): void {
+type QuoiEcran = 'permissions' | { reprise: string } | { ecran: EcranHote; reste: string }
+
+// Un écran de la vue, rempli par le SDK. En lecture seule, ses boutons d'action sont inactifs.
+function ecranHote(v: Vue, adresse: string, quoi: EcranHote, reste: string): Ecran {
+  const fermer = (): void => fermerEcran(v)
+  const lecture = v.pilote === 'lecture'
+  if (quoi === 'mcp') return creerMcp(adresse, fermer, lecture)
+  if (quoi === 'contexte') return creerContexte(adresse, fermer)
+  if (quoi === 'cout') return creerCout(adresse, fermer, !!v.abonnement)
+  if (quoi === 'statut')
+    return creerStatut(adresse, fermer, () => ouvrirEcran(v, adresse, { ecran: 'mcp', reste: '' }))
+  return creerAgents(
+    adresse,
+    reste,
+    fermer,
+    (nom) => {
+      fermer()
+      // Comme dans Claude Code : `@agent-<nom>` demande cet agent.
+      const mention = `@agent-${nom} `
+      v.saisie.value = v.saisie.value.trim() ? `${v.saisie.value.trimEnd()} ${mention}` : mention
+      v.saisie.focus()
+      v.saisie.setSelectionRange(v.saisie.value.length, v.saisie.value.length)
+      v.saisie.dispatchEvent(new Event('input'))
+    },
+    lecture
+  )
+}
+
+// `/reload` : skills, plugins et styles de réponse relus ; une bulle dit le résultat, puis
+// la liste des commandes est relue.
+async function recharger(adresse: string): Promise<void> {
+  const r = await window.berger.demander<{
+    valeur?: { skills: number; plugins: number }
+    erreur?: string
+  }>('berger:agent-recharger', { adresse })
+  if (r.erreur) return notifier('rechargement', 'Rechargement impossible', r.erreur)
+  const { skills = 0, plugins = 0 } = r.valeur ?? {}
+  const s = (n: number, mot: string): string => `${n} ${mot}${n > 1 ? 's' : ''}`
+  notifier(
+    'rechargement',
+    'Skills et plugins rechargés',
+    `${s(skills, 'skill')}, ${s(plugins, 'plugin')}`
+  )
+  await vues.get(adresse)?.commandes.relire()
+}
+
+function ouvrirEcran(v: Vue, adresse: string, quoi: QuoiEcran): void {
   fermerEcran(v)
   const fermer = (): void => fermerEcran(v)
   const ecran =
     quoi === 'permissions'
       ? creerPermissions(adresse, fermer)
-      : creerReprise(adresse, quoi.reprise, fermer, async (id) => {
-          const r = await window.berger.demander<{ erreur?: string }>(
-            'berger:agent-changer-conversation',
-            { adresse, id }
-          )
-          if (r.erreur) return r.erreur
-          // La conversation affichée repart de zéro quand la session change.
-          fermer()
-          return null
-        })
+      : 'ecran' in quoi
+        ? ecranHote(v, adresse, quoi.ecran, quoi.reste)
+        : creerReprise(adresse, quoi.reprise, fermer, async (id) => {
+            const r = await window.berger.demander<{ erreur?: string }>(
+              'berger:agent-changer-conversation',
+              { adresse, id }
+            )
+            if (r.erreur) return r.erreur
+            // La conversation affichée repart de zéro quand la session change.
+            fermer()
+            return null
+          })
   v.ecran = ecran
   v.fil.after(ecran.el)
   v.el.classList.add('en-ecran')
@@ -1070,6 +1141,7 @@ function creer(adresse: string): Vue {
     questionVue: null,
     choix: null,
     ecran: null,
+    abonnement: null,
     pilote: undefined,
     travailleHote: false,
     suggestionHote: null,

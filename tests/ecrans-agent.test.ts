@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import {
   carteRefus,
+  commandeEcran,
   cumulCout,
   jetonsCourts,
   lignesMcp,
@@ -208,4 +209,15 @@ test('réflexion : valeur, défaut et options du SDK', () => {
   expect(thinkingDe('resumee')).toEqual({ type: 'adaptive', display: 'summarized' })
   expect(thinkingDe('masquee')).toEqual({ type: 'adaptive', display: 'omitted' })
   expect(thinkingDe('coupee')).toEqual({ type: 'disabled' })
+})
+
+test('commandes qui ouvrent un écran de la vue', () => {
+  expect(commandeEcran('/mcp')).toEqual({ ecran: 'mcp', reste: '' })
+  expect(commandeEcran(' /agents  explore ')).toEqual({ ecran: 'agents', reste: 'explore' })
+  expect(commandeEcran('/context')).toEqual({ ecran: 'contexte', reste: '' })
+  expect(commandeEcran('/cost')).toEqual({ ecran: 'cout', reste: '' })
+  expect(commandeEcran('/status')).toEqual({ ecran: 'statut', reste: '' })
+  expect(commandeEcran('/reload')).toEqual({ ecran: 'recharger', reste: '' })
+  expect(commandeEcran('/mcpx')).toBeNull()
+  expect(commandeEcran('voir /mcp')).toBeNull()
 })

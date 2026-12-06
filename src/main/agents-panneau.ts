@@ -54,7 +54,10 @@ const AVEC_CLAUDE = new Set<Ordre['type']>([
   'commandes',
   'apercu-retour',
   'retour-code',
-  'retour-conversation'
+  'retour-conversation',
+  'ecran',
+  'mcp',
+  'recharger'
 ])
 
 export function creerAgentsPanneau(o: {
