@@ -22,6 +22,14 @@ Une entrée par point, la plus récente en haut.
 ---
 
 
+### Image jointe entre 3,75 et 5 Mo : peut-être trop grosse pour l'API
+
+- **Bloc** : `mission`.
+- **Origine** : plan `2026-12-06-agent-direct.md`, tâche 3.
+- **Ce qui est différé** : une image jointe (png, jpeg, gif, webp) de moins de 5 Mo sur le disque part comme bloc image en base64 (`mediaImage` et `imagesAEnvoyer`, `src/shared/agent-fichiers.ts`), comme le fixe la spec. Le base64 grossit le fichier d'un tiers : une image de plus de 3,75 Mo dépasse peut-être la limite de taille de l'API, et le message échouerait alors en entier. Pas essayé avec une grande image.
+- **Pourquoi** : la spec fixe le seuil à 5 Mo du fichier ; la vérification demandait une image réelle de cette taille.
+- **Ce qu'il faudrait faire** : envoyer une image de 4,5 Mo dans un panneau d'agent ; si l'API la refuse, baisser le seuil de `IMAGE_MAX` à 3,75 Mo (ou réduire l'image avant l'envoi, comme Claude Code le fait).
+
 ### Jauges 5 h et semaine : API instable du SDK
 
 - **Bloc** : `mission`.
