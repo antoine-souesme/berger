@@ -419,3 +419,16 @@ test('images dans le message', async () => {
   await vi.waitFor(() => expect(r().recus).toHaveLength(2))
   expect(texteDe(r().recus[1])).toBe('sans')
 })
+
+test('Claude arrêté seul : le direct repart de zéro', async () => {
+  const { hote, r } = monter()
+  r().emettre(flux({ type: 'message_start', message: { id: 'msg_1' } }))
+  r().emettre(flux({ type: 'content_block_start', index: 0, content_block: { type: 'text' } }))
+  r().emettre(
+    flux({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Bon' } })
+  )
+  await vi.waitFor(() => expect(hote.direct().texte?.texte).toBe('Bon'))
+  r().finir()
+  await vi.waitFor(() => expect(hote.etat().erreur).toMatch(/arrêté/))
+  expect(hote.direct()).toEqual(DIRECT_VIDE)
+})

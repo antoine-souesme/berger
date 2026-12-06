@@ -15,7 +15,8 @@ export type TexteDirect = {
   poser(t: TexteEnCours | null, elements: Iterable<Element>): boolean
   // Le nœud d'un bloc en direct que ce texte du journal remplace, ou null.
   prendre(e: Element, elements: Iterable<Element>): HTMLElement | null
-  // Le premier bloc en direct : ce qui vient du journal se pose avant lui.
+  // Le premier bloc en cours d'écriture : ce qui vient du journal (et un message en attente
+  // que Claude vient de prendre) se pose avant lui.
   premier(): HTMLElement | null
   vider(): void
 }
@@ -72,7 +73,8 @@ export function creerTexteDirect(
       return b.n
     },
     premier() {
-      for (const b of blocs.values()) if (b.n.isConnected) return b.n
+      // Un bloc fini qui attend le journal est d'avant : ce qui arrive se pose après lui.
+      for (const b of blocs.values()) if (b.n.isConnected && !b.fin) return b.n
       return null
     },
     vider() {

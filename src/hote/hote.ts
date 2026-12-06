@@ -201,6 +201,7 @@ export function creerHote(o: OptionsHote): Hote {
       // Claude s'est arrêté seul : la conversation se reprendra au prochain message.
       q = null
       file = null
+      changerDirect(DIRECT_VIDE)
       etat.travaille = false
       etat.erreur = 'Claude s’est arrêté.' + (stderr ? ` ${stderr}` : '')
       diffuser()
@@ -208,6 +209,7 @@ export function creerHote(o: OptionsHote): Hote {
       if (g !== generation || ferme) return
       q = null
       file = null
+      changerDirect(DIRECT_VIDE)
       etat.travaille = false
       etat.erreur = message(e) + (stderr && !message(e).includes(stderr) ? ` (${stderr})` : '')
       diffuser()

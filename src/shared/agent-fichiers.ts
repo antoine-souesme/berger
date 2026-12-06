@@ -48,6 +48,22 @@ export function mediaImage(chemin: string, taille: number): string | null {
   return MEDIAS[ext] && taille <= IMAGE_MAX ? MEDIAS[ext] : null
 }
 
+// Le vrai type d'une image, lu dans ses premiers octets (en base64) : une photo enregistrée
+// en `.png` est un JPEG, et l'API refuse une image dont le type annoncé ne va pas.
+export function mediaDuContenu(base64: string): string | null {
+  let o: string
+  try {
+    o = atob(base64.slice(0, 24))
+  } catch {
+    return null
+  }
+  if (o.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png'
+  if (o.startsWith('\xff\xd8\xff')) return 'image/jpeg'
+  if (o.startsWith('GIF87a') || o.startsWith('GIF89a')) return 'image/gif'
+  if (o.startsWith('RIFF') && o.slice(8, 12) === 'WEBP') return 'image/webp'
+  return null
+}
+
 // Les images jointes à envoyer comme images, lues par le processus principal (le rendu
 // n'a pas le disque). Une image illisible ou supprimée est sautée : elle part en chemin seul.
 export async function imagesAEnvoyer(
@@ -57,8 +73,10 @@ export async function imagesAEnvoyer(
   const images: { media: string; donnees: string }[] = []
   for (const c of chemins) {
     try {
-      const media = mediaImage(c, await lire.taille(c))
-      if (media) images.push({ media, donnees: await lire.base64(c) })
+      if (!mediaImage(c, await lire.taille(c))) continue
+      const donnees = await lire.base64(c)
+      const media = mediaDuContenu(donnees)
+      if (media) images.push({ media, donnees })
     } catch {
       // chemin seul
     }

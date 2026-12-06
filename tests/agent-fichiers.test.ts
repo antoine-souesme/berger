@@ -4,6 +4,7 @@ import {
   decouperMessage,
   estImage,
   imagesAEnvoyer,
+  mediaDuContenu,
   mediaImage,
   messageArrive,
   messageAvecFichiers
@@ -80,21 +81,51 @@ test('mediaImage : formats acceptés par Claude, moins de 5 Mo', () => {
   expect(mediaImage('/a/b.png', 3 * 1024 * 1024)).toBe('image/png')
 })
 
-test('imagesAEnvoyer : les images lisibles, dans l’ordre', async () => {
-  const tailles: Record<string, number> = { '/a.png': 3, '/b.txt': 3, '/c.jpg': 9e6, '/d.gif': 1 }
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]).toString(
+  'base64'
+)
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46]).toString('base64')
+const GIF = Buffer.from('GIF89a\x01\x00', 'latin1').toString('base64')
+const WEBP = Buffer.from('RIFF\x10\x00\x00\x00WEBPVP8 ', 'latin1').toString('base64')
+
+test('mediaDuContenu : le type lu dans les premiers octets', () => {
+  expect(mediaDuContenu(PNG)).toBe('image/png')
+  expect(mediaDuContenu(JPEG)).toBe('image/jpeg')
+  expect(mediaDuContenu(GIF)).toBe('image/gif')
+  expect(mediaDuContenu(WEBP)).toBe('image/webp')
+  expect(mediaDuContenu(Buffer.from('bonjour tout le monde').toString('base64'))).toBeNull()
+  expect(mediaDuContenu('')).toBeNull()
+})
+
+test('imagesAEnvoyer : les images lisibles, dans l’ordre, avec leur vrai type', async () => {
+  const tailles: Record<string, number> = {
+    '/a.png': 3,
+    '/b.txt': 3,
+    '/c.jpg': 9e6,
+    '/d.gif': 1,
+    '/e.png': 3,
+    '/f.png': 3
+  }
+  const contenus: Record<string, string> = {
+    '/a.png': PNG,
+    '/d.gif': GIF,
+    '/e.png': JPEG, // une photo enregistrée en .png
+    '/f.png': Buffer.from('pas une image').toString('base64')
+  }
   const lus: string[] = []
-  const r = await imagesAEnvoyer(['/a.png', '/b.txt', '/c.jpg', '/d.gif'], {
+  const r = await imagesAEnvoyer(['/a.png', '/b.txt', '/c.jpg', '/d.gif', '/e.png', '/f.png'], {
     taille: async (c) => tailles[c],
     base64: async (c) => {
       lus.push(c)
-      return `B64${c}`
+      return contenus[c]
     }
   })
   expect(r).toEqual([
-    { media: 'image/png', donnees: 'B64/a.png' },
-    { media: 'image/gif', donnees: 'B64/d.gif' }
+    { media: 'image/png', donnees: PNG },
+    { media: 'image/gif', donnees: GIF },
+    { media: 'image/jpeg', donnees: JPEG }
   ])
-  expect(lus).toEqual(['/a.png', '/d.gif'])
+  expect(lus).toEqual(['/a.png', '/d.gif', '/e.png', '/f.png'])
 })
 
 test('image illisible : chemin seul', async () => {
