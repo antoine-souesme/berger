@@ -62,6 +62,9 @@ provoqué en vrai : il est vérifié par les tests avec des messages `api_retry`
 - Une image jointe part comme image jusqu'à 3,75 Mo sur le disque (5 Mo en base64, la
   limite de l'API) et non 5 Mo comme le disait la spec : au-delà, l'API refuserait le
   message en entier. Plus grande, seul son chemin part.
+- Le type d'une image envoyée est lu dans ses premiers octets, pas dans son extension :
+  une photo enregistrée en `.png` part comme JPEG ; un fichier qui n'est pas une image
+  part en chemin seul.
 - Quitter Berger restait bloqué quand plus aucun Claude n'était à arrêter (le
   `app.quit()` rappelé pendant `will-quit` était ignoré) : il est maintenant rappelé au
   tour suivant (`src/main/index.ts`).
