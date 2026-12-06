@@ -430,18 +430,6 @@ function pageVueAgent(e: EtatReglages): HTMLElement[] {
   ): HTMLElement => liste(o, String(r[cle]), (v) => changerCle(cle, Number(v)), 'etroite')
   return [
     ligne(
-      'Vue par défaut',
-      'Des panneaux où Claude Code tourne ; un panneau basculé à la main garde sa vue',
-      liste(
-        [
-          ['Terminal', 'terminal'],
-          ['Agent', 'agent']
-        ],
-        r.vueParDefaut,
-        (v) => changerCle('vueParDefaut', v)
-      )
-    ),
-    ligne(
       'Animations',
       'Coupées aussi si macOS demande de les réduire',
       bascule(r.animations, (v) => changerCle('animations', v))

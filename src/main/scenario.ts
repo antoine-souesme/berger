@@ -11,7 +11,7 @@ import { basename, join } from 'path'
 import { app, Menu, type BrowserWindow } from 'electron'
 import { tmpdir } from 'os'
 import { execFile, spawnSync } from 'child_process'
-import { jouerAgent } from './scenario-agent'
+import { jouerAgent, SPACE_TERMINAL } from './scenario-agent'
 
 // Vérification sans clic (développement seulement), avec des captures.
 //
@@ -397,14 +397,27 @@ export function jouerScenario(w: BrowserWindow, lireSpace: LireSpace): void {
       () => choisis('03-cmd-clic-retire'),
       () => capture('03-explorateur'),
       async () => {
-        const r: { space?: string } = await wc.executeJavaScript(
-          `window.berger.demander('berger:structure', { type: 'space.nouveau' })`
-        )
+        const r: { space?: string } = await wc.executeJavaScript(SPACE_TERMINAL)
         space = r.space ?? ''
         console.log(`[berger] scenario: space d'essai ${space}`)
         await allerAuSpace(wc, space)
       },
       () => touche('d', ['meta']),
+      // L'écran de choix du panneau neuf a le clavier : Entrée lance un terminal.
+      () => touche('Enter'),
+      async () => {
+        const ok = await wc.executeJavaScript(
+          `!!document.querySelector('#zone-terminaux .panneau.clavier .xterm-hote') && !document.querySelector('#zone-terminaux .panneau-choix')`
+        )
+        console.log(
+          `[berger] scenario: entrée sur l'écran de choix ${ok ? 'terminal lancé' : 'SANS EFFET'}`
+        )
+        // Jamais de clic au milieu d'un écran de choix (il lancerait un agent) : on s'arrête.
+        if (!ok)
+          await wc.executeJavaScript(
+            `window.berger.demander('berger:structure', { type: 'space.fermer', space: ${JSON.stringify(space)} })`
+          )
+      },
       () => {
         const glisser = (x1: number, x2: number, y: number): void => {
           wc.sendInputEvent({ type: 'mouseDown', x: x1, y, button: 'left', clickCount: 1 })
@@ -457,9 +470,7 @@ export function jouerScenario(w: BrowserWindow, lireSpace: LireSpace): void {
       )
     const liste: (() => void | Promise<void>)[] = [
       async () => {
-        const r: { space?: string } = await wc.executeJavaScript(
-          `window.berger.demander('berger:structure', { type: 'space.nouveau' })`
-        )
+        const r: { space?: string } = await wc.executeJavaScript(SPACE_TERMINAL)
         space = r.space ?? ''
         console.log(`[berger] scenario: space d'essai ${space}`)
         await allerAuSpace(wc, space)
@@ -774,7 +785,7 @@ export function jouerScenario(w: BrowserWindow, lireSpace: LireSpace): void {
     const liste: (() => void | Promise<void>)[] = [
       () => cliquer('#workspaces [aria-label="Workspace Potager"]'),
       async () => {
-        const r = await structure({ type: 'space.nouveau' })
+        const r = await js<Record<string, string>>(SPACE_TERMINAL)
         premier = r
         crees.push(r['space'])
         await allerAuSpace(wc, r['space'])
@@ -782,7 +793,7 @@ export function jouerScenario(w: BrowserWindow, lireSpace: LireSpace): void {
       () => cliquer('#zone-terminaux .panneau .corps'),
       () => taper(`cd ${dossier} && clear && git --no-pager log --oneline --graph`),
       async () => {
-        const r = await structure({ type: 'space.nouveau' })
+        const r = await js<Record<string, string>>(SPACE_TERMINAL)
         crees.push(r['space'])
         await allerAuSpace(wc, r['space'])
       },
@@ -793,7 +804,7 @@ export function jouerScenario(w: BrowserWindow, lireSpace: LireSpace): void {
       () => allerAuSpace(wc, crees[0]),
       async () => {
         console.log(`[berger] scenario: demo panneau ${JSON.stringify(premier)}`)
-        await structure({
+        const r = await structure({
           type: 'panneau.diviser',
           space: crees[0],
           onglet: premier['onglet'],
@@ -801,6 +812,7 @@ export function jouerScenario(w: BrowserWindow, lireSpace: LireSpace): void {
           sens: 'right',
           dossier
         })
+        await structure({ ...r, type: 'panneau.choisir', dossier, choix: { genre: 'terminal' } })
       },
       () => cliquer('#zone-terminaux .panneau .corps', 1),
       () => taper('clear && git status && ls src tests'),
@@ -986,9 +998,7 @@ export function jouerScenario(w: BrowserWindow, lireSpace: LireSpace): void {
     }
     const liste: (() => void | Promise<void>)[] = [
       async () => {
-        const r: { space?: string } = await wc.executeJavaScript(
-          `window.berger.demander('berger:structure', { type: 'space.nouveau' })`
-        )
+        const r: { space?: string } = await wc.executeJavaScript(SPACE_TERMINAL)
         space = r.space ?? ''
         console.log(`[berger] scenario: space d'essai ${space}`)
         await allerAuSpace(wc, space)
@@ -1089,8 +1099,10 @@ export function jouerScenario(w: BrowserWindow, lireSpace: LireSpace): void {
   }
 
   if (scenario === 'cadre') {
-    const space = process.env['BERGER_SCENARIO_SPACE'] ?? ''
-    if (!space.startsWith('spbergertest')) {
+    let space = process.env['BERGER_SCENARIO_SPACE'] ?? ''
+    // `nouveau` : un space créé par le scénario (un terminal), fermé à la fin.
+    const cree = space === 'nouveau'
+    if (!cree && !space.startsWith('spbergertest')) {
       console.error(
         '[berger] cadre scenario refused: BERGER_SCENARIO_SPACE must start with spbergertest'
       )
@@ -1109,7 +1121,10 @@ export function jouerScenario(w: BrowserWindow, lireSpace: LireSpace): void {
     }
     const largeur = Number(process.env['BERGER_SCENARIO_LARGEUR'] ?? 0)
     const liste: (() => void | Promise<void>)[] = [
-      () => allerAuSpace(wc, space),
+      async () => {
+        if (cree) space = ((await wc.executeJavaScript(SPACE_TERMINAL)) as { space: string }).space
+        await allerAuSpace(wc, space)
+      },
       // BERGER_SCENARIO_LARGEUR=<px> : tire le séparateur de l'explorateur de ce nombre de pixels.
       () => {
         if (largeur) glisser(351, 351 + largeur, 450)
@@ -1142,7 +1157,14 @@ export function jouerScenario(w: BrowserWindow, lireSpace: LireSpace): void {
       () => touche('w', ['meta', 'shift']),
       etape('12-panneau-ferme'),
       () => touche('w', ['meta']),
-      etape('13-onglet-ferme')
+      etape('13-onglet-ferme'),
+      async () => {
+        if (cree)
+          await wc.executeJavaScript(
+            `window.berger.demander('berger:structure', { type: 'space.fermer', space: ${JSON.stringify(space)} })`
+          )
+        console.log('[berger] scenario: cadre fin')
+      }
     ]
     jouer(liste.map((f, i) => [2000 + i * pas, f]))
   }

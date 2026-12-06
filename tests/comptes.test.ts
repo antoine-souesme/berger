@@ -1,8 +1,6 @@
 import { expect, test } from 'vitest'
 import {
-  commandeHote,
   commandeLancement,
-  estHote,
   commandeReprise,
   comptesDe,
   lancementEnCours,
@@ -68,47 +66,4 @@ test('commandeReprise', () => {
     "CLAUDE_CONFIG_DIR='/m/.claude-antoine' claude --resume ab-12"
   )
   expect(() => commandeReprise({ nom: 'claude', dossier: '/m/.claude' }, '/m', 'a;b')).toThrow()
-})
-
-test('commandeHote compte par défaut', () => {
-  expect(
-    commandeHote(
-      { nom: 'claude', dossier: '/m/.claude' },
-      '/m',
-      '/A/Berger',
-      '/A/out/main/hote.js',
-      null
-    )
-  ).toBe(
-    "ELECTRON_RUN_AS_NODE=1 '/A/Berger' '/A/out/main/hote.js' --berger-hote --compte '/m/.claude'"
-  )
-})
-
-test('commandeHote avec reprise', () => {
-  expect(
-    commandeHote(
-      { nom: 'antoine', dossier: '/m/.claude-antoine' },
-      '/m',
-      '/A/Berger',
-      '/A/hote.js',
-      'ab-12'
-    )
-  ).toBe(
-    "ELECTRON_RUN_AS_NODE=1 '/A/Berger' '/A/hote.js' --berger-hote --compte '/m/.claude-antoine' --reprendre ab-12"
-  )
-})
-
-test('commandeHote refuse un identifiant suspect', () => {
-  const c = { nom: 'claude', dossier: '/m/.claude' }
-  expect(() => commandeHote(c, '/m', '/A/Berger', '/A/hote.js', 'a; rm x')).toThrow()
-  expect(() => commandeHote(c, '/m', "/A/l'app/Berger", '/A/hote.js', null)).toThrow()
-  expect(() =>
-    commandeHote({ nom: 'x', dossier: "/m/.claude-l'x" }, '/m', '/A/B', '/A/h.js', null)
-  ).toThrow()
-})
-
-test('estHote', () => {
-  expect(estHote(['/A/Berger', '/A/hote.js', '--berger-hote', '--compte', '/m/.claude'])).toBe(true)
-  expect(estHote(['claude', '--resume', 'x'])).toBe(false)
-  expect(estHote(undefined)).toBe(false)
 })

@@ -7,6 +7,7 @@ import {
   terminauxDeLArbre,
   type TerminalCore
 } from '../src/shared/spaces'
+import { MOD_AGENT, MOD_NOUVEAU, terminalDePanneau } from '../src/shared/panneau-agent'
 
 const vivant = (address: string, plus: Partial<TerminalCore> = {}): TerminalCore => ({
   address,
@@ -134,17 +135,49 @@ test('construireVue : parent, depuis et titre repris', () => {
   expect(vue.terminaux['t5']).toMatchObject({ parent: 't2b', depuis: null })
 })
 
-test('estHote : l’hôte de Berger au premier plan, nommé Claude Code', () => {
-  const argv = ['/A/Berger', '/A/hote.js', '--berger-hote', '--compte', '/m/.claude']
-  const vue = construireVue(doc, [
-    vivant('t1', { argv: ['zsh'], foreground: { pid: 2, name: 'Berger', argv, cwd: '/m' } }),
-    vivant('t2', {
-      argv: ['zsh'],
-      foreground: { pid: 3, name: 'claude', argv: ['claude'], cwd: '/m' }
+test('space sans terminal : gardé, avec le dossier de son panneau d’agent', () => {
+  const props = { compte: '/h/.claude', dossier: '/x/projet', session: null, berger: 'Berger' }
+  const d = {
+    spaces: [
+      {
+        id: 'spA',
+        name: '',
+        tabs: [
+          {
+            id: 'tbA',
+            name: '',
+            root: {
+              type: 'row',
+              id: 'tbA',
+              children: [{ type: 'block', id: 'pA', content: { mod: MOD_AGENT, props } }]
+            }
+          }
+        ]
+      }
+    ]
+  }
+  expect(terminauxDeLArbre(d.spaces[0].tabs[0].root)).toEqual(['agent:pA'])
+  const agent = terminalDePanneau(
+    { space: 'spA', onglet: 'tbA', panneau: 'pA', props },
+    null,
+    null,
+    0
+  )
+  const v = construireVue(d, [agent], '/x')
+  expect(v.spaces).toHaveLength(1)
+  expect(v.spaces[0].onglets.map((o) => o.id)).toEqual(['tbA'])
+  expect(v.spaces[0].dossier).toBe('/x/projet')
+  expect(v.spaces[0].nom).toBe('projet')
+  expect(v.spaces[0].terminaux.map((t) => t.adresse)).toEqual(['agent:pA'])
+  expect(v.autres).toEqual([])
+})
+
+test('un écran de choix ne donne aucun terminal', () => {
+  expect(
+    terminauxDeLArbre({
+      type: 'block',
+      id: 'pN',
+      content: { mod: MOD_NOUVEAU, props: { dossier: '/a' } }
     })
-  ])
-  expect(vue.terminaux.t1.estHote).toBe(true)
-  expect(vue.terminaux.t1.programme.nom).toBe('Claude Code')
-  expect(vue.terminaux.t1.estShell).toBe(false)
-  expect(vue.terminaux.t2.estHote).toBe(false)
+  ).toEqual([])
 })

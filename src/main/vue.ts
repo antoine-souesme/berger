@@ -21,20 +21,23 @@ function lireVus(): string[] {
 }
 
 // Suit les terminaux (événements du core) et le document `herdr-app`
-// (spaces), et rend la vue à afficher à chaque changement.
+// (spaces), et rend la vue à afficher à chaque changement. `agents` : les panneaux
+// d'agent, vus comme des terminaux, mêlés à ceux du core.
 export function suivreLaVue(
   coeur: Coeur,
   envoyer: (vue: Vue) => void,
-  surDoc: (doc: unknown) => void = () => {}
-): () => Vue {
+  surDoc: (doc: unknown) => void = () => {},
+  agents: () => TerminalCore[] = () => []
+): { vue: () => Vue; publier: () => void } {
   const table = new Map<string, TerminalCore>()
   let doc: unknown = null
   let derniere: Vue = VUE_VIDE
   let vus = lireVus()
   let lu = false // ne rien oublier avant la première liste des terminaux
+  const tous = (): TerminalCore[] => [...table.values(), ...agents()]
   const changerVus = (regardes: string[]): void => {
     if (!lu) return
-    const nouveaux = vusAJour(vus, [...table.values()], regardes)
+    const nouveaux = vusAJour(vus, tous(), regardes)
     if (nouveaux.length === vus.length && nouveaux.every((c, i) => c === vus[i])) return
     vus = nouveaux
     try {
@@ -74,7 +77,7 @@ export function suivreLaVue(
 
   const publier = (): void => {
     changerVus([])
-    const vue = construireVue(doc, [...table.values()], homedir(), new Set(vus))
+    const vue = construireVue(doc, tous(), homedir(), new Set(vus))
     for (const space of vue.spaces) {
       const git = gitDuDossier(space.dossier)
       space.branche = git.branche
@@ -141,5 +144,5 @@ export function suivreLaVue(
     publier()
   })
 
-  return () => derniere
+  return { vue: () => derniere, publier: () => lu && publier() }
 }

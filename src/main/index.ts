@@ -1,7 +1,8 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'path'
+import { app, dialog, shell, BrowserWindow, ipcMain } from 'electron'
+import { basename, join } from 'path'
 import { homedir } from 'os'
-import { writeFileSync } from 'fs'
+import { existsSync, realpathSync, unlinkSync, writeFileSync } from 'fs'
+import { query } from '@anthropic-ai/claude-agent-sdk'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { Coeur, type EtatConnexion } from './coeur'
@@ -10,7 +11,9 @@ import { suivreLaVue } from './vue'
 import { Terminaux } from './terminaux'
 import { brancherFichiers } from './fichiers'
 import { brancherActions } from './actions'
-import { brancherAgent } from './agent'
+import { brancherAgent, comptesProposes } from './agent'
+import { creerAgentsPanneau } from './agents-panneau'
+import { ecrireDoc } from './ecriture'
 import { brancherEtat } from './etat'
 import { poserMenu } from './menu'
 import { jouerScenario } from './scenario'
@@ -45,6 +48,21 @@ let etatConnexion: EtatConnexion = 'deconnecte'
 // abandonnés) ; `quitter` : la fermeture vient de ⌘Q.
 let fermetureAccordee = false
 let quitter = false
+// Les agents au travail : ⌘Q demande une fois s'il faut les arrêter ; puis tous les
+// Claude des panneaux d'agent sont arrêtés avant la fin.
+let agentsAccordes = false
+let agentsFermes = false
+
+// Le `claude` installé d'Antoine : la cible du lien, relue à chaque lancement pour
+// prendre ses mises à jour.
+const claudeInstalle = (): string => {
+  const lien = join(homedir(), '.local/bin/claude')
+  try {
+    return realpathSync(lien)
+  } catch {
+    return lien // absent : le SDK le dira, et l'erreur s'affichera
+  }
+}
 
 const terminaux = new Terminaux({
   sortie: (adresse, octets) => envoyerA(fenetre, 'berger:sortie', { adresse, octets }),
@@ -162,17 +180,53 @@ app.whenReady().then(() => {
     envoyerA(fenetre, 'berger:connexion', { etat })
   })
   brancherFichiers(coeur, () => fenetre)
-  const actions = brancherActions(coeur, () => fenetre)
-  brancherAgent(coeur, (e) => envoyerA(fenetre, 'berger:agent', e))
+  // Les panneaux d'agent : Berger pilote leur Claude lui-même, sans terminal.
+  const requete = (methode: string, params: object): Promise<unknown> => {
+    if (!coeur.requetes) return Promise.reject(new Error('Déconnecté de herdr-core.'))
+    return coeur.requetes.requete(methode, params)
+  }
+  const agents = creerAgentsPanneau({
+    berger: basename(app.getPath('userData')),
+    maison: homedir(),
+    query,
+    claude: claudeInstalle,
+    // Seulement si le bloc est encore un panneau d'agent de ce Berger (voir document.ts).
+    ecrireProps: async (place, props) => {
+      await ecrireDoc(requete, {
+        type: 'panneau.props',
+        panneau: place.panneau,
+        berger: basename(app.getPath('userData')),
+        props
+      })
+    },
+    trace: process.env['BERGER_TRACE'] ? (l) => console.log(`[berger] ${l}`) : undefined
+  })
+  const actions = brancherActions(coeur, () => fenetre, {
+    agents,
+    berger: basename(app.getPath('userData')),
+    comptes: async () => (await comptesProposes()).map((c) => c.dossier)
+  })
+  brancherAgent(
+    coeur,
+    (e) => envoyerA(fenetre, 'berger:agent', e),
+    agents,
+    (panneau, dossier) => actions.placerTerminal(panneau, dossier)
+  )
   const workspaces = brancherWorkspaces({
     envoyer: (e) => envoyerA(fenetre, 'berger:workspaces', e),
     fermerSpaces: actions.fermerSpaces
   })
-  const vueActuelle = suivreLaVue(
+  const suivi = suivreLaVue(
     coeur,
     (vue) => envoyerA(fenetre, 'berger:vue', vue),
-    workspaces.rapprocher
+    (doc) => {
+      agents.synchroniser(doc)
+      workspaces.rapprocher(doc)
+    },
+    () => agents.terminaux()
   )
+  agents.surChangement(suivi.publier)
+  const vueActuelle = suivi.vue
   // La fenêtre demande l'état courant au chargement (elle a pu rater les envois).
   ipcMain.handle('berger:etat', () => ({
     connexion: etatConnexion,
@@ -187,7 +241,17 @@ app.whenReady().then(() => {
   brancherSchemas()
   brancherSons()
   brancherMajCore((e) => envoyerA(fenetre, 'berger:maj-core', e))
-  app.on('will-quit', () => langage.arreter())
+  app.on('will-quit', (e) => {
+    langage.arreter()
+    // Les Claude des panneaux d'agent s'arrêtent avec Berger : leur conversation se
+    // reprendra à la réouverture.
+    if (agentsFermes) return
+    e.preventDefault()
+    agentsFermes = true
+    void Promise.race([agents.fermerTout(), new Promise((ok) => setTimeout(ok, 3000))]).then(() =>
+      app.quit()
+    )
+  })
 
   ipcMain.on('berger:attacher', (_e, { adresse, cols, rows, actif }) =>
     terminaux.attacher(adresse, cols, rows, actif !== false)
@@ -213,6 +277,7 @@ app.whenReady().then(() => {
   ipcMain.on('berger:reponse-quitter', (_e, { quitter: accord }) => {
     if (!accord) {
       quitter = false
+      agentsAccordes = false
       return
     }
     // Les terminaux sont détachés, jamais tués : ils continuent dans Herdr.
@@ -225,7 +290,30 @@ app.whenReady().then(() => {
     fenetre?.close()
     if (quitter) app.quit()
   })
-  app.on('before-quit', () => {
+  app.on('before-quit', (e) => {
+    // `npm run install-app` quitte Berger sans question (fichier posé juste avant).
+    const marque = join(app.getPath('userData'), 'quitter-sans-question')
+    const sansQuestion = existsSync(marque) || !!process.env['BERGER_SCENARIO']
+    if (existsSync(marque)) unlinkSync(marque)
+    if (!agentsAccordes && !sansQuestion && agents.auTravail() > 0) {
+      const n = agents.auTravail()
+      const choix = dialog.showMessageBoxSync({
+        type: 'warning',
+        message: 'Arrêter les agents au travail ?',
+        detail:
+          n > 1
+            ? `${n} agents travaillent encore : quitter Berger les arrête.`
+            : 'Un agent travaille encore : quitter Berger l’arrête.',
+        buttons: ['Quitter', 'Annuler'],
+        defaultId: 1,
+        cancelId: 1
+      })
+      if (choix !== 0) {
+        e.preventDefault()
+        return
+      }
+    }
+    agentsAccordes = true
     quitter = true
     cadre?.vider()
     etat.vider()

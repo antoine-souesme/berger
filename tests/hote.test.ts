@@ -1,13 +1,12 @@
 import { expect, test, vi } from 'vitest'
 import { creerHote, type QueryFn } from '../src/hote/hote'
-import { rapport7501 } from '../src/shared/terminal-hote'
 import type { EtatHote } from '../src/shared/hote'
 import { fauxSdk } from './faux/sdk'
 
 function monter(o: { compte?: string; reprendre?: string | null; lever?: Error } = {}) {
   const sdk = fauxSdk({ lever: o.lever })
-  const ecrit: string[] = []
-  const sorties: number[] = []
+  const etats: EtatHote[] = []
+  let finis = 0
   const hote = creerHote({
     compte: o.compte ?? '/m/.claude-antoine',
     maison: '/m',
@@ -15,11 +14,10 @@ function monter(o: { compte?: string; reprendre?: string | null; lever?: Error }
     reprendre: o.reprendre ?? null,
     claude: '/m/.local/share/claude/versions/2.1.337',
     query: sdk.query as unknown as QueryFn,
-    ecrire: (s) => ecrit.push(s),
-    sortir: (code) => sorties.push(code),
-    delaiSortie: 0
+    fini: () => void finis++
   })
-  return { sdk, ecrit, sorties, hote, r: () => sdk.requetes[sdk.requetes.length - 1] }
+  hote.surEtat((e) => etats.push(e))
+  return { sdk, etats, finis: () => finis, hote, r: () => sdk.requetes[sdk.requetes.length - 1] }
 }
 
 const texteDe = (m: Record<string, unknown>): unknown => (m.message as { content: unknown }).content
@@ -59,7 +57,7 @@ test('envoi au repos puis pendant le travail', async () => {
 })
 
 test('init, résultat et fin du tour', async () => {
-  const { hote, r, ecrit } = monter()
+  const { hote, r, etats } = monter()
   await hote.ordre({ n: 1, type: 'envoyer', texte: 'un' })
   expect(hote.etat().debut).toBeGreaterThan(0)
   r().emettre({
@@ -77,8 +75,8 @@ test('init, résultat et fin du tour', async () => {
   r().emettre({ type: 'result', subtype: 'success', is_error: false, result: 'ok' })
   await vi.waitFor(() => expect(hote.etat().travaille).toBe(false))
   await vi.waitFor(() => expect(hote.etat().contexte).toEqual({ pct: 62, remise: null }))
-  expect(ecrit.join('')).toContain(rapport7501('working'))
-  expect(ecrit.join('')).toContain('Fini')
+  expect(etats.some((e) => e.travaille)).toBe(true)
+  expect(etats.at(-1)?.travaille).toBe(false)
 })
 
 test('limites d’usage', async () => {
@@ -103,13 +101,11 @@ test('limites d’usage', async () => {
 })
 
 test('autorisation : état bloqué puis réponse', async () => {
-  const { hote, r, ecrit } = monter()
+  const { hote, r, etats } = monter()
   const p = r().demander('Bash', { command: 'ls' })
   const d = hote.etat().demande
   expect(d?.genre).toBe('permission')
-  expect(ecrit.join('')).toContain(rapport7501('blocked', 'permission'))
-  expect(ecrit.join('')).toContain('Autorisation demandée : Bash')
-  ecrit.length = 0
+  expect(etats.at(-1)?.demande?.id).toBe(d!.id)
   expect(
     await hote.ordre({
       n: 1,
@@ -124,7 +120,7 @@ test('autorisation : état bloqué puis réponse', async () => {
   })
   expect(await p).toEqual({ behavior: 'allow', updatedInput: { command: 'ls' } })
   expect(hote.etat().demande).toBeNull()
-  expect(ecrit.join('')).toContain(rapport7501('idle'))
+  expect(etats.at(-1)?.demande).toBeNull()
 })
 
 test('rebranchement renvoie la demande en attente', async () => {
@@ -163,18 +159,6 @@ test('seconde réponse refusée', async () => {
   expect(await p).toEqual({ behavior: 'deny', message: 'Refusé par Antoine.' })
 })
 
-test('saisie gardée pendant une demande', async () => {
-  const { hote, r } = monter()
-  void r().demander('Bash', { command: 'ls' })
-  hote.saisie({ type: 'texte', texte: '<hc from="t2">fini</hc>' })
-  await new Promise((ok) => setTimeout(ok, 10))
-  expect(r().recus).toHaveLength(0)
-  const id = hote.etat().demande!.id
-  await hote.ordre({ n: 1, type: 'repondre', id, reponse: { genre: 'permission', choix: 'oui' } })
-  await vi.waitFor(() => expect(r().recus).toHaveLength(1))
-  expect(texteDe(r().recus[0])).toBe('<hc from="t2">fini</hc>')
-})
-
 test('arrêt refuse la demande en attente', async () => {
   const { hote, r } = monter()
   const p = r().demander('Bash', { command: 'ls' })
@@ -182,12 +166,6 @@ test('arrêt refuse la demande en attente', async () => {
   expect(await p).toEqual({ behavior: 'deny', message: 'Arrêté par Antoine.', interrupt: true })
   expect(r().appels.map((a) => a.quoi)).toContain('interrupt')
   expect(hote.etat().demande).toBeNull()
-})
-
-test('saisie arret interrompt', async () => {
-  const { hote, r } = monter()
-  hote.saisie({ type: 'arret' })
-  await vi.waitFor(() => expect(r().appels.map((a) => a.quoi)).toContain('interrupt'))
 })
 
 test('réglages à chaud', async () => {
@@ -256,20 +234,17 @@ test('relancer reprend la session courante', async () => {
   expect(sdk.requetes[1].options.resume).toBe('s-9')
 })
 
-test('quitter au repos ferme et sort', async () => {
-  const { hote, r, sorties, ecrit } = monter()
+test('quitter au repos ferme et prévient', async () => {
+  const { hote, r, finis } = monter()
   expect((await hote.ordre({ n: 1, type: 'quitter' })).ok).toBe(true)
   expect(r().fermee).toBe(true)
-  await vi.waitFor(() => expect(sorties).toEqual([0]))
-  expect(ecrit.join('')).toContain(rapport7501('clear'))
+  expect(finis()).toBe(1)
 })
 
 test('erreur de lancement', async () => {
-  const { hote, ecrit, sorties } = monter({ lever: new Error('claude introuvable') })
+  const { hote, finis } = monter({ lever: new Error('claude introuvable') })
   await vi.waitFor(() => expect(hote.etat().erreur).toBe('claude introuvable'))
-  expect(ecrit.join('')).toContain('Erreur : claude introuvable')
-  expect(ecrit.join('')).toContain(rapport7501('error', undefined, 'claude introuvable'))
-  await vi.waitFor(() => expect(sorties).toEqual([1]))
+  await vi.waitFor(() => expect(finis()).toBe(1))
 })
 
 test('chemin de claude relu à chaque requête', async () => {
@@ -281,8 +256,7 @@ test('chemin de claude relu à chaque requête', async () => {
     dossier: '/m/x',
     reprendre: 's-1',
     claude: () => `/v/${++n}`,
-    query: sdk.query as unknown as QueryFn,
-    ecrire: () => {}
+    query: sdk.query as unknown as QueryFn
   })
   await hote.ordre({ n: 1, type: 'relancer' })
   expect(sdk.requetes.map((r) => r.options.pathToClaudeCodeExecutable)).toEqual(['/v/1', '/v/2'])

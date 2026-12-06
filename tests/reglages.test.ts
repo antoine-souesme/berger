@@ -27,7 +27,6 @@ test('défauts', () => {
       copierSelection: false
     },
     vueAgent: {
-      vueParDefaut: 'terminal',
       animations: true,
       largeurLimitee: false,
       police: null,
@@ -143,7 +142,8 @@ test('vue agent : valeurs invalides = défaut, autres gardées', () => {
   const v = (vueAgent: object) => lireReglages({ vueAgent }).vueAgent
   expect(v({ taille: 99 }).taille).toBe(13)
   expect(v({ interligne: 3 }).interligne).toBe(1.55)
-  expect(v({ vueParDefaut: 'x' }).vueParDefaut).toBe('terminal')
+  // L'ancien réglage « Vue par défaut » est ignoré.
+  expect(v({ vueParDefaut: 'agent' })).not.toHaveProperty('vueParDefaut')
   expect(
     v({
       vueParDefaut: 'agent',
@@ -153,7 +153,6 @@ test('vue agent : valeurs invalides = défaut, autres gardées', () => {
       tailleCode: 14
     })
   ).toMatchObject({
-    vueParDefaut: 'agent',
     animations: false,
     largeurLimitee: true,
     police: null,

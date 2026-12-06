@@ -4,7 +4,8 @@
 // n'est jamais touché ; les terminaux survivent (Berger les détache en quittant).
 // Usage : npm run install-app
 import { execFileSync, spawnSync } from 'child_process'
-import { existsSync, readdirSync, renameSync, rmSync } from 'fs'
+import { existsSync, readdirSync, renameSync, rmSync, writeFileSync } from 'fs'
+import { homedir } from 'os'
 import { dirname, join } from 'path'
 import { fileURLToPath } from 'url'
 
@@ -31,6 +32,12 @@ lancer('codesign', ['--force', '--deep', '-s', '-', app])
 // fichiers non enregistrés), et on attend jusqu'à 60 s.
 const tournaitAvant = tourne()
 if (tournaitAvant) {
+  // Les agents au travail sont arrêtés sans question : Berger lit cette marque en quittant.
+  try {
+    writeFileSync(join(homedir(), 'Library/Application Support/Berger/quitter-sans-question'), '')
+  } catch {
+    // pas de dossier de données : rien à dire à Berger
+  }
   spawnSync('osascript', ['-e', 'quit app id "fr.antoine.berger"'])
   for (let i = 0; i < 120 && tourne(); i++) attendre(500)
   if (tourne()) {

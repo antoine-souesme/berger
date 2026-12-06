@@ -1,13 +1,10 @@
 // Règles pures de la vue d'un panneau : terminal ou agent.
 export type VuePanneau = 'terminal' | 'agent'
 
-// Le choix fait à la main, sinon le réglage (qui ne touche pas les shells).
-export function vueDe(
-  choisie: VuePanneau | undefined,
-  defaut: VuePanneau,
-  estShell: boolean
-): VuePanneau {
-  return choisie ?? (estShell ? 'terminal' : defaut)
+// Le choix fait à la main, sinon le terminal : un terminal où tourne Claude Code
+// s'affiche d'abord en terminal.
+export function vueDe(choisie: VuePanneau | undefined): VuePanneau {
+  return choisie ?? 'terminal'
 }
 
 // Les choix retenus par terminal (`localStorage`).

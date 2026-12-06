@@ -2,7 +2,6 @@
 // écrit par la fenêtre des réglages et modifiable à la main). Une valeur
 // absente ou invalide prend sa valeur par défaut ; les autres sont gardées.
 import type { ThemeConnu } from './themes'
-import type { VuePanneau } from './vue-panneau'
 import { lireNotifications, type SorteNotification } from './notifications'
 
 export type Reglages = {
@@ -36,7 +35,6 @@ export type Reglages = {
   }
   // Vue agent d'un panneau ; `null` : police de l'interface, ou du terminal (code).
   vueAgent: {
-    vueParDefaut: VuePanneau
     animations: boolean
     largeurLimitee: boolean // la conversation tient dans 760 px, centrée
     police: string | null
@@ -92,7 +90,6 @@ export const REGLAGES_PAR_DEFAUT: Reglages = {
     copierSelection: false
   },
   vueAgent: {
-    vueParDefaut: 'terminal',
     animations: true,
     largeurLimitee: false,
     police: null,
@@ -172,7 +169,6 @@ export function lireReglages(brut: unknown): Reglages {
       copierSelection: booleen(t['copierSelection'], d.terminal.copierSelection)
     },
     vueAgent: {
-      vueParDefaut: v['vueParDefaut'] === 'agent' ? 'agent' : d.vueAgent.vueParDefaut,
       animations: booleen(v['animations'], d.vueAgent.animations),
       largeurLimitee: booleen(v['largeurLimitee'], d.vueAgent.largeurLimitee),
       police: fichier(v['police']),

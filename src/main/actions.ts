@@ -3,8 +3,19 @@ import { dialog, ipcMain, type BrowserWindow } from 'electron'
 import { homedir } from 'os'
 import type { Coeur } from './coeur'
 import { ecrireDoc } from './ecriture'
-import { appliquer, idHerdr, placeDe, terminauxRetires, type Action } from '../shared/document'
+import {
+  appliquer,
+  idHerdr,
+  placeDe,
+  placeDuPanneau,
+  terminauxRetires,
+  type Action
+} from '../shared/document'
 import type { Sens } from '../shared/arbre'
+import { MOD_AGENT, MOD_NOUVEAU, type Contenu } from '../shared/panneau-agent'
+import type { AgentsPanneau } from './agents-panneau'
+
+type Place = { space: string; onglet: string; panneau: string }
 
 export type DemandeStructure =
   | { type: 'space.nouveau' }
@@ -20,13 +31,23 @@ export type DemandeStructure =
     }
   | { type: 'onglet.fermer'; space: string; onglet: string; terminaux: string[]; dernier: boolean }
   | { type: 'panneau.fermer'; space: string; onglet: string; panneau: string; terminal?: string }
+  // L'écran de choix d'un panneau neuf : un terminal, ou un agent avec ce compte.
+  | {
+      type: 'panneau.choisir'
+      space: string
+      onglet: string
+      panneau: string
+      dossier: string
+      choix: { genre: 'terminal' } | { genre: 'agent'; compte: string }
+    }
   | Extract<
       Action,
       { type: 'onglet.renommer' | 'space.renommer' | 'panneau.echanger' | 'panneau.poids' }
     >
 
 export type ReponseStructure =
-  { ok: true; panneau?: string; onglet?: string; space?: string } | { erreur: string }
+  | { ok: true; panneau?: string; onglet?: string; space?: string; terminal?: string }
+  | { erreur: string }
 
 const trace = (texte: string): void => {
   if (process.env['BERGER_TRACE']) console.log(`[berger] ${texte}`)
@@ -34,11 +55,18 @@ const trace = (texte: string): void => {
 
 // Les actions de structure demandées par la fenêtre : créer, renommer,
 // découper, échanger, fermer. Berger fait le travail des commandes de Herdr
-// lui-même : il lance les terminaux et écrit le document `herdr-app`.
+// lui-même : il lance les terminaux et écrit le document `herdr-app`. Un panneau
+// neuf est d'abord un écran de choix (bloc `berger-nouveau`) : il devient un
+// terminal ou un panneau d'agent quand on choisit.
 export function brancherActions(
   coeur: Coeur,
-  fenetre: () => BrowserWindow | null
-): { fermerSpaces: (ids: string[]) => Promise<void> } {
+  fenetre: () => BrowserWindow | null,
+  o: { agents: AgentsPanneau; berger: string; comptes: () => Promise<string[]> }
+): {
+  fermerSpaces: (ids: string[]) => Promise<void>
+  lancerTerminal: (space: string, onglet: string, dossier: string) => Promise<string>
+  placerTerminal: (panneau: string, dossier: string) => Promise<string>
+} {
   const requete = (methode: string, params: object): Promise<unknown> => {
     if (!coeur.requetes) return Promise.reject(new Error('Déconnecté de herdr-core.'))
     return coeur.requetes.requete(methode, params)
@@ -71,23 +99,39 @@ export function brancherActions(
   const lireDoc = async (): Promise<unknown> =>
     ((await requete('doc.get', { name: 'herdr-app' })) as { value: unknown }).value
 
-  // Écrit le document puis rend la place réelle du terminal créé (Herdr a pu
-  // le ranger lui-même avant nous). Sans place, ou si l'écriture échoue pour
-  // de bon, le terminal est fermé : jamais de terminal sans place.
-  const ecrireEtPlacer = async (
-    action: Action,
-    adresse: string
-  ): Promise<{ space: string; onglet: string; panneau: string }> => {
+  // Un terminal neuf à la place d'un panneau (écran de choix, panneau d'agent), dans
+  // son onglet. Si l'écriture échoue pour de bon, ou s'il n'a pas trouvé sa place, le
+  // terminal est fermé : jamais de terminal sans place.
+  const placerTerminal = async (panneau: string, dossier: string): Promise<string> => {
+    const place = placeDuPanneau(await lireDoc(), panneau)
+    if (!place) throw new Error('Ce panneau n’est plus là.')
+    const adresse = await lancer(place.space, place.onglet, dossier)
     try {
-      await ecrireDoc(requete, action)
-      const place = placeDe(await lireDoc(), adresse)
-      if (!place) throw new Error("le terminal n'a pas trouvé sa place (onglet ou panneau disparu)")
-      return place
+      await ecrireDoc(requete, {
+        type: 'panneau.contenu',
+        ...place,
+        contenu: { terminal: adresse }
+      })
+      if (!placeDe(await lireDoc(), adresse))
+        throw new Error("le terminal n'a pas trouvé sa place (onglet ou panneau disparu)")
+      return adresse
     } catch (e) {
       await tuer(adresse)
       throw e
     }
   }
+
+  // Écrit un bloc neuf (écran de choix) et rend sa place ; aucun terminal n'est lancé.
+  const ecrireNeuf = async (
+    action: Action & { contenu: Contenu },
+    panneau: string
+  ): Promise<Place> => {
+    await ecrireDoc(requete, action)
+    const place = placeDuPanneau(await lireDoc(), panneau)
+    if (!place) throw new Error("le panneau n'a pas trouvé sa place (onglet ou panneau disparu)")
+    return place
+  }
+  const choix = (dossier: string): Contenu => ({ mod: MOD_NOUVEAU, props: { dossier } })
 
   // Fermer : on tue d'abord les terminaux que l'action retire vraiment du
   // document tel qu'il est maintenant (pas ceux que Herdr aurait déplacés),
@@ -139,16 +183,15 @@ export function brancherActions(
   const traiter = async (d: DemandeStructure): Promise<ReponseStructure> => {
     switch (d.type) {
       case 'space.nouveau': {
-        // Un terminal shell dans le dossier personnel, comme Herdr.
+        // Un écran de choix dans le dossier personnel, comme Herdr.
         const space = idHerdr('sp')
         const onglet = idHerdr('tb')
+        const panneau = idHerdr('p')
         crees.add(space)
-        const adresse = await lancer(space, onglet, homedir())
-        const place = await ecrireEtPlacer(
-          { type: 'space.nouveau', space, onglet, panneau: idHerdr('p'), adresse },
-          adresse
+        const place = await ecrireNeuf(
+          { type: 'space.nouveau', space, onglet, panneau, contenu: choix(homedir()) },
+          panneau
         )
-        crees.add(place.space)
         return { ok: true, ...place }
       }
       case 'space.fermer':
@@ -156,28 +199,52 @@ export function brancherActions(
         return { ok: true }
       case 'onglet.nouveau': {
         const onglet = idHerdr('tb')
-        const adresse = await lancer(d.space, onglet, d.dossier)
-        const place = await ecrireEtPlacer(
-          { type: 'onglet.nouveau', space: d.space, onglet, panneau: idHerdr('p'), adresse },
-          adresse
+        const panneau = idHerdr('p')
+        const place = await ecrireNeuf(
+          { type: 'onglet.nouveau', space: d.space, onglet, panneau, contenu: choix(d.dossier) },
+          panneau
         )
         return { ok: true, ...place }
       }
       case 'panneau.diviser': {
-        const adresse = await lancer(d.space, d.onglet, d.dossier)
-        const place = await ecrireEtPlacer(
+        const nouveau = idHerdr('p')
+        const place = await ecrireNeuf(
           {
             type: 'panneau.diviser',
             space: d.space,
             onglet: d.onglet,
             panneau: d.panneau,
             sens: d.sens,
-            nouveau: idHerdr('p'),
+            nouveau,
             conteneur: idHerdr('s'),
-            adresse
+            contenu: choix(d.dossier)
           },
-          adresse
+          nouveau
         )
+        return { ok: true, ...place }
+      }
+      case 'panneau.choisir': {
+        if (d.choix.genre === 'terminal') {
+          const terminal = await placerTerminal(d.panneau, d.dossier)
+          return { ok: true, terminal, ...placeDuPanneau(await lireDoc(), d.panneau) }
+        }
+        // Le compte doit être un de ceux qu'on propose : rien d'autre n'est lancé.
+        const compte = d.choix.compte
+        if (!(await o.comptes()).includes(compte)) throw new Error('Compte inconnu.')
+        const place = placeDuPanneau(await lireDoc(), d.panneau)
+        if (!place) throw new Error('Ce panneau n’est plus là.')
+        await ecrireDoc(requete, {
+          type: 'panneau.contenu',
+          ...place,
+          contenu: {
+            mod: MOD_AGENT,
+            props: { compte, dossier: d.dossier, session: null, berger: o.berger }
+          }
+        })
+        // Lancé tout de suite, sans attendre que le document revienne par le core.
+        o.agents.synchroniser(await lireDoc())
+        o.agents.lancer(d.panneau)
+        trace(`agent panel ${d.panneau} (${compte})`)
         return { ok: true, ...place }
       }
       case 'onglet.fermer':
@@ -237,5 +304,5 @@ export function brancherActions(
     return response
   })
 
-  return { fermerSpaces }
+  return { fermerSpaces, lancerTerminal: lancer, placerTerminal }
 }

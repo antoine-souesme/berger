@@ -3,6 +3,7 @@
 // le tri, l'agent voisin et la durée affichée. L'arbre et le tri s'inspirent
 // de `main.js` du mod `antoine-agents`.
 import { feuilles } from './arbre'
+import { adresseDuBloc } from './panneau-agent'
 import type { EtatAgent, Icone } from './libelles'
 import type { PlaceAgent } from './onglets'
 import type { Vue, VueTerminal } from './spaces'
@@ -38,7 +39,7 @@ function places(vue: Vue): PlaceAgent[] {
   for (const space of vue.spaces)
     for (const onglet of space.onglets)
       for (const bloc of feuilles(onglet.racine)) {
-        const adresse = bloc.content?.terminal
+        const adresse = adresseDuBloc(bloc)
         if (adresse && vue.terminaux[adresse])
           r.push({ space: space.id, onglet: onglet.id, panneau: bloc.id, adresse })
       }

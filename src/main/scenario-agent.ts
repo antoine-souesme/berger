@@ -11,21 +11,40 @@ import {
 import { homedir, tmpdir } from 'os'
 import { join } from 'path'
 import { spawnSync } from 'child_process'
-import type { BrowserWindow } from 'electron'
+import { app, type BrowserWindow } from 'electron'
 import { terminauxDeLArbre } from '../shared/spaces'
+import { MOD_AGENT, MOD_NOUVEAU } from '../shared/panneau-agent'
+import { ecrireDoc } from './ecriture'
+import { Hc } from './hc'
+
+// Un space neuf dont l'écran de choix lance tout de suite un terminal (comme Entrée).
+export const SPACE_TERMINAL = `(async () => {
+  const r = await window.berger.demander('berger:structure', { type: 'space.nouveau' })
+  if (r.erreur) return r
+  const c = await window.berger.demander('berger:structure', {
+    type: 'panneau.choisir', space: r.space, onglet: r.onglet, panneau: r.panneau,
+    dossier: ${JSON.stringify(homedir())}, choix: { genre: 'terminal' }
+  })
+  return c.erreur ? c : r
+})()`
 
 // BERGER_SCENARIO=agent BERGER_DONNEES=<dossier à part> BERGER_SCENARIO_ETAPES=blanc|base|lisibilite,…  (infos : une commande inconnue devient une note)
 //   La vue agent, dans un space créé puis fermé et un dossier `berger-essai…`.
 //   Le dossier de données à part ouvre un workspace vide : aucun terminal
 //   d'Antoine n'est affiché (refusé sinon). `blanc` vérifie l'adresse et
 //   l'étiquette sans rien taper. Un peu des limites de Claude est consommé.
+//   Par défaut : un panneau d'agent, lancé depuis l'écran de choix (compte
+//   ~/.claude-antoine, Haiku, mode manuel). Avec `terminal` (ou bascule, file,
+//   touches, usage) : Claude Code lancé dans un terminal, vue d'avant la PR #25.
 //
 // Règles : l'adresse vient du document (jamais de la page) ; avant chaque
-// touche ou envoi, le terminal porte l'étiquette du space créé et l'élément
-// visé est dans son panneau ; au premier doute ou à la première attente
-// manquée, tout s'arrête et seul le space créé est fermé.
+// touche ou envoi, le terminal porte l'étiquette du space créé (ou le panneau
+// d'agent est un bloc du space créé) et l'élément visé est dans son panneau ; au
+// premier doute ou à la première attente manquée, tout s'arrête et seul le space
+// créé est fermé.
 type Outils = {
   t: string
+  space: string
   dossier: string
   attendre: (quoi: string, code: string, ms?: number) => Promise<void>
   capture: (nom: string) => Promise<void>
@@ -53,7 +72,30 @@ type Outils = {
     y: number,
     clics?: number
   ) => void
+  // Panneau d'agent : la conversation écrite dans ses props, et son état dans la colonne.
+  session: () => Promise<string | null>
+  etatColonne: () => Promise<string>
+  js: <T>(code: string) => Promise<T>
+  lireSpace: () => Promise<SpaceDoc | null>
+  hc: (...args: string[]) => string
+  changerPanneau: (id: string) => void
 }
+
+type BlocDoc = {
+  type?: string
+  id?: string
+  content?: Record<string, unknown>
+  children?: BlocDoc[]
+}
+type SpaceDoc = {
+  id: string
+  name?: string
+  folder?: string
+  tabs?: { id: string; root?: BlocDoc }[]
+}
+
+const blocsDe = (n: BlocDoc | undefined): BlocDoc[] =>
+  !n ? [] : n.type === 'block' ? [n] : (n.children ?? []).flatMap(blocsDe)
 
 export async function jouerAgent(o: {
   w: BrowserWindow
@@ -66,24 +108,49 @@ export async function jouerAgent(o: {
   const pause = (ms: number): Promise<void> => new Promise((f) => setTimeout(f, ms))
   if (!process.env['BERGER_DONNEES']) return note('refusé : BERGER_DONNEES manque. fin')
   const etapes = (process.env['BERGER_SCENARIO_ETAPES'] ?? 'blanc').split(',')
-  const dossier = realpathSync(mkdtempSync(join(tmpdir(), 'berger-essai-agent-')))
+  // Claude Code lancé dans un terminal : la vue d'avant la PR #25.
+  const enTerminal = ['terminal', 'bascule', 'file', 'touches', 'usage'].some((e) =>
+    etapes.includes(e)
+  )
   const js = <T>(code: string): Promise<T> => wc.executeJavaScript(code)
+  const reprendre = process.env['BERGER_SCENARIO_REPRENDRE'] ?? ''
   let space = ''
+  let dossier: string
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('HC_')))
+  const hc = (...args: string[]): string => {
+    const p = spawnSync('hc', args, { encoding: 'utf8', env })
+    if (p.status !== 0) throw new Error(`hc ${args[0]} : ${p.stderr.trim()}`)
+    return p.stdout
+  }
+  const lireSpace = async (): Promise<SpaceDoc | null> =>
+    ((await o.lireSpace(space)) as SpaceDoc | null) ?? null
   try {
     await pause(3000)
-    // BERGER_SCENARIO_FERMER : des spaces laissés vides par un essai précédent
-    // (leur terminal fermé), fermés d'abord ; refusé si l'un a un terminal vivant.
+    // BERGER_SCENARIO_FERMER : des spaces laissés par un essai précédent, fermés
+    // d'abord ; refusé si l'un a un terminal vivant.
     for (const id of (process.env['BERGER_SCENARIO_FERMER'] ?? '').split(',').filter(Boolean)) {
       if (!/^sp[0-9a-f]{32}$/.test(id)) throw new Error(`space à fermer inattendu « ${id} »`)
-      const doc = (await o.lireSpace(id)) as { tabs?: { root?: unknown }[] } | null
+      const doc = (await o.lireSpace(id)) as SpaceDoc | null
       const vivants = (doc?.tabs ?? [])
         .flatMap((x) => terminauxDeLArbre(x.root))
+        .filter((a) => !a.startsWith('agent:'))
         .filter((a) =>
           spawnSync('hc', ['get', a, '--json'], { encoding: 'utf8' }).stdout.includes(
             '"state":"live"'
           )
         )
       if (vivants.length) throw new Error(`${id} a encore un terminal : ${vivants.join(' ')}`)
+      // Un panneau d'agent hors d'un dossier d'essai : ce space n'est pas un space de test.
+      const etranger = (doc?.tabs ?? [])
+        .flatMap((x) => blocsDe(x.root))
+        .some((b) => {
+          const mod = b.content?.['mod']
+          const props = b.content?.['props'] as { dossier?: string } | undefined
+          return (
+            mod !== undefined && mod !== MOD_NOUVEAU && !props?.dossier?.includes('/berger-essai')
+          )
+        })
+      if (etranger) throw new Error(`${id} n'est pas un space d'essai`)
       await js(
         `window.berger.demander('berger:structure', { type: 'space.fermer', space: ${JSON.stringify(id)} })`
       )
@@ -91,40 +158,47 @@ export async function jouerAgent(o: {
     }
     // BERGER_SCENARIO_REPRENDRE : le space laissé ouvert par un essai précédent
     // (étape `garder`), pour vérifier ce qui revient au relancement de Berger.
-    const reprendre = process.env['BERGER_SCENARIO_REPRENDRE'] ?? ''
+    let choix = '' // l'écran de choix du space créé (panneau d'agent)
     if (reprendre) {
       space = reprendre
       wc.send('berger:scenario-space', { space })
       await pause(2000)
     } else {
-      const deja = await js<number>(`document.querySelectorAll('.xterm-hote').length`)
-      if (deja) throw new Error(`${deja} terminal affiché avant le space de test`)
-      const r = await js<{ space?: string; erreur?: string }>(
-        `window.berger.demander('berger:structure', { type: 'space.nouveau' })`
+      const deja = await js<number>(`document.querySelectorAll('.xterm-hote, .vue-agent').length`)
+      if (deja) throw new Error(`${deja} panneau affiché avant le space de test`)
+      const r = await js<{ space?: string; panneau?: string; erreur?: string }>(
+        enTerminal
+          ? SPACE_TERMINAL
+          : `window.berger.demander('berger:structure', { type: 'space.nouveau' })`
       )
       space = r.space ?? ''
+      choix = r.panneau ?? ''
     }
     if (!/^sp[0-9a-f]{32}$/.test(space)) throw new Error(`space inattendu « ${space} »`)
-    // L'adresse : le seul terminal du space dans le document.
+    // L'adresse : le seul terminal (ou panneau d'agent) du space dans le document.
     let t = ''
-    for (let i = 0; i < 20 && !t; i++, await pause(300)) {
-      const doc = (await o.lireSpace(space)) as { tabs?: { root?: unknown }[] } | null
+    let panneauId = choix
+    for (let i = 0; i < 20 && !t && (enTerminal || reprendre); i++, await pause(300)) {
+      const doc = await lireSpace()
       const l = (doc?.tabs ?? []).flatMap((x) => terminauxDeLArbre(x.root))
-      if (l.length > 1) throw new Error(`plusieurs terminaux dans le space : ${l.join(' ')}`)
+      if (l.length > 1) throw new Error(`plusieurs panneaux dans le space : ${l.join(' ')}`)
       t = l[0] ?? ''
     }
-    if (!t) throw new Error('space absent du document')
+    if (reprendre) panneauId = t.replace(/^agent:/, '')
+    if (enTerminal && !t) throw new Error('space absent du document')
+    if (!enTerminal && !panneauId) throw new Error('écran de choix absent du document')
+    if (!enTerminal && !t) t = `agent:${panneauId}`
 
-    // Le terminal est bien celui du space créé ; sinon rien ne part.
-    const env = Object.fromEntries(
-      Object.entries(process.env).filter(([k]) => !k.startsWith('HC_'))
-    )
-    const hc = (...args: string[]): string => {
-      const p = spawnSync('hc', args, { encoding: 'utf8', env })
-      if (p.status !== 0) throw new Error(`hc ${args[0]} : ${p.stderr.trim()}`)
-      return p.stdout
-    }
-    const garde = (): void => {
+    // Le terminal est bien celui du space créé, ou le panneau d'agent un bloc de ce
+    // space ; sinon rien ne part.
+    const agent = t.startsWith('agent:')
+    const garde = async (): Promise<void> => {
+      if (agent) {
+        const doc = await lireSpace()
+        const b = (doc?.tabs ?? []).flatMap((x) => blocsDe(x.root)).find((x) => x.id === panneauId)
+        if (!b) throw new Error(`${panneauId} n'est pas un panneau du space de test`)
+        return
+      }
       const f = JSON.parse(hc('get', t, '--json')) as {
         address: string
         state: string
@@ -133,27 +207,36 @@ export async function jouerAgent(o: {
       if (f.address !== t || f.state !== 'live' || f.labels?.['herdr.space'] !== space)
         throw new Error(`${t} n'est pas le terminal de test`)
     }
-    garde()
-    note(`adresse ${t}, étiquette ${space}, dossier ${dossier}`)
+    await garde()
+    dossier = realpathSync(mkdtempSync(join(tmpdir(), 'berger-essai-agent-')))
+    note(`adresse ${t}, space ${space}, dossier ${dossier}`)
     wc.send('berger:scenario-space', { space })
     // Tout ce qui touche la page passe par le panneau de cette adresse.
-    const P = `document.querySelector('.xterm-hote[data-adresse=${JSON.stringify(t)}]')?.closest('.panneau')`
+    // Le panneau d'agent peut changer (étape `choix`) : relu à chaque usage.
+    const P = (): string =>
+      agent
+        ? `document.querySelector('#zone-terminaux .panneau[data-panneau=${JSON.stringify(panneauId)}]')`
+        : `document.querySelector('.xterm-hote[data-adresse=${JSON.stringify(t)}]')?.closest('.panneau')`
     const panneau = <T>(code: string): Promise<T> =>
-      js(`(() => { const P = ${P}; if (!P) throw new Error('panneau absent'); return ${code} })()`)
+      js(
+        `(() => { const P = ${P()}; if (!P) throw new Error('panneau absent'); return ${code} })()`
+      )
     const attendre = async (quoi: string, code: string, ms = 60_000): Promise<void> => {
       for (const fin = Date.now() + ms; Date.now() < fin; await pause(300))
-        if (await js<boolean>(`(() => { const P = ${P}; return !!P && !!(${code}) })()`))
+        if (await js<boolean>(`(() => { const P = ${P()}; return !!P && !!(${code}) })()`))
           return note(`vu : ${quoi}`)
       await capture(`pas-vu-${quoi.replace(/[^a-z0-9]+/gi, '-')}`)
       throw new Error(`PAS VU : ${quoi}`)
     }
-    // Un seul terminal affiché, le nôtre, et le space de test est celui de la page.
+    // Un seul panneau affiché, le nôtre, et le space de test est celui de la page.
     const gardePage = async (): Promise<void> => {
-      garde()
+      await garde()
       const seul = await js<string[]>(
-        `[...document.querySelectorAll('.xterm-hote')].map((e) => e.dataset.adresse)`
+        `[...document.querySelectorAll('#zone-terminaux .panneau')].map((e) => e.dataset.panneau)`
       )
-      if (seul.length !== 1 || seul[0] !== t) throw new Error(`page inattendue : ${seul.join(' ')}`)
+      const ici = await js<string | null>(`${P()}?.dataset.panneau ?? null`)
+      if (seul.length !== 1 || !ici || seul[0] !== ici)
+        throw new Error(`page inattendue : ${seul.join(' ')}`)
     }
     const cliquer = async (selecteur: string, i = 0): Promise<void> => {
       await gardePage()
@@ -186,7 +269,7 @@ export async function jouerAgent(o: {
       )
       if (!ok) throw new Error(`introuvable : ${selecteur} « ${texte} »`)
     }
-    // Modèle, effort ou mode de la session, par l'hôte de ce terminal.
+    // Modèle, effort ou mode de la session.
     const regler = async (quoi: string, valeur: string): Promise<void> => {
       await gardePage()
       const r = await js<{ erreur?: string }>(
@@ -195,8 +278,18 @@ export async function jouerAgent(o: {
       if (r.erreur) throw new Error(`réglage ${quoi} : ${r.erreur}`)
       note(`réglé : ${quoi} ${valeur}`)
     }
+    const sansTerminal = (): never => {
+      throw new Error('un panneau d’agent n’a pas de terminal')
+    }
     const outils: Outils = {
-      t,
+      get t() {
+        return t
+      },
+      changerPanneau: (id) => {
+        panneauId = id
+        t = `agent:${id}`
+      },
+      space,
       dossier,
       attendre,
       capture,
@@ -208,15 +301,16 @@ export async function jouerAgent(o: {
         panneau(`[...P.querySelectorAll(${JSON.stringify(s)})].map((e) => e.innerText)`),
       ecrire,
       envoyer: (texte) => {
-        garde()
+        if (agent) sansTerminal()
+        void garde()
         hc('send', t, texte)
       },
       touches: (...noms) => {
-        garde()
+        if (agent) sansTerminal()
         hc('keys', t, ...noms)
       },
-      ecran: () => hc('read', '--lines', '0', t),
-      fiche: () => JSON.parse(hc('get', t, '--json')),
+      ecran: () => (agent ? '' : hc('read', '--lines', '0', t)),
+      fiche: () => (agent ? {} : JSON.parse(hc('get', t, '--json'))),
       repos: () =>
         attendre(
           'tour fini',
@@ -243,30 +337,61 @@ export async function jouerAgent(o: {
       ouvrirReglages: () => wc.send('berger:ouvrir-reglages', { section: 'vue-agent' }),
       cacher: (oui) => (oui ? w.hide() : w.showInactive()),
       note,
-      pause
+      pause,
+      session: async () => {
+        const doc = await lireSpace()
+        const b = (doc?.tabs ?? []).flatMap((x) => blocsDe(x.root)).find((x) => x.id === panneauId)
+        const props = b?.content?.['props'] as { session?: string | null } | undefined
+        return props?.session ?? null
+      },
+      etatColonne: () =>
+        js<string>(
+          `document.querySelector('.ligne-agent[data-cle=${JSON.stringify(t)}] .etat-agent')?.getAttribute('aria-label') ?? 'absent'`
+        ),
+      js,
+      lireSpace,
+      hc
     }
-    await attendre('terminal de test', `P.querySelector('.xterm-screen')`, 10_000)
+    if (agent && !reprendre)
+      await attendre('écran de choix', `P.querySelector('.panneau-choix button')`, 10_000)
+    else if (agent) await attendre('panneau d’agent', `P.querySelector('.vue-agent')`, 10_000)
+    else await attendre('terminal de test', `P.querySelector('.xterm-screen')`, 10_000)
     await gardePage()
     if (etapes.includes('blanc')) note('essai à blanc : rien tapé')
-    else {
+    else if (enTerminal) {
       await pause(1500)
-      if (etapes.includes('comptes')) await comptes(outils)
-      else if (etapes.includes('bascule')) await largeurBascule(outils)
-      else if (etapes.includes('copie')) await copie(outils, process.env['BERGER_DONNEES'])
-      else if (etapes.includes('reglages')) await reglages(outils, process.env['BERGER_DONNEES'])
-      else if (etapes.includes('lecture-seule')) await lectureSeule(outils)
-      else if (etapes.includes('depart-claude')) await depart(outils, 'claude')
-      else if (etapes.includes('rebranche')) await rebranche(outils)
-      else await depart(outils, 'antoine')
+      await ouvrirTerminal(outils)
+      if (etapes.includes('bascule')) {
+        await largeurBascule(outils)
+        await outils.bascule(1)
+        await outils.attendre('vue agent', `P.querySelector('.vue-agent')`)
+      }
+      if (etapes.includes('frappe')) await frappe(outils)
+      if (etapes.includes('file')) await file(outils)
+      if (etapes.includes('touches')) await touches(outils)
+      if (etapes.includes('question')) await questionTerminal(outils)
+      if (etapes.includes('usage')) await usage(outils)
+      if (etapes.includes('permission')) await permissionTerminal(outils)
+      if (etapes.includes('base')) await base(outils)
+    } else {
+      await pause(1000)
+      if (reprendre) {
+        if (etapes.includes('relance-berger')) await relanceBerger2(outils)
+      } else {
+        preparerDossier(dossier)
+        if (etapes.includes('choix')) await choixPanneau(outils, choix)
+        else await choisirAgent(outils, choix)
+        await ouvrir(outils)
+      }
+      if (etapes.includes('relance-berger') && !reprendre) await relanceBerger1(outils)
+      if (etapes.includes('copie')) await copie(outils, process.env['BERGER_DONNEES'])
+      if (etapes.includes('reglages')) await reglages(outils, process.env['BERGER_DONNEES'])
       if (etapes.includes('animations')) await animations(outils, process.env['BERGER_DONNEES'])
       if (etapes.includes('permission')) await permission(outils)
       if (etapes.includes('question')) await question(outils)
       if (etapes.includes('plan')) await plan(outils)
       if (etapes.includes('pendant')) await pendant(outils)
       if (etapes.includes('reglages-hote')) await reglagesHote(outils)
-      if (etapes.includes('hc-send')) await hcSend(outils)
-      if (etapes.includes('aller-retour')) await allerRetour(outils)
-      if (etapes.includes('quitter-pendant')) await quitterPendant(outils)
       if (etapes.includes('jauges')) await jauges(outils)
       if (etapes.includes('infos')) await infos(outils)
       if (etapes.includes('commandes')) await commandes(outils)
@@ -290,8 +415,9 @@ export async function jouerAgent(o: {
       if (etapes.includes('relance')) await relance(outils)
       if (etapes.includes('reprise')) await reprise(outils)
       if (etapes.includes('permissions')) await permissions(outils)
-      // En dernier : Claude s'y ferme.
-      if (etapes.includes('base')) await base(outils)
+      if (etapes.includes('autre-berger')) await autreBerger(outils)
+      // En dernier : le panneau devient un terminal.
+      if (etapes.includes('aller-retour')) await allerRetour(outils)
     }
   } catch (e) {
     note(`ARRÊT : ${(e as Error).message}`)
@@ -302,6 +428,8 @@ export async function jouerAgent(o: {
         `window.berger.demander('berger:structure', { type: 'space.fermer', space: ${JSON.stringify(space)} })`
       ).catch((e) => note(`fermeture : ${(e as Error).message}`))
     note('fin')
+    // `quitter` : Berger quitte comme par ⌘Q (les Claude des panneaux d'agent s'arrêtent).
+    if (etapes.includes('quitter')) setTimeout(() => app.quit(), 500)
   }
 }
 
@@ -453,136 +581,473 @@ function terminalVu(x: Outils): Promise<string> {
   })`)
 }
 
-// Lance l'hôte depuis l'écran de départ, avec ce compte, dans le dossier d'essai ;
-// puis Haiku et le mode manuel pour la session (les limites sont économisées et
-// chaque outil demande une autorisation).
-async function ouvrir(x: Outils, compte = 'antoine'): Promise<void> {
+// Claude Code lancé dans le terminal du space de test (compte ~/.claude-antoine, Haiku,
+// mode manuel), puis la vue agent par la bascule. La confiance du dossier neuf se
+// donne dans la carte, par la frappe d'une touche.
+async function ouvrirTerminal(x: Outils): Promise<void> {
   const skill = join(x.dossier, '.claude', 'skills', 'essai-ok')
   mkdirSync(skill, { recursive: true })
   writeFileSync(
     join(skill, 'SKILL.md'),
     '---\nname: essai-ok\ndescription: Commande d’essai\n---\nRéponds seulement OK, sans outil.\n'
   )
-  x.envoyer(`cd '${x.dossier}'`)
-  await x.pause(800)
+  x.envoyer(
+    `cd '${x.dossier}' && CLAUDE_CONFIG_DIR='${join(homedir(), '.claude-antoine')}' claude --model haiku --permission-mode default`
+  )
+  await x.attendre('Claude Code', `P.querySelector('.programme')?.textContent === 'Claude Code'`)
   await x.bascule(1)
-  await x.attendre(
-    'écran de départ',
-    `P.querySelector('.agent-depart .agent-comptes button:not(:disabled)')`
+  await x.attendre('vue agent', `P.querySelector('.vue-agent')`)
+  // Dossier neuf : la confiance est donnée dans la carte.
+  await x.attendre('carte de confiance', `P.querySelector('.agent-option')`, 20_000)
+  x.note(`carte : ${JSON.stringify(await x.textes('.agent-choix'))}`)
+  await x.capture('01-confiance')
+  // Cliquée trop tôt, Claude ne voit pas la touche : recliquée tant que la carte reste.
+  for (let essai = 0; ; essai++) {
+    await x.cliquer('.agent-option', 1)
+    try {
+      await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 6000)
+      break
+    } catch (e) {
+      x.note(`carte encore là : ${JSON.stringify(await x.textes('.agent-note'))}`)
+      if (essai >= 2) throw e
+    }
+  }
+  await x.pause(3000)
+}
+
+// Trois messages envoyés pendant que Claude travaille : ils arrivent dans
+// l'ordre où ils ont été tapés.
+async function file(x: Outils): Promise<void> {
+  await x.ecrire('Écris les nombres de 1 à 400 en toutes lettres, un par ligne, sans outil.')
+  await x.attendre('au travail', `P.querySelector('.vue-agent.au-travail')`)
+  for (const m of ['Réponds A', 'Réponds B', 'Réponds C']) {
+    await x.ecrire(m)
+    await x.pause(400)
+  }
+  x.note(`bulles en attente : ${JSON.stringify(await x.textes('.agent-moi.en-attente'))}`)
+  x.note(`écran : ${JSON.stringify(x.ecran().split('\n').slice(-24).join('\n'))}`)
+  await x.capture('file')
+  // ↑ dans le champ vide : la file revient dans le champ, et ne part plus.
+  await x.panneau(
+    `P.querySelector('.vue-agent textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }))`
   )
-  await x.capture('00-depart')
-  await x.cliquerTexte(
-    '.agent-depart .agent-comptes button',
-    compte === 'claude' ? '~/.claude' : `~/.claude-${compte}`
+  await x.attendre('file reprise', `P.querySelector('.vue-agent textarea').value`, 10_000)
+  x.note(
+    `champ repris : ${JSON.stringify(await x.panneau(`P.querySelector('.vue-agent textarea').value`))}`
+  )
+  x.note(`bulles restantes : ${JSON.stringify(await x.textes('.agent-moi.en-attente'))}`)
+  x.note(`champ de Claude : ${JSON.stringify(x.ecran().split('\n').slice(-6).join('\n'))}`)
+  await x.capture('file-reprise')
+  await x.panneau(
+    `(() => { const c = P.querySelector('.vue-agent textarea'); c.value = ''; c.dispatchEvent(new Event('input', { bubbles: true })) })()`
   )
   await x.attendre(
-    'hôte lancé',
-    `P.querySelector('.programme')?.textContent === 'Claude Code' && !P.querySelector('.vue-agent.en-depart')`,
+    'file vidée',
+    `!P.querySelector('.agent-moi.en-attente') && !P.querySelector('.vue-agent.au-travail')`,
+    120_000
+  )
+  x.note(`messages : ${JSON.stringify(await x.textes('.agent-moi'))}`)
+}
+
+// Une question de Claude : titres et descriptions à part, réponse écrite dans la
+// carte, puis « En parler d'abord » qui laisse la main au champ de la vue.
+async function questionTerminal(x: Outils): Promise<void> {
+  const demander = async (): Promise<void> => {
+    await x.ecrire(
+      'Utilise l’outil AskUserQuestion pour me demander ma couleur préférée, avec trois options et leur description.'
+    )
+    await x.attendre('question', `P.querySelector('.agent-option-detail')`, 60_000)
+  }
+  await demander()
+  x.note(`options : ${JSON.stringify(await x.textes('.agent-option'))}`)
+  await x.capture('question')
+  const libre = `[...P.querySelectorAll('.agent-option')].find((b) => b.textContent.includes('Écrire une réponse'))`
+  await x.panneau(`${libre}.click()`)
+  await x.attendre('champ libre', `P.querySelector('.agent-option-libre')`)
+  await x.panneau(`(() => {
+    const c = P.querySelector('.agent-option-libre')
+    c.value = 'Violet, très joli'
+    c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+  })()`)
+  await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 20_000)
+  await x.repos()
+  x.note(`après la réponse : ${JSON.stringify((await x.textes('.agent-fil > *')).slice(-3))}`)
+  await demander()
+  const discuter = `[...P.querySelectorAll('.agent-option')].find((b) => b.textContent.includes('En parler'))`
+  await x.panneau(`${discuter}.click()`)
+  await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 20_000)
+  await x.pause(800)
+  x.note(
+    `en parler : vue agent ${await x.panneau<boolean>(`!!P.querySelector('.vue-agent')`)}, champ actif ${await x.panneau<boolean>(`document.activeElement === P.querySelector('.agent-saisie textarea')`)}`
+  )
+  await x.repos()
+}
+
+// ⌃↵ pendant un long tour : Claude le coupe et prend le message tout de suite.
+// Puis Échap dans le champ coupe un autre long tour.
+async function touches(x: Outils): Promise<void> {
+  const touche = (init: string): Promise<unknown> =>
+    x.panneau(
+      `(() => { const c = P.querySelector('.vue-agent textarea'); c.focus(); c.dispatchEvent(new KeyboardEvent('keydown', { ${init}, bubbles: true, cancelable: true })) })()`
+    )
+  const libre = `!P.querySelector('.agent-moi.en-attente') && !P.querySelector('.vue-agent.au-travail')`
+  await x.ecrire('Écris les nombres de 1 à 400 en toutes lettres, un par ligne, sans outil.')
+  await x.attendre('au travail', `P.querySelector('.vue-agent.au-travail')`)
+  await x.pause(2000)
+  await x.panneau(
+    `(() => { const c = P.querySelector('.vue-agent textarea'); c.value = 'Arrête la liste. Réponds seulement le mot FORCÉ.'; c.dispatchEvent(new Event('input', { bubbles: true })) })()`
+  )
+  const debut = Date.now()
+  await touche(`key: 'Enter', ctrlKey: true`)
+  await x.attendre(
+    'message forcé pris',
+    `[...P.querySelectorAll('.agent-moi')].some((e) => e.textContent.includes('FORCÉ') && !e.classList.contains('en-attente'))`,
+    15_000
+  )
+  x.note(`message forcé pris en ${Date.now() - debut} ms`)
+  await x.attendre('repos', libre, 120_000)
+  x.note(
+    `dernière réponse : ${JSON.stringify((await x.textes('.agent-texte')).at(-1)?.slice(0, 80))}`
+  )
+  x.note(
+    `écran : ${JSON.stringify(
+      x
+        .ecran()
+        .split('\n')
+        .filter((l) => l.trim())
+        .slice(-14)
+        .join('\n')
+    )}`
+  )
+  await x.capture('force')
+  await x.ecrire('Écris les nombres de 1 à 400 en toutes lettres, un par ligne, sans outil.')
+  await x.attendre('au travail', `P.querySelector('.vue-agent.au-travail')`)
+  await x.pause(2000)
+  const arret = Date.now()
+  await touche(`key: 'Escape'`)
+  await x.attendre('arrêté par Échap', libre, 30_000)
+  x.note(`arrêté en ${Date.now() - arret} ms`)
+  await x.attendre('message rendu', `P.querySelector('.vue-agent textarea').value`, 5000)
+  x.note(
+    `champ après Échap : ${JSON.stringify(await x.panneau(`P.querySelector('.vue-agent textarea').value`))}`
+  )
+  x.note(
+    `écran : ${JSON.stringify(
+      x
+        .ecran()
+        .split('\n')
+        .filter((l) => l.trim())
+        .slice(-8)
+        .join('\n')
+    )}`
+  )
+  await x.capture('echap')
+}
+
+// `/usage` : l'écran de la vue montre le panneau de Claude (refermé chez lui),
+// et les jauges vieillies (grisées, sans « il y a ») en reprennent les limites.
+async function usage(x: Outils): Promise<void> {
+  await x.ecrire('Réponds seulement OK')
+  await x.attendre('réponse', `P.querySelector('.agent-texte')`)
+  await x.repos()
+  await x.attendre('jauges', `P.querySelectorAll('.agent-jauge').length >= 2`, 20_000)
+  const lire = async (): Promise<string[][]> =>
+    x.panneau(
+      `[...P.querySelectorAll('.agent-jauge')].map((e) => [e.innerText, e.title, e.className])`
+    )
+  const racine = join(homedir(), '.cache', 'berger', 'etat')
+  const fichier = readdirSync(racine)
+    .filter((n) => n.endsWith('.json'))
+    .map((n) => join(racine, n))
+    .find((f) => readFileSync(f, 'utf8').includes(x.dossier))
+  if (!fichier) throw new Error('fichier d’état de la session introuvable')
+  // La ligne d'état de Claude peut réécrire le fichier entre-temps : la date est remise.
+  for (let essai = 0; ; essai++) {
+    const avant = Date.now() / 1000 - 12 * 60
+    utimesSync(fichier, avant, avant)
+    try {
+      await x.attendre('vieillies', `P.querySelector('.agent-jauge.vieille')`, 2000)
+      break
+    } catch (e) {
+      if (essai >= 4) throw e
+    }
+  }
+  const vieilles = await lire()
+  x.note(`jauges vieilles : ${JSON.stringify(vieilles)}`)
+  if (vieilles.some(([t]) => t.includes('il y a'))) throw new Error('« il y a » encore affiché')
+  await x.capture('90-usage-avant')
+  await x.ecrire('/usage')
+  await x.attendre(
+    'écran /usage',
+    `P.querySelector('.agent-ecran.usage .agent-usage-limite')`,
+    20_000
+  )
+  x.note(
+    `écran /usage : ${JSON.stringify(await x.textes('.agent-ecran.usage .agent-ecran-liste > *'))}`
+  )
+  const message = await x.textes('.agent-ecran.usage .agent-ecran-message.erreur')
+  if (message.length) throw new Error(`erreur : ${message.join(' | ')}`)
+  await x.capture('91-usage-ecran')
+  await x.cliquer('.agent-ecran.usage .agent-sous-tete .agent-icone')
+  await x.attendre('écran fermé', `!P.querySelector('.agent-ecran')`, 3000)
+  // Le contexte est propre à la session : seules les limites du compte reviennent.
+  await x.attendre(
+    'relevées',
+    `[...P.querySelectorAll('.agent-jauge')].slice(1).every((e) => !e.classList.contains('vieille'))`,
+    20_000
+  )
+  x.note(`jauges après /usage : ${JSON.stringify(await lire())}`)
+  const erreurs = await x.textes('.agent-note.erreur')
+  if (erreurs.length) throw new Error(`erreur : ${erreurs.join(' | ')}`)
+  await x.pause(1500)
+  await x.capture('92-usage-apres')
+}
+
+// Le dossier d'essai : une skill d'essai pour la liste des commandes.
+function preparerDossier(dossier: string): void {
+  const skill = join(dossier, '.claude', 'skills', 'essai-ok')
+  mkdirSync(skill, { recursive: true })
+  writeFileSync(
+    join(skill, 'SKILL.md'),
+    '---\nname: essai-ok\ndescription: Commande d’essai\n---\nRéponds seulement OK, sans outil.\n'
+  )
+}
+
+const COMPTE_ESSAI = join(homedir(), '.claude-antoine')
+
+// L'écran de choix du space de test devient un panneau d'agent (compte ~/.claude-antoine,
+// dossier d'essai), par la même demande que son bouton.
+async function choisirAgent(x: Outils, choix: string): Promise<void> {
+  const onglet = (await x.lireSpace())?.tabs?.[0]?.id
+  const r = await x.js<{ erreur?: string }>(
+    `window.berger.demander('berger:structure', ${JSON.stringify({
+      type: 'panneau.choisir',
+      space: x.space,
+      onglet,
+      panneau: choix,
+      dossier: x.dossier,
+      choix: { genre: 'agent', compte: COMPTE_ESSAI }
+    })})`
+  )
+  if (r.erreur) throw new Error(`choix : ${r.erreur}`)
+}
+
+// Les terminaux vivants du core (adresses).
+const terminauxVivants = (x: Outils): string[] =>
+  (JSON.parse(x.hc('ls', '--json')) as { terminals: { address: string }[] }).terminals.map(
+    (t) => t.address
+  )
+
+// L'écran de choix : à côté du premier, un second dans le dossier d'essai. Entrée lance
+// un terminal dans le premier ; un clic sur « Agent · ~/.claude-antoine » fait du second
+// un panneau d'agent, sans aucun terminal du core en plus. Le terminal est fermé ensuite.
+async function choixPanneau(x: Outils, choix: string): Promise<void> {
+  const onglet = (await x.lireSpace())?.tabs?.[0]?.id
+  const sel = (id: string): string =>
+    `document.querySelector('#zone-terminaux .panneau[data-panneau=${JSON.stringify(id)}]')`
+  const voir = async (quoi: string, code: string, ms = 20_000): Promise<void> => {
+    for (const fin = Date.now() + ms; Date.now() < fin; await x.pause(300))
+      if (await x.js<boolean>(`!!(${code})`)) return x.note(`vu : ${quoi}`)
+    await x.capture(`pas-vu-${quoi.replace(/[^a-z0-9]+/gi, '-')}`)
+    throw new Error(`PAS VU : ${quoi}`)
+  }
+  const r = await x.js<{ panneau?: string; erreur?: string }>(
+    `window.berger.demander('berger:structure', ${JSON.stringify({
+      type: 'panneau.diviser',
+      space: x.space,
+      onglet,
+      panneau: choix,
+      sens: 'right',
+      dossier: x.dossier
+    })})`
+  )
+  const second = r.panneau
+  if (!second) throw new Error(`découpage : ${r.erreur}`)
+  await voir('deux écrans de choix', `${sel(second)}?.querySelector('.panneau-choix button')`)
+  await x.pause(800)
+  x.note(
+    `écran de choix : ${JSON.stringify(await x.js(`${sel(second)}.querySelector('.panneau-choix').innerText`))}`
+  )
+  await x.capture('00-choix')
+  // Entrée sur le premier : un terminal.
+  await x.js(
+    `${sel(choix)}.querySelector('.panneau-choix').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`
+  )
+  await voir('terminal lancé par Entrée', `${sel(choix)}?.querySelector('.xterm-hote')`)
+  const terminal = (await x.lireSpace())?.tabs
+    ?.flatMap((o) => blocsDe(o.root))
+    .find((b) => b.id === choix)?.content?.['terminal'] as string | undefined
+  if (!terminal) throw new Error('le premier panneau n’est pas un terminal')
+  const avant = terminauxVivants(x)
+  x.note(`terminal ${terminal} vivant : ${avant.includes(terminal)}`)
+  // Un clic sur le bouton du compte d'essai : un panneau d'agent.
+  const bouton = `[...${sel(second)}.querySelectorAll('.panneau-choix button')].find((b) => b.innerText.includes('~/.claude-antoine'))`
+  if (!(await x.js<boolean>(`!!${bouton}`))) throw new Error('bouton du compte d’essai absent')
+  await x.js(`${bouton}.click()`)
+  await voir(
+    'panneau d’agent',
+    `${sel(second)}?.querySelector('.vue-agent[data-pilote="hote"]')`,
     30_000
   )
-  await x.attendre(
-    'hôte branché',
-    `P.querySelector('.vue-agent[data-pilote="hote"][data-branche="oui"]')`,
-    30_000
+  const apres = terminauxVivants(x)
+  const nouveaux = apres.filter((a) => !avant.includes(a))
+  x.note(`terminaux du core créés pour le panneau d’agent : ${JSON.stringify(nouveaux)}`)
+  if (nouveaux.length) throw new Error('un terminal a été créé pour le panneau d’agent')
+  await x.capture('00-choix-fait')
+  await x.js(
+    `window.berger.demander('berger:structure', ${JSON.stringify({
+      type: 'panneau.fermer',
+      space: x.space,
+      onglet,
+      panneau: choix,
+      terminal
+    })})`
   )
+  x.changerPanneau(second)
+  await x.attendre('panneau d’agent seul', `!document.querySelector('.xterm-hote')`, 10_000)
+}
+
+// Le panneau d'agent lancé (par l'écran de choix) : Haiku et le mode manuel pour la
+// session (les limites sont économisées et chaque outil demande une autorisation).
+async function ouvrir(x: Outils): Promise<void> {
+  await x.attendre('panneau d’agent', `P.querySelector('.vue-agent[data-pilote="hote"]')`, 30_000)
   await x.regler('modele', 'haiku')
   await x.regler('mode', 'default')
-  x.note(`terminal de l'hôte : ${JSON.stringify(x.ecran().split('\n').slice(-4).join('\n'))}`)
-}
-
-// Dossier neuf pour Claude Code en terminal : la confiance se donne dans le terminal
-// (l'hôte n'en demande pas). Puis on attend son champ de message.
-async function confiance(x: Outils): Promise<void> {
-  let appui = 0
-  for (let i = 0; i < 60; i++) {
-    await x.pause(500)
-    const e = x.ecran()
-    if (/Yes, I trust this folder/.test(e)) {
-      // Une touche donnée trop tôt se perd : redonnée tant que la question reste.
-      if (Date.now() - appui > 2500) {
-        appui = Date.now()
-        if (/❯ No, exit/.test(e)) x.touches('down', 'enter')
-        else x.touches('enter')
-      }
-      continue
-    }
-    if (i > 4 && /^❯ /m.test(e) && /─{10,}/.test(e)) return
-  }
-  throw new Error('Claude Code n’a pas montré son champ')
-}
-
-// Arrête l'hôte du terminal de test par sa prise (ordre `quitter`) : le shell revient.
-function quitterHote(x: Outils): void {
-  const prise = join(homedir(), '.cache', 'berger', 'hotes', `${x.t}.sock`)
-  spawnSync('nc', ['-U', '-w', '2', prise], {
-    input: '{"n":1,"type":"quitter"}\n',
-    encoding: 'utf8',
-    timeout: 4000
-  })
-}
-
-// Claude Code lancé dans le terminal : la vue le montre en lecture seule, avec le
-// bandeau ; « Reprendre dans la vue agent » le quitte et l'hôte reprend la conversation.
-async function lectureSeule(x: Outils): Promise<void> {
-  x.envoyer(`cd '${x.dossier}' && claude --model haiku`)
-  await x.attendre('Claude Code', `P.querySelector('.programme')?.textContent === 'Claude Code'`)
-  await confiance(x)
-  x.envoyer('Réponds seulement OK.')
-  await x.bascule(1)
-  await x.attendre(
-    'lecture seule',
-    `P.querySelector('.vue-agent[data-pilote="terminal"] .agent-bandeau:not([hidden])')`
-  )
-  await x.attendre('réponse lue', `P.querySelector('.agent-texte')`, 90_000)
-  await x.attendre('au repos', `P.querySelector('.agent-bandeau-bouton:not(:disabled)')`, 90_000)
-  x.note(`bandeau : ${JSON.stringify(await x.textes('.agent-bandeau'))}`)
-  await x.capture('40-lecture-seule')
-  await x.cliquer('.agent-bandeau-bouton')
-  await x.attendre(
-    'repris par l’hôte',
-    `P.querySelector('.vue-agent[data-pilote="hote"][data-branche="oui"]')`,
-    60_000
-  )
   await x.pause(1500)
-  x.note(`messages gardés : ${JSON.stringify(await x.textes('.agent-moi'))}`)
-  await x.capture('41-repris')
-  await x.ecrire('Réponds seulement ENCORE.')
-  await x.attendre(
-    'réponse de l’hôte',
-    `[...P.querySelectorAll('.agent-texte')].some((e) => e.innerText.includes('ENCORE'))`,
-    90_000
-  )
-  await x.repos()
-  x.note(`messages : ${JSON.stringify(await x.textes('.agent-moi'))}`)
-  await x.capture('42-suite')
+  x.note(`bandeau : ${JSON.stringify(await x.textes('.bandeau'))}`)
+  x.note(`dans la colonne : ${await x.etatColonne()}`)
+  await x.capture('01-lance')
 }
 
-// Avec le compte demandé : l'hôte se lance depuis l'écran de départ, Claude répond,
-// et le journal est écrit dans ce compte.
-async function depart(x: Outils, compte: string): Promise<void> {
-  await ouvrir(x, compte)
-  await x.capture(`01-lance-${compte}`)
-  if (compte === 'antoine') return
-  await x.ecrire('Réponds seulement BONJOUR, sans outil.')
+// Avant de quitter Berger (avec `garder`) : un mot à retenir, et la conversation notée.
+async function relanceBerger1(x: Outils): Promise<void> {
+  await x.ecrire('Retiens le mot ZÈBRE. Réponds seulement OK, sans outil.')
+  await x.attendre('réponse', `P.querySelector('.agent-texte')`, 90_000)
+  await x.repos()
+  await x.pause(1500)
+  x.note(`session avant de quitter : ${await x.session()}`)
+  x.note(`relancer avec BERGER_SCENARIO_REPRENDRE=${x.space}`)
+  await x.capture('a0-avant-relance')
+}
+
+// Un Claude lancé pour cette conversation (processus dont les arguments la nomment).
+function claudeLance(session: string): boolean {
+  const r = spawnSync('/bin/ps', ['-axo', 'args='], { encoding: 'utf8' })
+  return r.stdout.split('\n').some((l) => l.includes('claude') && l.includes(session))
+}
+
+// Berger relancé (BERGER_SCENARIO_REPRENDRE) : le panneau d'agent est à sa place, seul
+// dans son onglet, avec sa conversation lue dans le journal ; aucun Claude n'est lancé
+// avant le premier message, qui continue la conversation.
+async function relanceBerger2(x: Outils): Promise<void> {
+  const doc = await x.lireSpace()
+  const blocs = (doc?.tabs ?? []).flatMap((o) => blocsDe(o.root))
+  x.note(
+    `space : nom « ${doc?.name ?? ''} », dossier « ${doc?.folder ?? ''} », ${doc?.tabs?.length} onglet(s), blocs ${JSON.stringify(blocs.map((b) => b.content?.['mod'] ?? 'terminal'))}`
+  )
+  x.note(
+    `dans la barre : ${JSON.stringify(await x.js(`[...document.querySelectorAll('.ligne-space')].map((e) => e.innerText)`))}`
+  )
+  const session = await x.session()
+  await x.attendre('conversation revenue', `P.querySelectorAll('.agent-texte').length`, 20_000)
+  x.note(`messages : ${JSON.stringify(await x.textes('.agent-moi'))}`)
+  await x.pause(2000)
+  const lance = session ? claudeLance(session) : false
+  x.note(`session ${session}, Claude lancé avant le premier message : ${lance}`)
+  if (lance) throw new Error('Claude lancé sans message')
+  await x.capture('a1-apres-relance')
+  await x.regler('modele', 'haiku')
+  await x.ecrire('Quel mot t’ai-je demandé de retenir ? Réponds en un seul mot, sans outil.')
   await x.attendre(
-    'réponse',
-    `[...P.querySelectorAll('.agent-texte')].some((e) => e.innerText.includes('BONJOUR'))`,
+    'le mot retenu',
+    `[...P.querySelectorAll('.agent-texte')].some((e) => /z[èe]bre/i.test(e.innerText))`,
     90_000
   )
   await x.repos()
-  const id = sessionAuPremierPlan(x)
-  const dossier = compte === 'claude' ? '.claude' : `.claude-${compte}`
-  const projets = join(homedir(), dossier, 'projects')
-  const trouve = readdirSync(projets).some((d) => {
-    try {
-      return readdirSync(join(projets, d)).includes(`${id}.jsonl`)
-    } catch {
-      return false
-    }
-  })
-  x.note(`compte ${dossier} : session ${id}, journal trouvé ${trouve}`)
-  if (!trouve) throw new Error('journal absent du compte')
-  await x.capture(`02-repondu-${compte}`)
+  const apres = await x.session()
+  x.note(`session après : ${apres}`)
+  if (apres !== session) throw new Error('conversation changée')
+  await x.capture('a2-continue')
+}
+
+// Un panneau d'agent qui appartient à un autre Berger (`Berger-essai`) : sa conversation
+// se lit, rien ne s'y écrit, aucun Claude n'y est lancé.
+async function autreBerger(x: Outils): Promise<void> {
+  await x.ecrire('Réponds seulement OK, sans outil.')
+  await x.attendre('réponse', `P.querySelector('.agent-texte')`, 90_000)
+  await x.repos()
+  await x.pause(1000)
+  const session = await x.session()
+  if (!session) throw new Error('pas de conversation à montrer')
+  const onglet = (await x.lireSpace())?.tabs?.[0]?.id ?? ''
+  const panneau = x.t.replace(/^agent:/, '')
+  const r = await x.js<{ panneau?: string; erreur?: string }>(
+    `window.berger.demander('berger:structure', ${JSON.stringify({
+      type: 'panneau.diviser',
+      space: x.space,
+      onglet,
+      panneau,
+      sens: 'down',
+      dossier: x.dossier
+    })})`
+  )
+  const autre = r.panneau
+  if (!autre) throw new Error(`découpage : ${r.erreur}`)
+  // Écrit dans le document comme le ferait l'autre Berger.
+  const hc = await Hc.ouvrir()
+  try {
+    await ecrireDoc((m, p) => hc.requete(m, p), {
+      type: 'panneau.contenu',
+      space: x.space,
+      onglet,
+      panneau: autre,
+      contenu: {
+        mod: MOD_AGENT,
+        props: { compte: COMPTE_ESSAI, dossier: x.dossier, session, berger: 'Berger-essai' }
+      }
+    })
+  } finally {
+    hc.fermer()
+  }
+  const sel = `document.querySelector('#zone-terminaux .panneau[data-panneau=${JSON.stringify(autre)}]')`
+  for (let i = 0; ; i++) {
+    if (await x.js<boolean>(`!!${sel}?.querySelector('.vue-agent.lecture-seule .agent-texte')`))
+      break
+    if (i > 40) throw new Error('panneau de l’autre Berger non montré')
+    await x.pause(300)
+  }
+  await x.pause(800)
+  const bandeau = await x.js<string>(`${sel}.querySelector('.agent-bandeau').innerText`)
+  const champ = await x.js<boolean>(
+    `${sel}.querySelector('.agent-saisie').getBoundingClientRect().height > 0`
+  )
+  const envoi = await x.js<{ erreur?: string }>(
+    `window.berger.demander('berger:agent-envoyer', { adresse: ${JSON.stringify(`agent:${autre}`)}, texte: 'x' })`
+  )
+  x.note(`autre Berger : bandeau « ${bandeau} », champ visible ${champ}, envoi : ${envoi.erreur}`)
+  x.note(
+    `dans la colonne : ${await x.js(`document.querySelector('.ligne-agent[data-cle="agent:${autre}"] .etat-agent')?.getAttribute('aria-label')`)}`
+  )
+  await x.capture('b0-autre-berger')
+  if (champ || !envoi.erreur?.includes('autre Berger'))
+    throw new Error('panneau de l’autre Berger modifiable')
+  await x.js(
+    `window.berger.demander('berger:structure', ${JSON.stringify({ type: 'panneau.fermer', space: x.space, onglet, panneau: autre })})`
+  )
+  await x.pause(1000)
+}
+
+// Une autorisation de Claude en terminal, réglée dans la carte par la frappe d'une touche.
+async function permissionTerminal(x: Outils): Promise<void> {
+  await x.ecrire('Lance exactement cette commande avec l’outil Bash : touch essai-terminal.txt')
+  await x.attendre('carte d’autorisation', `P.querySelector('.agent-choix .agent-option')`, 90_000)
+  x.note(`carte : ${JSON.stringify(await x.textes('.agent-choix .agent-option'))}`)
+  await x.capture('t0-permission')
+  await x.cliquer('.agent-choix .agent-option', 0)
+  await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 20_000)
+  await x.repos()
+  x.note(`fichier créé : ${readdirSync(x.dossier).includes('essai-terminal.txt')}`)
+  await x.capture('t1-autorise')
 }
 
 // Une question à cases à cocher : deux cases cochées, la réponse part dans la carte.
@@ -661,7 +1126,7 @@ async function pendant(x: Outils): Promise<void> {
   await x.pause(4000)
   await x.cliquer('.agent-icone.arret')
   await x.attendre('arrêté', `!P.querySelector('.vue-agent.au-travail')`, 20_000)
-  x.note(`arrêté, état du core : ${JSON.stringify((x.fiche() as { status?: unknown }).status)}`)
+  x.note(`arrêté, état dans la colonne : ${await x.etatColonne()}`)
   await x.capture('52-arrete')
 }
 
@@ -686,26 +1151,8 @@ async function reglagesHote(x: Outils): Promise<void> {
     throw new Error(`réglages non suivis : ${vus.join(' ')}`)
 }
 
-// Un `hc send` vers le terminal de l'hôte : Claude le reçoit, la vue le montre.
-async function hcSend(x: Outils): Promise<void> {
-  x.envoyer('Réponds seulement RECU-PAR-HC, sans outil.')
-  await x.attendre(
-    'message de hc send',
-    `[...P.querySelectorAll('.agent-moi')].some((e) => e.innerText.includes('RECU-PAR-HC'))`,
-    30_000
-  )
-  await x.attendre(
-    'réponse',
-    `[...P.querySelectorAll('.agent-texte')].some((e) => e.innerText.includes('RECU-PAR-HC'))`,
-    90_000
-  )
-  await x.repos()
-  x.note(`terminal de l'hôte : ${JSON.stringify(x.ecran().split('\n').slice(-4).join('\n'))}`)
-  await x.capture('90-hc-send')
-}
-
-// « Ouvrir dans le terminal », puis « Reprendre dans la vue agent » : la même
-// conversation des deux côtés, rien de perdu.
+// « Ouvrir dans le terminal » : Claude au repos s'arrête, le panneau devient un terminal
+// où le vrai Claude Code reprend la même conversation (`claude --resume`).
 async function allerRetour(x: Outils): Promise<void> {
   await x.ecrire('Écris exactement le mot ALPHA, et rien d’autre.')
   await x.attendre(
@@ -714,81 +1161,46 @@ async function allerRetour(x: Outils): Promise<void> {
     90_000
   )
   await x.repos()
-  const avant = sessionAuPremierPlan(x)
-  await x.cliquer('.bascule-vue button', 0)
-  for (let i = 0; ; i++) {
-    const f = x.fiche() as { foreground?: { argv?: string[] } }
-    if (f.foreground?.argv?.[0]?.split('/').pop() === 'claude') break
-    if (i > 60) throw new Error('Claude Code n’est pas revenu dans le terminal')
-    await x.pause(500)
+  await x.pause(1000)
+  const session = await x.session()
+  const panneau = x.t.replace(/^agent:/, '')
+  await x.cliquer('.vers-terminal')
+  let terminal = ''
+  for (let i = 0; !terminal; i++) {
+    const b = (await x.lireSpace())?.tabs
+      ?.flatMap((o) => blocsDe(o.root))
+      .find((y) => y.id === panneau)
+    terminal = (b?.content?.['terminal'] as string | undefined) ?? ''
+    if (i > 40) throw new Error('le panneau n’est pas devenu un terminal')
+    await x.pause(300)
   }
+  // Le terminal est bien celui du space de test.
+  const f = JSON.parse(x.hc('get', terminal, '--json')) as { labels?: Record<string, string> }
+  if (f.labels?.['herdr.space'] !== x.space)
+    throw new Error(`${terminal} n'est pas du space de test`)
+  for (let i = 0; i < 60; i++, await x.pause(500)) {
+    const ecran = x.hc('read', '--lines', '0', terminal)
+    if (/Yes, I trust this folder/.test(ecran)) x.hc('keys', terminal, 'down', 'enter')
+    if (/─{10,}/.test(ecran) && /^❯ /m.test(ecran)) break
+  }
+  // Claude Code efface l'écran en démarrant : la session se lit dans son fichier de
+  // session (`sessions/<pid>.json` du compte), la conversation à l'écran.
+  const g = JSON.parse(x.hc('get', terminal, '--json')) as { foreground?: { pid?: number } }
+  let reprise = ''
+  try {
+    reprise = JSON.parse(
+      readFileSync(join(COMPTE_ESSAI, 'sessions', `${g.foreground?.pid}.json`), 'utf8')
+    ).sessionId
+  } catch {
+    // pas de session : l'erreur vient ci-dessous
+  }
+  const tout = x.hc('read', terminal)
   x.note(
-    `dans le terminal : ${JSON.stringify((x.fiche() as { foreground?: { argv?: string[] } }).foreground?.argv)}`
+    `dans le terminal : session ${reprise} (attendue ${session}), ALPHA ${tout.includes('ALPHA')}`
   )
-  await confiance(x)
   await x.capture('95-terminal')
-  x.envoyer('Écris exactement le mot BRAVO, et rien d’autre.')
-  await x.bascule(1)
-  await x.attendre(
-    'BRAVO en lecture seule',
-    `P.querySelector('.vue-agent[data-pilote="terminal"]') && [...P.querySelectorAll('.agent-texte')].some((e) => e.innerText.includes('BRAVO'))`,
-    90_000
-  )
-  await x.attendre('au repos', `P.querySelector('.agent-bandeau-bouton:not(:disabled)')`, 90_000)
-  await x.cliquer('.agent-bandeau-bouton')
-  await x.attendre(
-    'repris par l’hôte',
-    `P.querySelector('.vue-agent[data-pilote="hote"][data-branche="oui"]')`,
-    60_000
-  )
-  await x.ecrire('Écris exactement le mot CHARLIE, et rien d’autre.')
-  await x.attendre(
-    'CHARLIE',
-    `[...P.querySelectorAll('.agent-texte')].some((e) => e.innerText.includes('CHARLIE'))`,
-    90_000
-  )
-  await x.repos()
-  const apres = sessionAuPremierPlan(x)
-  const messages = await x.textes('.agent-moi')
-  const erreurs = await x.textes('.agent-note.erreur')
-  x.note(
-    `session ${avant} → ${apres}, messages ${JSON.stringify(messages)}, erreurs ${JSON.stringify(erreurs)}`
-  )
-  await x.capture('96-retour')
-  if (avant !== apres) throw new Error('conversation changée')
-}
-
-// Avant de quitter Berger pendant un tour (avec `garder`) : une première commande
-// autorisée, longue ; la seconde demandera son autorisation pendant l'absence.
-async function quitterPendant(x: Outils): Promise<void> {
-  await x.ecrire(
-    'Lance avec Bash exactement : sleep 20 && rm -f inexistant-a.txt. Ensuite seulement, lance avec Bash exactement : rm -f inexistant-b.txt && touch rebranche.txt'
-  )
-  await x.attendre('première carte', `P.querySelector('.agent-choix .agent-option')`, 90_000)
-  await x.cliquerTexte('.agent-choix .agent-option', 'Autoriser')
-  await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 20_000)
-  await x.pause(2000)
-  x.note(`avant de quitter : ${JSON.stringify((x.fiche() as { status?: unknown }).status)}`)
-}
-
-// Berger relancé (BERGER_SCENARIO_REPRENDRE) : la vue se rebranche à l'hôte, la
-// carte en attente revient, la réponse part une fois.
-async function rebranche(x: Outils): Promise<void> {
-  x.note(`au relancement : ${JSON.stringify((x.fiche() as { status?: unknown }).status)}`)
-  await x.attendre(
-    'hôte rebranché',
-    `P.querySelector('.vue-agent[data-pilote="hote"][data-branche="oui"]')`,
-    30_000
-  )
-  await x.attendre('carte revenue', `P.querySelector('.agent-choix .agent-option')`, 60_000)
-  x.note(`carte : ${JSON.stringify(await x.textes('.agent-choix'))}`)
-  await x.capture('97-rebranche')
-  await x.cliquerTexte('.agent-choix .agent-option', 'Autoriser')
-  await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 20_000)
-  await x.repos()
-  const cwd = (x.fiche() as { foreground?: { cwd?: string } }).foreground?.cwd ?? ''
-  x.note(`fichier créé : ${cwd && readdirSync(cwd).includes('rebranche.txt')}`)
-  await x.capture('98-apres')
+  if (!session || reprise !== session || !tout.includes('ALPHA'))
+    throw new Error('la conversation n’est pas reprise')
 }
 
 // Une autorisation réglée dans la carte, sans jamais ouvrir le terminal.
@@ -796,7 +1208,7 @@ async function permission(x: Outils): Promise<void> {
   await x.ecrire('Lance exactement cette commande avec l’outil Bash : touch essai-autorisation.txt')
   await x.attendre('carte d’autorisation', `P.querySelector('.agent-choix .agent-option')`, 90_000)
   x.note(`carte : ${JSON.stringify(await x.textes('.agent-choix'))}`)
-  x.note(`état du core : ${JSON.stringify((x.fiche() as { status?: unknown }).status)}`)
+  x.note(`état dans la colonne : ${await x.etatColonne()}`)
   await x.capture('10-permission')
   await x.cliquerTexte('.agent-choix .agent-option', 'Autoriser')
   await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 20_000)
@@ -1592,40 +2004,6 @@ async function imageFile(x: Outils): Promise<void> {
   x.note(`messages : ${JSON.stringify(await x.textes('.agent-moi'))}`)
 }
 
-// L'écran de départ : bouton inactif avec un texte commencé, puis chaque compte
-// lancé (la confiance du dossier est donnée), reconnu dans le champ, puis fermé.
-async function comptes(x: Outils): Promise<void> {
-  x.envoyer(`cd '${x.dossier}'`)
-  await x.pause(2000)
-  await x.bascule(1)
-  await x.attendre('comptes', `P.querySelector('.agent-comptes button:enabled')`, 10_000)
-  x.note(`départ : ${JSON.stringify(await x.textes('.agent-depart'))}`)
-  await x.capture('20-depart')
-  x.touches('l', 's')
-  await x.attendre('boutons inactifs', `P.querySelector('.agent-comptes button:disabled')`, 8000)
-  await x.capture('21-occupe')
-  x.touches('ctrl+u')
-  await x.attendre('boutons actifs', `P.querySelector('.agent-comptes button:enabled')`, 8000)
-  for (const nom of ['~/.claude', '~/.claude-antoine']) {
-    const i = (await x.textes('.agent-comptes button')).indexOf(nom)
-    if (i < 0) throw new Error(`compte ${nom} absent`)
-    await x.cliquer('.agent-comptes button', i)
-    await x.attendre(`${nom} lancé`, `P.querySelector('.programme')?.textContent === 'Claude Code'`)
-    // L'hôte ne demande pas de confiance : la vue est prête tout de suite.
-    await x.attendre(
-      'hôte branché',
-      `P.querySelector('.vue-agent[data-pilote="hote"][data-branche="oui"]')`,
-      30_000
-    )
-    await x.pause(1500)
-    x.note(`terminal : ${JSON.stringify(x.ecran().trim().split('\n').slice(-2).join(' | '))}`)
-    await x.capture(`22-${nom.slice(3)}`)
-    quitterHote(x)
-    await x.attendre('retour au départ', `P.querySelector('.agent-comptes button:enabled')`, 20_000)
-    x.note(`premier compte : ${(await x.textes('.agent-comptes button'))[0]}`)
-  }
-}
-
 // Les jauges après un message ; puis le fichier d'état de cette session (lui
 // seul) est vieilli, rougi, abîmé.
 async function jauges(x: Outils): Promise<void> {
@@ -1752,32 +2130,22 @@ async function sousAgents(x: Outils): Promise<void> {
   await x.capture('42-retour')
 }
 
-// Les réglages, écrits dans le dossier de données à part : vue par défaut à
-// chaud (sans toucher un panneau basculé à la main), polices, page des réglages.
+// Les réglages, écrits dans le dossier de données à part : polices de la vue agent à
+// chaud, puis la page des réglages (sans « Vue par défaut »).
 async function reglages(x: Outils, donnees: string): Promise<void> {
-  const poser = async (vueAgent: object): Promise<void> => {
-    writeFileSync(join(donnees, 'reglages.json'), JSON.stringify({ vueAgent }))
-    await x.pause(1200)
-  }
-  const vue = (): Promise<boolean> => x.panneau(`!!P.querySelector('.vue-agent')`)
-  await poser({ vueParDefaut: 'agent' })
-  x.note(`shell, défaut agent : vue agent ${await vue()}`)
-  x.envoyer(`cd '${x.dossier}' && claude --model haiku --permission-mode default`)
-  await x.attendre('vue agent par défaut', `P.querySelector('.agent-choix')`, 20_000)
-  x.touches('down', 'enter')
-  await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 15_000)
-  await poser({ vueParDefaut: 'terminal' })
-  x.note(`défaut terminal : vue agent ${await vue()}`)
-  await x.bascule(1)
-  await x.pause(500)
-  await poser({
-    vueParDefaut: 'terminal',
-    taille: 18,
-    interligne: 1.8,
-    policeCode: 'Menlo',
-    tailleCode: 16
-  })
-  x.note(`basculé à la main, défaut terminal : vue agent ${await vue()}`)
+  writeFileSync(
+    join(donnees, 'reglages.json'),
+    JSON.stringify({
+      vueAgent: {
+        vueParDefaut: 'agent',
+        taille: 18,
+        interligne: 1.8,
+        policeCode: 'Menlo',
+        tailleCode: 16
+      }
+    })
+  )
+  await x.pause(1200)
   await x.ecrire('Réponds exactement : Bonjour avec `du code`')
   await x.attendre('réponse', `P.querySelector('.agent-texte')`)
   await x.repos()
@@ -1844,22 +2212,8 @@ async function animations(x: Outils, donnees: string): Promise<void> {
   await x.repos()
 }
 
-// La session de Claude Code au premier plan du terminal de test (`sessions/<pid>.json`).
-// La conversation de l'hôte du terminal de test, demandée à sa prise (il envoie
-// son état dès qu'on s'y branche).
-function sessionAuPremierPlan(x: Outils): string | null {
-  const prise = join(homedir(), '.cache', 'berger', 'hotes', `${x.t}.sock`)
-  const r = spawnSync('nc', ['-U', '-w', '1', prise], {
-    encoding: 'utf8',
-    timeout: 3000,
-    input: ''
-  })
-  try {
-    return JSON.parse(r.stdout.split('\n')[0]).etat.session ?? null
-  } catch {
-    return null
-  }
-}
+// La conversation du panneau d'agent de test : celle écrite dans ses props.
+const sessionAuPremierPlan = (x: Outils): Promise<string | null> => x.session()
 
 // Avec BERGER_VERSION_CLAUDE=99.0.0 : la pastille de mise à jour se montre ; un
 // clic, puis `/restart` tapé, relancent Claude Code dans le terminal de test
@@ -1880,7 +2234,7 @@ async function relance(x: Outils): Promise<void> {
     ['/restart', () => x.ecrire('/restart')]
   ] as const) {
     const avant = await fil()
-    const id = sessionAuPremierPlan(x)
+    const id = await sessionAuPremierPlan(x)
     x.note(`${nom} : avant, ${avant} éléments, session ${id}`)
     await faire()
     await x.attendre('relance commencée', `P.querySelector('.vue-agent.relance')`, 5000)
@@ -1907,7 +2261,7 @@ async function relance(x: Outils): Promise<void> {
     const apres = await fil()
     const erreurs = await x.textes('.agent-note.erreur')
     x.note(
-      `${nom} : après, ${apres} éléments, session ${sessionAuPremierPlan(x)}, erreurs ${JSON.stringify(erreurs)}`
+      `${nom} : après, ${apres} éléments, session ${await sessionAuPremierPlan(x)}, erreurs ${JSON.stringify(erreurs)}`
     )
     if (erreurs.length) throw new Error(`erreur : ${erreurs.join(' | ')}`)
     if (apres < avant) throw new Error(`fil raccourci : ${avant} → ${apres}`)
@@ -1922,14 +2276,14 @@ async function reprise(x: Outils): Promise<void> {
   await x.ecrire('Réponds seulement PREMIÈRE, sans outil.')
   await x.attendre('réponse 1', `P.querySelector('.agent-texte')`)
   await x.repos()
-  const premiere = sessionAuPremierPlan(x)
+  const premiere = await sessionAuPremierPlan(x)
   await x.ecrire('/clear')
   await x.attendre('vidée', `!P.querySelector('.agent-texte')`, 20_000)
   await x.pause(1500)
   await x.ecrire('Réponds seulement SECONDE, sans outil.')
   await x.attendre('réponse 2', `P.querySelector('.agent-texte')`)
   await x.repos()
-  const seconde = sessionAuPremierPlan(x)
+  const seconde = await sessionAuPremierPlan(x)
   x.note(`sessions : ${premiere} puis ${seconde}`)
   if (!premiere || premiere === seconde) throw new Error('pas de seconde session')
   await x.ecrire('/resume')
@@ -1951,7 +2305,7 @@ async function reprise(x: Outils): Promise<void> {
     `[...P.querySelectorAll('.agent-texte')].some((e) => e.textContent.includes('PREMIÈRE'))`,
     20_000
   )
-  const apres = sessionAuPremierPlan(x)
+  const apres = await sessionAuPremierPlan(x)
   const textes = await x.textes('.agent-texte')
   x.note(`après : session ${apres}, textes ${JSON.stringify(textes)}`)
   if (apres !== premiere) throw new Error(`session ${apres} au lieu de ${premiere}`)
@@ -2021,5 +2375,5 @@ async function permissions(x: Outils): Promise<void> {
     new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`)
   await x.attendre('écran fermé', `!P.querySelector('.agent-ecran')`, 3000)
   await x.pause(800)
-  x.note(`état après Échap : ${JSON.stringify((x.fiche() as { status?: unknown }).status)}`)
+  x.note(`état après Échap : ${await x.etatColonne()}`)
 }
