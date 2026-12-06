@@ -11,12 +11,14 @@ import type {
   SDKUserMessage
 } from '@anthropic-ai/claude-agent-sdk'
 import { demandeDe, resultatDe } from '../shared/demandes'
+import { DIRECT_VIDE, appliquerDirect, type Direct } from '../shared/direct'
 import { versionDuLien } from '../shared/maj-claude'
 import { effortDesReglages, effortDuHook, modeleDeDepart } from '../shared/reglages-claude'
 import {
   MODES_HOTE,
   type Demande,
   type EtatHote,
+  type ImageEnvoyee,
   type JaugeHote,
   type Nouvelle,
   type Ordre
@@ -41,8 +43,14 @@ export type Hote = {
   etat(): EtatHote
   ordre(o: Ordre): Promise<Nouvelle>
   surEtat(f: (e: EtatHote) => void): () => void
+  // Ce que Claude n'annonce qu'en direct (`src/shared/direct.ts`), à part de l'état :
+  // envoyé au plus toutes les 100 ms, toujours le dernier, rien s'il n'a pas changé.
+  direct(): Direct
+  surDirect(f: (d: Direct) => void): () => void
   fermer(): Promise<void>
 }
+
+const DIRECT_TOUS_LES = 100
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 const USAGE_TOUS_LES = 5 * 60_000
@@ -114,6 +122,10 @@ export function creerHote(o: OptionsHote): Hote {
     abonnement: null
   }
   const ecouteurs = new Set<(e: EtatHote) => void>()
+  const ecouteursDirect = new Set<(d: Direct) => void>()
+  let direct: Direct = DIRECT_VIDE
+  let directEnvoye: Direct = DIRECT_VIDE
+  let minuterieDirect: ReturnType<typeof setTimeout> | null = null
   const attentes: Attente[] = []
   const repondus = new Set<string>()
   let q: Query | null = null
@@ -134,6 +146,18 @@ export function creerHote(o: OptionsHote): Hote {
   function diffuser(): void {
     etat.demande = attentes[0]?.demande ?? null
     for (const f of ecouteurs) f(copie())
+  }
+
+  function envoyerDirect(): void {
+    minuterieDirect = null
+    if (direct === directEnvoye) return
+    directEnvoye = direct
+    for (const f of ecouteursDirect) f(direct)
+  }
+  function changerDirect(d: Direct): void {
+    if (d === direct) return
+    direct = d
+    minuterieDirect ??= setTimeout(envoyerDirect, DIRECT_TOUS_LES)
   }
 
   const env = (): Record<string, string | undefined> => {
@@ -192,6 +216,8 @@ export function creerHote(o: OptionsHote): Hote {
   }
 
   async function traiter(m: SDKMessage, requete: Query): Promise<void> {
+    changerDirect(appliquerDirect(direct, m, Date.now()))
+    if (m.type === 'stream_event' || m.type === 'tool_progress') return
     o.trace?.(
       `${m.type}${'subtype' in m ? ' ' + m.subtype : ''}${'state' in m ? ' ' + String(m.state) : ''}`
     )
@@ -295,6 +321,7 @@ export function creerHote(o: OptionsHote): Hote {
     etat.suggestion = null
     etat.contexte = null
     etatsVus = false
+    changerDirect(DIRECT_VIDE)
     etat.debut = Date.now()
     const claude = typeof o.claude === 'function' ? o.claude() : o.claude
     etat.version = versionDuLien(claude) ?? etat.version
@@ -304,7 +331,8 @@ export function creerHote(o: OptionsHote): Hote {
       settingSources: ['user', 'project', 'local'],
       env: env(),
       canUseTool,
-      includePartialMessages: false,
+      includePartialMessages: true,
+      agentProgressSummaries: true,
       promptSuggestions: true,
       hooks: {
         PreToolUse: [{ hooks: [hookEffort] }],
@@ -399,11 +427,20 @@ export function creerHote(o: OptionsHote): Hote {
     file = null
   }
 
-  function pousser(texte: string): void {
+  function pousser(texte: string, images: ImageEnvoyee[] = []): void {
     if (!q) ouvrir(etat.session)
+    const content: SDKUserMessage['message']['content'] = images.length
+      ? [
+          { type: 'text', text: texte },
+          ...images.map((i) => ({
+            type: 'image' as const,
+            source: { type: 'base64' as const, media_type: i.media as never, data: i.donnees }
+          }))
+        ]
+      : texte
     const m: SDKUserMessage = {
       type: 'user',
-      message: { role: 'user', content: texte },
+      message: { role: 'user', content },
       parent_tool_use_id: null
     }
     if (etat.travaille) m.priority = 'next'
@@ -433,7 +470,7 @@ export function creerHote(o: OptionsHote): Hote {
     try {
       switch (x.type) {
         case 'envoyer':
-          pousser(x.texte)
+          pousser(x.texte, x.images)
           return ok(x.n)
         case 'arreter':
           await arreter()
@@ -495,6 +532,9 @@ export function creerHote(o: OptionsHote): Hote {
           if (!q) return ko(x.n, 'Claude n’est pas lancé.')
           await q.stopTask(x.tache)
           return ok(x.n)
+        case 'arriere-plan':
+          if (!q) return ko(x.n, 'Claude n’est pas lancé.')
+          return ok(x.n, await (x.outil ? q.backgroundTasks(x.outil) : q.backgroundTasks()))
       }
     } catch (e) {
       return ko(x.n, message(e))
@@ -505,6 +545,8 @@ export function creerHote(o: OptionsHote): Hote {
     if (ferme) return
     fermerRequete()
     ferme = true
+    if (minuterieDirect) clearTimeout(minuterieDirect)
+    minuterieDirect = null
   }
 
   diffuser()
@@ -517,6 +559,11 @@ export function creerHote(o: OptionsHote): Hote {
       ecouteurs.add(f)
       f(copie())
       return () => ecouteurs.delete(f)
+    },
+    direct: () => direct,
+    surDirect(f) {
+      ecouteursDirect.add(f)
+      return () => ecouteursDirect.delete(f)
     },
     fermer
   }

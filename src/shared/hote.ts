@@ -54,9 +54,12 @@ export type Reponse =
   | { genre: 'question'; reponses: Record<string, string> }
   | { genre: 'plan'; choix: ModeHote | 'continuer'; mot?: string }
 
+export type ImageEnvoyee = { media: string; donnees: string }
+
 // Berger → hôte. `n` : numéro de la requête, repris dans la réponse.
 export type Ordre =
-  | { n: number; type: 'envoyer'; texte: string }
+  // `images` : des images jointes, envoyées comme images (`donnees` en base64).
+  | { n: number; type: 'envoyer'; texte: string; images?: ImageEnvoyee[] }
   | { n: number; type: 'arreter' }
   | { n: number; type: 'repondre'; id: string; reponse: Reponse }
   | { n: number; type: 'regler'; quoi: 'modele' | 'effort' | 'mode'; valeur: string }
@@ -66,6 +69,8 @@ export type Ordre =
   | { n: number; type: 'relancer' } // /restart, mise à jour
   | { n: number; type: 'quitter' } // « Ouvrir dans le terminal »
   | { n: number; type: 'arreter-fond'; tache: string }
+  // ⌃B : la commande ou le sous-agent `outil` (tool_use_id), ou tout ce qui bloque le tour.
+  | { n: number; type: 'arriere-plan'; outil?: string }
 
 // Hôte → Berger.
 export type Nouvelle =

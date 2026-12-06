@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'vitest'
 import { creerHote, type QueryFn } from '../src/hote/hote'
 import type { EtatHote } from '../src/shared/hote'
+import { DIRECT_VIDE, type Direct } from '../src/shared/direct'
 import { fauxSdk } from './faux/sdk'
 
 function monter(o: { compte?: string; reprendre?: string | null; lever?: Error } = {}) {
@@ -322,4 +323,99 @@ test('en-tête dès le lancement, avant tout message', async () => {
   expect(hote.etat().modele).toBe('claude-opus-5-5')
   expect(hote.etat().version).toBe('2.1.337')
   expect(hote.etat().session).toBe(null)
+})
+
+const flux = (event: Record<string, unknown>): Record<string, unknown> => ({
+  type: 'stream_event',
+  event,
+  parent_tool_use_id: null
+})
+
+test('options du direct', () => {
+  const { r } = monter()
+  expect(r().options.includePartialMessages).toBe(true)
+  expect(r().options.agentProgressSummaries).toBe(true)
+})
+
+test('le direct suit les messages', async () => {
+  vi.useFakeTimers()
+  try {
+    const { hote, r } = monter()
+    const recus: Direct[] = []
+    hote.surDirect((d) => recus.push(d))
+    r().emettre(flux({ type: 'message_start', message: { id: 'msg_1' } }))
+    r().emettre(flux({ type: 'content_block_start', index: 0, content_block: { type: 'text' } }))
+    r().emettre(
+      flux({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Bon' } })
+    )
+    r().emettre(
+      flux({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'jour' } })
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    expect(hote.direct().texte?.texte).toBe('Bonjour')
+    expect(recus).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(recus).toHaveLength(1)
+    expect(recus[0].texte?.texte).toBe('Bonjour')
+    // Rien de neuf : rien d'envoyé.
+    await vi.advanceTimersByTimeAsync(500)
+    expect(recus).toHaveLength(1)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('une nouvelle requête remet le direct à zéro', async () => {
+  const { hote, r } = monter()
+  r().emettre(flux({ type: 'message_start', message: { id: 'msg_1' } }))
+  r().emettre(flux({ type: 'content_block_start', index: 0, content_block: { type: 'text' } }))
+  r().emettre(
+    flux({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Bon' } })
+  )
+  r().emettre({ type: 'system', subtype: 'permission_denied', tool_use_id: 't', message: 'Non' })
+  await vi.waitFor(() => expect(hote.direct().texte?.texte).toBe('Bon'))
+  expect((await hote.ordre({ n: 1, type: 'nouvelle' })).ok).toBe(true)
+  expect(hote.direct()).toEqual(DIRECT_VIDE)
+})
+
+test('mise en arrière-plan', async () => {
+  const { hote, r } = monter()
+  expect(await hote.ordre({ n: 1, type: 'arriere-plan', outil: 't1' })).toEqual({
+    type: 'resultat',
+    n: 1,
+    ok: true,
+    valeur: true
+  })
+  expect(r().appels.at(-1)).toEqual({ quoi: 'backgroundTasks', args: ['t1'] })
+  await hote.ordre({ n: 2, type: 'arriere-plan' })
+  expect(r().appels.at(-1)).toEqual({ quoi: 'backgroundTasks', args: [] })
+})
+
+test('mise en arrière-plan sans Claude lancé', async () => {
+  const { hote } = monter({ lever: new Error('claude introuvable') })
+  await vi.waitFor(() => expect(hote.etat().erreur).toBe('claude introuvable'))
+  expect(await hote.ordre({ n: 1, type: 'arriere-plan', outil: 't1' })).toEqual({
+    type: 'resultat',
+    n: 1,
+    ok: false,
+    erreur: 'Claude n’est pas lancé.'
+  })
+})
+
+test('images dans le message', async () => {
+  const { hote, r } = monter()
+  await hote.ordre({
+    n: 1,
+    type: 'envoyer',
+    texte: 'Quelle couleur ? /tmp/a.png',
+    images: [{ media: 'image/png', donnees: 'QUJD' }]
+  })
+  await vi.waitFor(() => expect(r().recus).toHaveLength(1))
+  expect(texteDe(r().recus[0])).toEqual([
+    { type: 'text', text: 'Quelle couleur ? /tmp/a.png' },
+    { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'QUJD' } }
+  ])
+  await hote.ordre({ n: 2, type: 'envoyer', texte: 'sans', images: [] })
+  await vi.waitFor(() => expect(r().recus).toHaveLength(2))
+  expect(texteDe(r().recus[1])).toBe('sans')
 })
