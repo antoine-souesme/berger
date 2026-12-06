@@ -11,6 +11,8 @@ export type SousAgents = {
   el: HTMLElement // la ligne et sa liste
   ecran: HTMLElement // la conversation ouverte
   poser: (liste: SousAgent[], anime: boolean) => void
+  // Le dernier résumé de chacun, donné en direct (par l'outil qui l'a lancé).
+  resumes: (r: Record<string, string>) => void
   arreter: () => void
 }
 
@@ -29,6 +31,20 @@ export function creerSousAgents(
   let liste: SousAgent[] = [] // ceux qui sont montrés : au travail
   let ouvert: string | null = null
   let noeuds = new Map<string, { n: HTMLElement; cle: string }>()
+  let resumes: Record<string, string> = {}
+  const poserResume = (b: HTMLElement, s: SousAgent): void => {
+    const texte = (s.outil && resumes[s.outil]) || ''
+    let r = b.querySelector<HTMLElement>(':scope > .agent-sous-resume')
+    if (!texte) return void r?.remove()
+    if (!r) {
+      r = span('agent-sous-resume', '')
+      b.append(r)
+    }
+    if (r.textContent !== texte) {
+      r.textContent = texte
+      r.title = texte
+    }
+  }
 
   const el = document.createElement('details')
   el.className = 'agent-sous-agents'
@@ -129,11 +145,18 @@ export function creerSousAgents(
             ...(attend ? [span('attente', `attend ${n} commande${n > 1 ? 's' : ''}`)] : []),
             span('duree', duree(s))
           )
+          poserResume(b, s)
           if (anime && !connus.has(s.id)) momentane(b, 'deplie', 180)
           b.addEventListener('click', () => ouvrir(s.id))
           return b
         })
       )
+    },
+    resumes: (r) => {
+      resumes = r
+      lignes.querySelectorAll<HTMLElement>('.agent-sous-agent').forEach((b, i) => {
+        if (liste[i]) poserResume(b, liste[i])
+      })
     },
     arreter: () => boucles.forEach((b) => clearInterval(b))
   }

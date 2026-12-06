@@ -8,6 +8,7 @@ export type SousAgent = {
   debut: number
   fin: number | null
   commandes?: number // en attente : ses commandes en arrière-plan qui tournent encore
+  outil?: string // le tool_use_id qui l'a lancé (son résumé en direct)
 }
 
 // `claude-opus-5-5`, `claude-haiku-4-5-20251001[1m]` : « Opus 5.5 », « Haiku 4.5 ».
@@ -36,6 +37,7 @@ export function lireSousAgent(
   const texte = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
   const type = texte(m['agentType']) || 'agent'
   const etat = m['stoppedByUser'] === true ? 'arrete' : m['finished'] === true ? 'fini' : 'travail'
+  const outil = texte(m['toolUseId'])
   return {
     id,
     type,
@@ -43,7 +45,8 @@ export function lireSousAgent(
     modele: nomModele(texte(m['model'])),
     etat,
     debut,
-    fin: etat === 'travail' ? null : modif
+    fin: etat === 'travail' ? null : modif,
+    ...(outil ? { outil } : {})
   }
 }
 

@@ -22,6 +22,11 @@ test('lireSousAgent : fini, arrêté, au travail', () => {
   expect(lireSousAgent('a1', meta({}), 10, 50)).toMatchObject({ etat: 'travail', fin: null })
 })
 
+test('lireSousAgent : l’outil qui l’a lancé, pour son résumé en direct', () => {
+  expect(lireSousAgent('a1', meta({ toolUseId: 'toolu_9' }), 1, 2)?.outil).toBe('toolu_9')
+  expect(lireSousAgent('a1', meta({}), 1, 2)?.outil).toBeUndefined()
+})
+
 test('lireSousAgent : sans description, son type ; JSON abîmé, null', () => {
   expect(lireSousAgent('a1', meta({ description: undefined }), 1, 2)?.description).toBe('Explore')
   expect(lireSousAgent('a1', '{abîmé', 1, 2)).toBeNull()

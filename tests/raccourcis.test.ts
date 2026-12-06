@@ -279,3 +279,19 @@ test('touchesDe suit la disposition pour les lettres et la ponctuation', () => {
   expect(touchesDe(t('BracketRight', cmd), azerty)).toBe('cmd-]')
   expect(touchesDe(t('Tab', { ctrlKey: true }), azerty)).toBe('ctrl-tab')
 })
+
+test('⌃B met en arrière-plan, seulement dans la vue agent', () => {
+  const b = t('KeyB', { ctrlKey: true })
+  expect(actionDe(b, 'agent')).toEqual({ type: 'agent.arrierePlan' })
+  expect(actionDe(b, 'terminal')).toBeNull()
+  expect(actionDe(b, 'editeur')).toBeNull()
+  expect(actionDe(b, 'autre')).toBeNull()
+  expect(actionDe(b, 'explorateur')).toBeNull()
+  expect(COMMANDES.find((c) => c.id === 'agent.arrierePlan')).toMatchObject({
+    libelle: 'Mettre en arrière-plan (vue agent)',
+    touches: ['ctrl-b']
+  })
+})
+
+test('la vue agent garde les raccourcis de Berger', () =>
+  expect(actionDe(t('KeyT', cmd), 'agent')).toEqual({ type: 'onglet.nouveau' }))

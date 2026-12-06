@@ -1766,3 +1766,63 @@
 .vers-terminal + .fermer-panneau {
   margin-left: 0;
 }
+
+/* Le direct : temps écoulé d'un outil, refus automatique, mise en arrière-plan, résumé
+   d'un sous-agent. */
+.agent-ecoule {
+  flex-shrink: 0;
+  color: var(--gris-clair);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.agent-refus {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--rouge) 16%, transparent);
+  color: var(--rouge);
+  font-size: 12px;
+}
+.agent-refus-raison {
+  padding: 5px 10px;
+  color: var(--rouge);
+  font-size: 0.9em;
+  white-space: pre-wrap;
+}
+.agent-arriere-plan {
+  display: none;
+  flex-shrink: 0;
+  padding: 1px 8px;
+  border: 1px solid var(--bord);
+  border-radius: 4px;
+  background: var(--fond, transparent);
+  color: var(--texte);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.agent-outil summary:hover > .agent-arriere-plan,
+.agent-arriere-plan:focus-visible {
+  display: inline-block;
+}
+.agent-arriere-plan:hover:not(:disabled) {
+  background: var(--survol);
+}
+.agent-arriere-plan:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.agent-sous-agent:has(.agent-sous-resume) {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.agent-sous-resume {
+  flex-basis: 100%;
+  min-width: 0;
+  padding-left: 22px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--gris-clair);
+  font-size: 0.9em;
+}

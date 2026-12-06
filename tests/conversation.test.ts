@@ -304,3 +304,18 @@ test('messages d’information de Claude Code : montrés en note, sauf le résum
     { id: 'b', type: 'note', texte: 'Unknown command: /cleart. Did you mean /clear?' }
   ])
 })
+
+test('un outil porte le tool_use_id du journal (lignes du direct)', () => {
+  const elements = new Map<string, Element>()
+  lireEntrees(elements, [
+    JSON.stringify({
+      type: 'assistant',
+      uuid: 'u1',
+      message: {
+        id: 'msg_1',
+        content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: 'ls' } }]
+      }
+    })
+  ])
+  expect(elements.get('toolu_1')).toMatchObject({ type: 'outil', id: 'toolu_1', nom: 'Bash' })
+})
