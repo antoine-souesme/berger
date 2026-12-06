@@ -249,8 +249,10 @@ app.whenReady().then(() => {
     if (agentsFermes) return
     e.preventDefault()
     agentsFermes = true
+    // Au tour suivant : rappelé pendant `will-quit` (aucun Claude à arrêter, tout est
+    // déjà fini), `app.quit()` serait ignoré et Berger ne quitterait pas.
     void Promise.race([agents.fermerTout(), new Promise((ok) => setTimeout(ok, 3000))]).then(() =>
-      app.quit()
+      setTimeout(() => app.quit(), 0)
     )
   })
 

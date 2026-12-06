@@ -217,7 +217,7 @@ export function creerHote(o: OptionsHote): Hote {
 
   async function traiter(m: SDKMessage, requete: Query): Promise<void> {
     changerDirect(appliquerDirect(direct, m, Date.now()))
-    if (m.type === 'stream_event' || m.type === 'tool_progress') return
+    if (m.type === 'stream_event') return
     o.trace?.(
       `${m.type}${'subtype' in m ? ' ' + m.subtype : ''}${'state' in m ? ' ' + String(m.state) : ''}`
     )

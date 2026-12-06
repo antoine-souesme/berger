@@ -234,7 +234,9 @@ function remplir(n: HTMLElement, e: Element): void {
     remplirMoi(n, e.texte, e.commande)
     // Le menu du modèle ou de l'effort passe par ces commandes : du bruit ici.
     n.hidden = e.texte === '/model' || e.texte === '/effort'
-    for (let i = 0; i < e.images && !e.texte.includes('[Image'); i++)
+    // Une image jointe a déjà sa vignette : seules les autres ont une icône.
+    const vignettes = decouperMessage(e.texte).fichiers.filter(estImage).length
+    for (let i = vignettes; i < e.images && !e.texte.includes('[Image'); i++)
       n.append(icone('image', 'var(--gris-clair)'))
   } else if (e.type === 'texte') {
     n.className = 'agent-texte apercu-markdown'
@@ -1239,7 +1241,10 @@ function majOutilsDirect(v: Vue, adresse: string): void {
     const fin = s?.querySelector(':scope > .agent-fin')
     if (e?.type !== 'outil' || !s || !fin) continue
     const enCours = e.resultat === null
-    const secondes = d?.outils[id]
+    // Donné par Claude (tool_progress), sinon compté depuis le début de la commande.
+    const debut = d?.debuts[id]
+    const secondes =
+      d?.outils[id] ?? (debut !== undefined ? (Date.now() - debut) / 1000 : undefined)
     // Le temps écoulé, à droite.
     const duree = enCours && secondes !== undefined ? dureeOutil(secondes) : null
     let ecoule = s.querySelector<HTMLElement>(':scope > .agent-ecoule')

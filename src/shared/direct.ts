@@ -13,6 +13,9 @@ export type Direct = {
   texte: TexteEnCours | null
   essai: Essai | null
   outils: Record<string, number> // tool_use_id → secondes écoulées
+  // tool_use_id → début (ms) d'une commande ou d'un sous-agent (task_started) : son temps
+  // écoulé quand Claude ne donne pas de tool_progress (une commande Bash n'en donne pas).
+  debuts: Record<string, number>
   resumes: Record<string, string> // tool_use_id du sous-agent → dernier résumé
   refus: Record<string, string> // tool_use_id → raison
 }
@@ -22,6 +25,7 @@ export const DIRECT_VIDE: Direct = {
   texte: null,
   essai: null,
   outils: {},
+  debuts: {},
   resumes: {},
   refus: {}
 }
@@ -77,6 +81,11 @@ function systeme(d: Direct, m: Obj, maintenant: number): Direct {
         }
       }
     }
+    case 'task_started': {
+      const id = chaine(m['tool_use_id'])
+      if (!id || d.debuts[id] !== undefined) return d
+      return { ...d, debuts: { ...d.debuts, [id]: maintenant } }
+    }
     case 'task_progress': {
       const id = chaine(m['tool_use_id'])
       const resume = (chaine(m['summary']) || chaine(m['description'])).trim()
@@ -118,7 +127,7 @@ export function appliquerDirect(d: Direct, m: unknown, maintenant: number): Dire
     case 'system':
       return systeme(d, m, maintenant)
     case 'result':
-      return { ...d, msg: null, texte: null, essai: null, outils: {} }
+      return { ...d, msg: null, texte: null, essai: null, outils: {}, debuts: {} }
   }
   return d
 }

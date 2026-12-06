@@ -223,3 +223,14 @@ test('texte couvert', () => {
   expect(texteCouvert(t, [{ type: 'texte', msg: 'msg_1' }])).toBe(false)
   expect(texteCouvert({ ...t, rang: 0 }, [{ type: 'texte', msg: 'msg_2' }])).toBe(false)
 })
+
+test('début d’une commande (task_started) : le temps écoulé sans tool_progress', () => {
+  const d = appliquerDirect(
+    DIRECT_VIDE,
+    { type: 'system', subtype: 'task_started', task_id: 'b1', tool_use_id: 't1', description: 'x' },
+    5000
+  )
+  expect(d.debuts).toEqual({ t1: 5000 })
+  expect(appliquerDirect(d, { type: 'system', subtype: 'task_started', task_id: 'b2' }, 1)).toBe(d)
+  expect(appliquerDirect(d, { type: 'result', subtype: 'success' }, 6000).debuts).toEqual({})
+})
