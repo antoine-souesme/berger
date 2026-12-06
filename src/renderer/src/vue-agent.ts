@@ -1,18 +1,14 @@
-// La vue agent d'un panneau : la conversation de Claude. Pilotée par l'hôte de Berger,
-// ou, pour un Claude Code lancé dans un terminal, par la lecture de son écran et la
-// frappe de ses touches ; le terminal reste alors dessous, attaché, et garde sa taille.
+// La vue agent d'un panneau d'agent : la conversation de son Claude, piloté par Berger
+// (Agent SDK). Un Claude Code lancé dans un terminal reste un simple terminal.
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
-import type { Choix, Element } from '../../shared/conversation'
+import type { Element } from '../../shared/conversation'
 import {
   ajouterSansDoublon,
   decouperMessage,
-  doitAttendre,
   messageAvecFichiers,
-  messageArrive,
-  messageRepris
+  messageArrive
 } from '../../shared/agent-fichiers'
-import { lireChoixVues, vueDe } from '../../shared/vue-panneau'
 import { reglagesActuels, surReglages } from './apparence'
 import { activite, dureeTour, texteJetons } from '../../shared/activite'
 import { lienWeb } from '../../shared/liens'
@@ -34,7 +30,7 @@ import { rappel } from '../../shared/mentions'
 import { nomModele } from '../../shared/ecran-agent'
 import { comptesDiff, creerDiff } from './agent-diff'
 import { creerRecherche, type RechercheAgent } from './agent-recherche'
-import { creerPermissions, creerReprise, creerUsage, type Ecran } from './agent-ecrans'
+import { creerPermissions, creerReprise, type Ecran } from './agent-ecrans'
 import { commandeReprise, estCommandePermissions } from '../../shared/reprise'
 import { creerJoints, pastilleFichier, type Joints } from './agent-fichiers'
 import { derouler } from './agent-deroule'
@@ -52,15 +48,13 @@ import {
 import { etat, ouvrirChemins, redessiner } from './etat'
 import { icone, momentane } from './icones'
 import { COULEUR_AGENT } from '../../shared/libelles'
-import { copierSelection, suggestionTerminal } from './terminal'
+import { copierSelection } from './terminal'
 
 // Un message envoyé que Claude n'a pas encore pris. Ses fichiers : le journal
 // peut les montrer autrement que leurs chemins (`[Image #1]`).
 type Attente = {
   texte: string
   chemins: string[]
-  // Claude en terminal : gardé ici tant qu'une image envoyée avant n'est pas prise.
-  retenu: boolean
   el: HTMLElement
 }
 
@@ -77,7 +71,6 @@ type Vue = {
   elements: Map<string, Element>
   travail: { el: HTMLElement; action: HTMLElement; duree: HTMLElement }
   debutTour: number | null
-  attente: boolean // Claude n'attend que ses commandes en arrière-plan
   envoyeA: number | null // le dernier message parti d'ici : le compteur repart de lui
   boucle: ReturnType<typeof setInterval>
   attentes: Attente[]
@@ -99,7 +92,7 @@ type Vue = {
   derniersFonds: string
   questionVue: string | null // la demande dont la carte s'est levée
   choix: string | null // la carte affichée, refaite seulement si elle change
-  ecran: Ecran | null // `/resume`, `/permissions` ou `/usage`, à la place de la conversation
+  ecran: Ecran | null // `/resume` ou `/permissions`, à la place de la conversation
   pilote: Pilote | undefined // undefined tant que rien n'est reçu
   travailleHote: boolean // Claude au travail, d'après le dernier relevé
   suggestionHote: string | null // le message que Claude propose, donné par l'hôte
@@ -111,8 +104,6 @@ type Vue = {
   travaille: boolean | null // l'état vu par les tours
 }
 
-const CLE = 'berger.vue-agent'
-const choisies = lireChoixVues(localStorage.getItem(CLE))
 const vues = new Map<string, Vue>()
 type Brouillon = { texte: string; chemins: string[] }
 // Les messages que Claude n'a pas encore pris, gardés au changement d'onglet.
@@ -121,39 +112,13 @@ const brouillons = new Map<string, Brouillon>()
 // Le défilement des vues fermées (retour sur l'onglet) ; absent : en bas.
 const defilements = new Map<string, number>()
 const ELEMENTS_MAX = 400
-// Claude Code relancé par Berger : la vue reste jusqu'au retour de la session (`tape` : la reprise est tapée, l'ancien Claude est parti).
+// Claude relancé par Berger : la vue attend le retour de la session (`tape` : la relance
+// est partie, l'ancien Claude est arrêté).
 const relances = new Map<string, { tape: boolean; delai: number }>()
 const RETOUR_MAX = 30_000
 
-// Un panneau où Claude Code tourne.
-export const peutVueAgent = (adresse: string): boolean => {
-  const t = etat().vue.terminaux[adresse]
-  return !!t?.vivant && t.programme.nom === 'Claude Code'
-}
-// Un terminal où tourne Claude Code s'affiche d'abord en terminal ; la bascule montre la vue.
-export const enVueAgent = (adresse: string): boolean => {
-  const t = etat().vue.terminaux[adresse]
-  // Pendant une relance, le shell qui revient un instant ne fait pas quitter la vue.
-  if (relances.has(adresse) && t?.vivant) return true
-  // Un panneau d'agent n'a pas de terminal : sa conversation est ici.
-  if (estAdresseAgent(adresse)) return true
-  return peutVueAgent(adresse) && vueDe(choisies[adresse]) === 'agent'
-}
-
-// La vue terminal a été choisie à la main (et non subie : Claude s'est fermé).
-export const terminalChoisi = (adresse: string): boolean => choisies[adresse] === 'terminal'
-
-// Le panneau qu'on vient de basculer à la main : sa vue arrive en fondu.
-let basculee: string | null = null
-
-export function basculerVueAgent(adresse: string): void {
-  // Un panneau d'agent n'a pas d'autre vue.
-  if (estAdresseAgent(adresse)) return
-  choisies[adresse] = enVueAgent(adresse) ? 'terminal' : 'agent'
-  localStorage.setItem(CLE, JSON.stringify(choisies))
-  basculee = adresse
-  redessiner()
-}
+// Un panneau d'agent : sa conversation est ici (il n'a pas de terminal).
+export const enVueAgent = (adresse: string): boolean => estAdresseAgent(adresse)
 
 // Les réglages de la vue s'appliquent à chaud.
 surReglages(() => {
@@ -177,24 +142,6 @@ function bouton(nom: string, titre: string, classe: string, faire: () => void): 
   b.append(icone(nom, 'currentColor', 14))
   b.addEventListener('click', faire)
   return b
-}
-
-// La bascule du bandeau d'un terminal où tourne Claude Code : deux icônes, le
-// terminal et la conversation.
-export function basculeVue(adresse: string): HTMLElement {
-  const actif = enVueAgent(adresse)
-  const g = el('span', 'bascule-vue')
-  for (const [nom, titre, choisi] of [
-    ['terminal', 'Vue terminal', !actif],
-    ['message-square', 'Vue agent', actif]
-  ] as const) {
-    const b = bouton(nom, titre, choisi ? 'actif' : '', () => {
-      if (!choisi) basculerVueAgent(adresse)
-    })
-    b.setAttribute('aria-pressed', String(choisi))
-    g.append(b)
-  }
-  return g
 }
 
 // « Ouvrir dans le terminal » d'un panneau d'agent : possible quand Claude est au repos
@@ -453,8 +400,7 @@ function recevoir(v: Vue, adresse: string, m: EnvoiAgent): void {
   if (relance) finirRelance(v, adresse)
   const pilotait = v.pilote
   v.pilote = m.pilote
-  v.el.dataset['pilote'] = m.pilote ?? 'shell'
-  v.el.dataset['branche'] = m.pilote === 'hote' ? 'oui' : 'non'
+  v.el.dataset['pilote'] = m.pilote ?? 'inconnu'
   v.travailleHote = m.travaille
   v.suggestionHote = m.suggestion
   v.el.classList.toggle('lecture-seule', m.pilote === 'lecture')
@@ -464,10 +410,6 @@ function recevoir(v: Vue, adresse: string, m: EnvoiAgent): void {
   v.erreurHote.hidden = !v.erreurHote.textContent
   if (pilotait !== m.pilote) redessiner()
   v.jetons = m.jetons ?? 0
-  if (v.attente !== !!m.attente) {
-    v.attente = !!m.attente
-    majTravail(v, adresse)
-  }
   if (m.remise || JSON.stringify(m.sousAgents) !== v.derniersSous) {
     v.derniersSous = JSON.stringify(m.sousAgents)
     v.sousAgents.poser(m.sousAgents, !m.remise)
@@ -481,7 +423,7 @@ function recevoir(v: Vue, adresse: string, m: EnvoiAgent): void {
     v.jauges,
     m.jauges,
     m.mode,
-    m.pilote !== 'hote' && m.pilote !== 'terminal'
+    m.pilote !== 'hote'
       ? null
       : (quoi, valeur) => {
           v.jauges.classList.add('en-attente')
@@ -558,29 +500,15 @@ function recevoir(v: Vue, adresse: string, m: EnvoiAgent): void {
   }
   nettoyerGroupes(v.fil, v.elements)
   majTours(v, adresse)
-  if (m.pilote === 'terminal') {
-    // Claude en terminal : le choix lu à son écran, répondu par ses touches.
-    const carte = m.bloque ? JSON.stringify(m.choix) : null
-    if (carte !== v.choix) {
-      v.choix = carte
-      const nouvelle = m.bloque ? carteChoix(v, adresse, m.choix) : null
-      // La même question, une case cochée : la carte ne se relève pas.
-      const meme = !!m.choix && v.questionVue === m.choix.texte
-      v.questionVue = m.choix?.texte ?? null
-      v.pied.replaceChildren(...(nouvelle ? [nouvelle] : []))
-      if (nouvelle && !m.remise && !meme) momentane(nouvelle, 'se-leve', 1200)
-    }
-  } else {
-    const carte = m.demande ? JSON.stringify(m.demande) : null
-    if (carte !== v.choix) {
-      v.choix = carte
-      const nouvelle = m.demande ? carteDemande(v, adresse, m.demande) : null
-      // La même demande revue (Berger rebranché) : la carte ne se relève pas.
-      const meme = !!m.demande && v.questionVue === m.demande.id
-      v.questionVue = m.demande?.id ?? null
-      v.pied.replaceChildren(...(nouvelle ? [nouvelle] : []))
-      if (nouvelle && !m.remise && !meme) momentane(nouvelle, 'se-leve', 1200)
-    }
+  const carte = m.demande ? JSON.stringify(m.demande) : null
+  if (carte !== v.choix) {
+    v.choix = carte
+    const nouvelle = m.demande ? carteDemande(v, adresse, m.demande) : null
+    // La même demande revue (Berger rebranché) : la carte ne se relève pas.
+    const meme = !!m.demande && v.questionVue === m.demande.id
+    v.questionVue = m.demande?.id ?? null
+    v.pied.replaceChildren(...(nouvelle ? [nouvelle] : []))
+    if (nouvelle && !m.remise && !meme) momentane(nouvelle, 'se-leve', 1200)
   }
   // Retour sur l'onglet : la conversation revient où elle était.
   const haut = defilements.get(adresse)
@@ -593,79 +521,6 @@ function recevoir(v: Vue, adresse: string, m: EnvoiAgent): void {
   if (arrives) glisser(v)
   else descendre(v)
   if (m.remise || m.elements.length) v.recherche.relire()
-}
-
-// La carte d'un choix lu à l'écran d'un Claude en terminal (autorisation, question) :
-// chaque bouton y tape sa touche, après relecture de l'écran.
-function carteChoix(v: Vue, adresse: string, choix: Choix | null): HTMLElement {
-  const c = el('div', 'agent-choix')
-  const ouvrirTerminal = (): void => {
-    if (enVueAgent(adresse)) basculerVueAgent(adresse)
-  }
-  if (!choix) {
-    c.append(
-      el('span', '', 'Claude t’attend dans le terminal'),
-      bouton('terminal', 'Vue terminal', 'agent-icone', ouvrirTerminal)
-    )
-    return c
-  }
-  // Une question de Claude commence par son étiquette (« ☐ Couleur ») : elle
-  // devient une pastille, et la question s'écrit dans la police de la vue.
-  // Le reste (une autorisation, sa commande) garde la police de code.
-  const tete = /^\s*[☐☒□■✔✓]\s+(.+)\n+/.exec(choix.texte)
-  if (tete) {
-    c.classList.add('question')
-    c.append(
-      el('span', 'agent-choix-etiquette', tete[1].trim()),
-      el('div', 'agent-choix-question', choix.texte.slice(tete[0].length).trim())
-    )
-  } else c.append(el('pre', '', choix.texte))
-  const suite: Choix['options'] = choix.cases ? [{ touche: 'right', libelle: 'Suivant' }] : []
-  for (const o of [...choix.options, ...suite]) {
-    const b = el('button', 'agent-option') as HTMLButtonElement
-    b.type = 'button'
-    if (o.coche !== undefined) {
-      b.setAttribute('role', 'checkbox')
-      b.setAttribute('aria-checked', String(o.coche))
-      const boite = el('span', 'agent-case')
-      if (o.coche) boite.append(icone('check', 'currentColor', 12))
-      b.append(boite)
-    }
-    if (o.touche === 'right') b.classList.add('suite')
-    // Sans numéros à l'écran, le chiffre ne se tape pas.
-    else if (choix.curseur === undefined) b.append(el('kbd', '', o.touche))
-    const discuter = /^chat about this$/i.test(o.libelle)
-    const libelle = o.libre ? 'Écrire une réponse…' : discuter ? 'En parler d’abord' : o.libelle
-    const textes = el('span', 'agent-option-textes')
-    textes.append(el('span', '', libelle))
-    if (o.detail) textes.append(el('span', 'agent-option-detail', o.detail))
-    b.append(textes)
-    const repondre = async (texte?: string): Promise<boolean> => {
-      for (const x of c.querySelectorAll('button')) x.disabled = true
-      const r = await window.berger.demander<{ erreur?: string }>('berger:agent-choisir', {
-        adresse,
-        choix,
-        touche: o.touche,
-        texte
-      })
-      if (r.erreur) {
-        for (const x of c.querySelectorAll('button')) x.disabled = false
-        montrerErreur(v, r.erreur)
-      } else
-        setTimeout(() => c.querySelectorAll('button').forEach((x) => (x.disabled = false)), 3000)
-      return !r.erreur
-    }
-    b.addEventListener('click', async () => {
-      // La réponse libre s'écrit dans la carte.
-      if (o.libre) return void b.replaceWith(champLibre(repondre, undefined, false, true))
-      const fait = await repondre()
-      // « En parler d'abord » : Claude attend un message, il s'écrit dans le champ.
-      if (fait && discuter) v.saisie.focus()
-      else if (fait && /tell claude/i.test(o.libelle)) ouvrirTerminal()
-    })
-    c.append(b)
-  }
-  return c
 }
 
 // La carte d'une demande de l'hôte : autorisation, question ou fin de plan. Elle
@@ -819,13 +674,11 @@ function carteQuestions(
   return c
 }
 
-// Un mot écrit dans la carte : ↵ l'envoie (vide permis si `vide`). `uneLigne` : le champ
-// de Claude en terminal tient sur une ligne, un retour à la ligne l'enverrait trop tôt.
+// Un mot écrit dans la carte : ↵ l'envoie (vide permis si `vide`).
 function champLibre(
   repondre: (texte: string) => Promise<boolean>,
-  invite = 'Ta réponse, puis ↵',
-  vide = false,
-  uneLigne = false
+  invite: string,
+  vide = false
 ): HTMLElement {
   const champ = document.createElement('textarea')
   champ.className = 'agent-option-libre'
@@ -839,7 +692,7 @@ function champLibre(
   champ.addEventListener('keydown', async (ev) => {
     if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return
     ev.preventDefault()
-    const texte = (uneLigne ? champ.value.replace(/\s*\n\s*/g, ' ') : champ.value).trim()
+    const texte = champ.value.trim()
     if (!texte && !vide) return
     champ.disabled = true
     if (!(await repondre(texte))) champ.disabled = false
@@ -877,19 +730,15 @@ function montrerErreur(v: Vue, texte: string): void {
   setTimeout(() => n.remove(), 8000)
 }
 
-// Relance Claude sur la même conversation (une mise à jour est prise) : par l'hôte, ou,
-// pour un Claude en terminal, par `/exit` puis la reprise tapée dans son shell.
+// Relance Claude sur la même conversation (une mise à jour est prise).
 export async function relancer(v: Vue, adresse: string): Promise<void> {
   if (relances.has(adresse)) return
   const suivi = { tape: false, delai: 0 }
-  // La suggestion grisée dans le champ du Claude en terminal n'est pas un brouillon.
-  const suggestion = v.pilote === 'terminal' ? v.suggestion : null
   relances.set(adresse, suivi)
   v.el.classList.add('relance')
   majTravail(v, adresse)
   const r = await window.berger.demander<{ erreur?: string }>('berger:agent-relancer', {
-    adresse,
-    suggestion
+    adresse
   })
   const ici = vues.get(adresse) ?? v
   if (relances.get(adresse) !== suivi) return
@@ -908,7 +757,7 @@ export async function relancer(v: Vue, adresse: string): Promise<void> {
     if (relances.get(adresse) !== suivi) return
     const la = vues.get(adresse) ?? ici
     finirRelance(la, adresse)
-    montrerErreur(la, 'Claude n’est pas revenu : regarde le terminal.')
+    montrerErreur(la, 'Claude n’est pas revenu.')
   }, RETOUR_MAX)
 }
 
@@ -920,7 +769,7 @@ function finirRelance(v: Vue, adresse: string): void {
   redessiner()
 }
 
-async function envoyerMessage(v: Vue, adresse: string, force = false): Promise<void> {
+async function envoyerMessage(v: Vue, adresse: string): Promise<void> {
   const texte = v.saisie.value.trim()
   const chemins = v.joints.chemins()
   if (!texte && !chemins.length) return
@@ -930,9 +779,8 @@ async function envoyerMessage(v: Vue, adresse: string, force = false): Promise<v
     v.commandes.maj()
     return relancer(v, adresse)
   }
-  // Une conversation neuve : la vue repart de zéro quand la session change. Un Claude
-  // en terminal reçoit `/clear` comme un message.
-  if (!chemins.length && texte === '/clear' && v.pilote === 'hote') {
+  // Une conversation neuve : la vue repart de zéro quand la session change.
+  if (!chemins.length && texte === '/clear') {
     v.saisie.value = ''
     v.commandes.maj()
     const r = await window.berger.demander<{ erreur?: string }>('berger:agent-nouvelle', {
@@ -944,31 +792,20 @@ async function envoyerMessage(v: Vue, adresse: string, force = false): Promise<v
     }
     return
   }
-  // Ces trois-là ouvrent chez Claude un écran plein : la vue ouvre le sien. Avec l'hôte,
-  // les limites sont dans les jauges : `/usage` n'a pas d'écran.
+  // Ces deux-là ouvrent chez Claude un écran plein : la vue ouvre le sien. Les limites
+  // sont dans les jauges : `/usage` n'a pas d'écran.
   const reprise = chemins.length ? null : commandeReprise(texte)
-  const usage = !chemins.length && texte === '/usage' && v.pilote === 'terminal'
-  if (reprise || usage || (!chemins.length && estCommandePermissions(texte))) {
+  if (reprise || (!chemins.length && estCommandePermissions(texte))) {
     v.saisie.value = ''
     v.commandes.maj()
-    return ouvrirEcran(
-      v,
-      adresse,
-      reprise ? { reprise: reprise.cherche } : usage ? 'usage' : 'permissions'
-    )
+    return ouvrirEcran(v, adresse, reprise ? { reprise: reprise.cherche } : 'permissions')
   }
   v.saisie.value = ''
   v.joints.poser([])
   v.commandes.maj()
-  // Avec l'hôte, le message part tout de suite, même pendant le travail : Claude le
-  // prend au prochain arrêt entre deux outils. Claude en terminal : un message qui suit
-  // une image pas encore prise attend ici (sa file la doublerait).
-  const attente: Attente = {
-    texte,
-    chemins,
-    retenu: v.pilote === 'terminal' && !force && doitAttendre(v.attentes),
-    el: el('div')
-  }
+  // Le message part tout de suite, même pendant le travail : Claude le prend au
+  // prochain arrêt entre deux outils.
+  const attente: Attente = { texte, chemins, el: el('div') }
   const montre = messageAvecFichiers(texte, chemins)
   remplirMoi(attente.el, montre, commandeEnTete(montre, v.commandes.noms()))
   attente.el.classList.add('en-attente')
@@ -977,7 +814,7 @@ async function envoyerMessage(v: Vue, adresse: string, force = false): Promise<v
   animerArrivee(v, attente.el)
   v.bas = true
   descendre(v)
-  if (!attente.retenu) await partir(adresse, attente)
+  await partir(adresse, attente)
 }
 
 function fermerEcran(v: Vue): void {
@@ -989,65 +826,26 @@ function fermerEcran(v: Vue): void {
   if (avait) v.saisie.focus()
 }
 
-function ouvrirEcran(
-  v: Vue,
-  adresse: string,
-  quoi: 'permissions' | 'usage' | { reprise: string }
-): void {
+function ouvrirEcran(v: Vue, adresse: string, quoi: 'permissions' | { reprise: string }): void {
   fermerEcran(v)
   const fermer = (): void => fermerEcran(v)
   const ecran =
     quoi === 'permissions'
       ? creerPermissions(adresse, fermer)
-      : quoi === 'usage'
-        ? creerUsage(adresse, v.suggestion, fermer)
-        : creerReprise(adresse, quoi.reprise, fermer, async (id) => {
-            const r = await window.berger.demander<{ erreur?: string }>(
-              'berger:agent-changer-conversation',
-              { adresse, id, suggestion: v.pilote === 'terminal' ? v.suggestion : null }
-            )
-            if (r.erreur) return r.erreur
-            // La conversation affichée repart de zéro quand la session change.
-            fermer()
-            return null
-          })
+      : creerReprise(adresse, quoi.reprise, fermer, async (id) => {
+          const r = await window.berger.demander<{ erreur?: string }>(
+            'berger:agent-changer-conversation',
+            { adresse, id }
+          )
+          if (r.erreur) return r.erreur
+          // La conversation affichée repart de zéro quand la session change.
+          fermer()
+          return null
+        })
   v.ecran = ecran
   v.fil.after(ecran.el)
   v.el.classList.add('en-ecran')
   ecran.focus()
-}
-
-// Les messages retenus partent, dans l'ordre, dès qu'aucune image envoyée avant
-// eux n'attend plus. Claude au repos : plus rien à doubler, tout part.
-// La vue n'est plus affichée : ses messages retenus partent quand même.
-function envoyerRetenus(adresse: string): void {
-  if (vues.get(adresse)?.el.classList.contains('reprend')) return
-  const attentes = attentesDe.get(adresse) ?? []
-  const travaille = etat().vue.terminaux[adresse]?.agent === 'travail'
-  for (const [i, a] of attentes.entries()) {
-    if (!a.retenu) continue
-    if (travaille && doitAttendre(attentes.slice(0, i))) return
-    a.retenu = false
-    void partir(adresse, a)
-  }
-}
-
-// Une vue qui n'est plus à l'écran ne relève plus l'état : on veille à sa place
-// tant qu'il lui reste des messages retenus.
-const veilles = new Map<string, number>()
-function veillerRetenus(adresse: string): void {
-  if (veilles.has(adresse)) return
-  const arreter = (): void => {
-    clearInterval(veilles.get(adresse))
-    veilles.delete(adresse)
-  }
-  veilles.set(
-    adresse,
-    window.setInterval(() => {
-      if (vues.has(adresse) || !attentesDe.get(adresse)?.some((a) => a.retenu)) return arreter()
-      envoyerRetenus(adresse)
-    }, 1000)
-  )
 }
 
 async function partir(adresse: string, attente: Attente): Promise<void> {
@@ -1083,73 +881,11 @@ async function partir(adresse: string, attente: Attente): Promise<void> {
   }
 }
 
-// ⌃↵ : le message part, puis Claude coupe son tour pour prendre tout de suite
-// la file, retenus compris. Claude au repos : un envoi ordinaire.
-function forcer(v: Vue, adresse: string): void {
-  if (etat().vue.terminaux[adresse]?.agent !== 'travail' || v.el.classList.contains('reprend'))
-    return void envoyerMessage(v, adresse)
-  for (const a of v.attentes) {
-    if (!a.retenu) continue
-    a.retenu = false
-    void partir(adresse, a)
-  }
-  // Les envois partent avant : le terminal les traite dans l'ordre reçu.
-  void envoyerMessage(v, adresse, true)
-  void window.berger
-    .demander<{ erreur?: string }>('berger:agent-forcer', { adresse })
-    .then((r) => r.erreur && montrerErreur(v, r.erreur))
-}
-
-// Bouton carré ou Échap : le tour s'arrête. Claude en terminal rend le message coupé
-// avant toute réponse : il revient dans le champ, comme dans le terminal.
+// Bouton carré ou Échap : le tour s'arrête.
 function arreter(v: Vue, adresse: string): void {
   void window.berger
-    .demander<{ texte?: string; erreur?: string }>('berger:agent-arreter', { adresse })
-    .then((r) => {
-      if (r.erreur) return montrerErreur(v, r.erreur)
-      if (!r.texte) return
-      const ici = vues.get(adresse) ?? v
-      poserBrouillon(ici, {
-        texte: [r.texte, ici.saisie.value].filter(Boolean).join('\n'),
-        chemins: ici.joints.chemins()
-      })
-      ici.saisie.focus()
-    })
-}
-
-async function reprendreFile(v: Vue, adresse: string): Promise<void> {
-  if (v.el.classList.contains('reprend')) return
-  v.el.classList.add('reprend')
-  // Les messages retenus ici reviennent aussi : ils ne sont pas chez Claude.
-  const chezClaude = v.attentes.some((a) => !a.retenu)
-  const r = chezClaude
-    ? await window.berger.demander<{ texte?: string; erreur?: string }>('berger:agent-reprendre', {
-        adresse
-      })
-    : { texte: '' }
-  v.el.classList.remove('reprend')
-  const retenus = v.attentes.some((a) => a.retenu)
-  if ((r.erreur || r.texte === undefined) && !retenus)
-    return montrerErreur(v, r.erreur ?? 'Rien à reprendre.')
-  const revenus = v.attentes.filter((a) => a.retenu || messageRepris(a, r.texte ?? ''))
-  for (const a of revenus) {
-    v.attentes.splice(v.attentes.indexOf(a), 1)
-    a.el.remove()
-  }
-  const brouillon: Brouillon = revenus.length
-    ? {
-        texte: revenus
-          .map((a) => a.texte)
-          .filter(Boolean)
-          .join('\n'),
-        chemins: revenus.flatMap((a) => a.chemins)
-      }
-    : { texte: r.texte ?? '', chemins: [] }
-  poserBrouillon(v, {
-    texte: [brouillon.texte, v.saisie.value].filter(Boolean).join('\n'),
-    chemins: ajouterSansDoublon(brouillon.chemins, v.joints.chemins())
-  })
-  v.saisie.focus()
+    .demander<{ erreur?: string }>('berger:agent-arreter', { adresse })
+    .then((r) => r.erreur && montrerErreur(v, r.erreur))
 }
 
 // À la place du champ : le panneau d'agent est piloté par un autre Berger (la version
@@ -1193,8 +929,7 @@ function majTravail(v: Vue, adresse: string): void {
     return
   }
   const t = etat().vue.terminaux[adresse]
-  // Au repos avec des commandes en arrière-plan, herdr-core le dit au travail.
-  const travaille = t?.agent === 'travail' && !v.attente
+  const travaille = t?.agent === 'travail'
   if (travaille) {
     v.debutTour ??= v.envoyeA ?? t.depuis ?? Date.now()
     v.envoyeA = null
@@ -1204,17 +939,10 @@ function majTravail(v: Vue, adresse: string): void {
   v.el.classList.toggle('au-travail', travaille)
   // Au repos, la suggestion de Claude (→ la reprend), grisée dans le champ vide.
   v.suggestion =
-    travaille || v.attentes.length || v.choix
-      ? null
-      : v.pilote === 'hote'
-        ? v.suggestionHote
-        : v.pilote === 'terminal'
-          ? suggestionTerminal(adresse)
-          : null
+    travaille || v.attentes.length || v.choix || v.pilote !== 'hote' ? null : v.suggestionHote
   v.saisie.placeholder = v.suggestion ? `${v.suggestion}  →` : ''
   suivreGroupesActifs(v.fil, travaille)
   if (v.travaille !== enCours(adresse)) majTours(v, adresse)
-  envoyerRetenus(adresse)
   if (!travaille) return
   // Pendant /compact, le journal ne dit rien avant la fin.
   v.travail.action.textContent = v.attentes.some((a) => /^\/compact\b/.test(a.texte))
@@ -1271,7 +999,6 @@ function creer(adresse: string): Vue {
     elements,
     travail: creerTravail(),
     debutTour: null,
-    attente: false,
     envoyeA: null,
     boucle: setInterval(() => majTravail(v, adresse), 1000),
     attentes: attentesDe.get(adresse) ?? [],
@@ -1361,21 +1088,6 @@ function creer(adresse: string): Vue {
   saisie.addEventListener('input', () => v.commandes.maj())
   saisie.addEventListener('keydown', (ev) => {
     if (v.commandes.touche(ev)) return
-    // Claude en terminal, ↑ dans un champ vide : les messages en attente reviennent.
-    if (
-      ev.key === 'ArrowUp' &&
-      !ev.shiftKey &&
-      !ev.metaKey &&
-      !ev.altKey &&
-      !saisie.value &&
-      !v.joints.chemins().length &&
-      v.attentes.length &&
-      v.pilote === 'terminal'
-    ) {
-      ev.preventDefault()
-      void reprendreFile(v, adresse)
-      return
-    }
     if (
       (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') &&
       !ev.shiftKey &&
@@ -1402,9 +1114,7 @@ function creer(adresse: string): Vue {
     }
     if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return
     ev.preventDefault()
-    // ⌃↵ : Claude en terminal prend tout de suite sa file.
-    if (ev.ctrlKey && v.pilote === 'terminal') forcer(v, adresse)
-    else void envoyerMessage(v, adresse)
+    void envoyerMessage(v, adresse)
   })
   // ⌃⌥↑ et ⌃⌥↓ : le message précédent ou suivant (⌥⌘ change de panneau).
   racine.addEventListener('keydown', (ev) => {
@@ -1466,19 +1176,12 @@ for (const quand of ['visibilitychange', 'focus'] as const)
 
 // Pose ou retire la vue agent sur le corps d'un panneau.
 export function poserVueAgent(corps: HTMLElement, adresse: string): void {
-  const actif = enVueAgent(adresse)
-  corps.classList.toggle('en-vue-agent', actif)
-  const bascule = basculee === adresse
-  if (bascule) basculee = null
-  if (!actif) {
+  if (!enVueAgent(adresse)) {
     corps.querySelector(':scope > .vue-agent')?.remove()
-    if (bascule && (reglagesActuels()?.reglages.vueAgent.animations ?? true))
-      momentane(corps, 'retour-terminal', 150)
     return
   }
   const v = vues.get(adresse) ?? creer(adresse)
   majTravail(v, adresse)
-  if (bascule) momentane(v.el, 'entre-en-vue', 150)
   if (v.el.parentElement === corps) return
   corps.append(v.el)
   v.fil.scrollTop = v.haut
@@ -1502,7 +1205,6 @@ export function oublierVuesAgentSauf(adresses: Set<string>): void {
     clearInterval(v.boucle)
     v.el.remove()
     vues.delete(adresse)
-    if (v.attentes.some((a) => a.retenu)) veillerRetenus(adresse)
     window.berger.envoyer('berger:agent-oublier', { adresse })
   }
 }

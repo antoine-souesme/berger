@@ -34,8 +34,8 @@ export const SPACE_TERMINAL = `(async () => {
 //   d'Antoine n'est affiché (refusé sinon). `blanc` vérifie l'adresse et
 //   l'étiquette sans rien taper. Un peu des limites de Claude est consommé.
 //   Par défaut : un panneau d'agent, lancé depuis l'écran de choix (compte
-//   ~/.claude-antoine, Haiku, mode manuel). Avec `terminal` (ou bascule, file,
-//   touches, usage) : Claude Code lancé dans un terminal, vue d'avant la PR #25.
+//   ~/.claude-antoine, Haiku, mode manuel). Avec `terminal` : Claude Code lancé dans
+//   un terminal, qui doit rester un simple terminal (agent dans la colonne).
 //
 // Règles : l'adresse vient du document (jamais de la page) ; avant chaque
 // touche ou envoi, le terminal porte l'étiquette du space créé (ou le panneau
@@ -51,16 +51,13 @@ type Outils = {
   cliquer: (selecteur: string, i?: number) => Promise<void>
   cliquerTexte: (selecteur: string, texte: string) => Promise<void>
   regler: (quoi: 'modele' | 'effort' | 'mode', valeur: string) => Promise<void>
-  bascule: (i: 0 | 1) => Promise<void>
   textes: (selecteur: string) => Promise<string[]>
   ecrire: (texte: string) => Promise<void>
-  envoyer: (texte: string) => void
-  touches: (...noms: string[]) => void
+  envoyer: (texte: string) => Promise<void>
   ecran: () => string
   repos: () => Promise<void>
   panneau: <T>(code: string) => Promise<T>
   note: (t: string) => void
-  fiche: () => { foreground?: { pid: number } | null }
   pause: (ms: number) => Promise<void>
   ouvrirReglages: () => void
   cacher: (oui: boolean) => void
@@ -78,6 +75,7 @@ type Outils = {
   js: <T>(code: string) => Promise<T>
   lireSpace: () => Promise<SpaceDoc | null>
   hc: (...args: string[]) => string
+  garde: () => Promise<void> // le terminal ou le panneau est bien celui du space de test
   changerPanneau: (id: string) => void
 }
 
@@ -108,10 +106,8 @@ export async function jouerAgent(o: {
   const pause = (ms: number): Promise<void> => new Promise((f) => setTimeout(f, ms))
   if (!process.env['BERGER_DONNEES']) return note('refusé : BERGER_DONNEES manque. fin')
   const etapes = (process.env['BERGER_SCENARIO_ETAPES'] ?? 'blanc').split(',')
-  // Claude Code lancé dans un terminal : la vue d'avant la PR #25.
-  const enTerminal = ['terminal', 'bascule', 'file', 'touches', 'usage'].some((e) =>
-    etapes.includes(e)
-  )
+  // Claude Code lancé dans un terminal : il reste un simple terminal.
+  const enTerminal = etapes.includes('terminal')
   const js = <T>(code: string): Promise<T> => wc.executeJavaScript(code)
   const reprendre = process.env['BERGER_SCENARIO_REPRENDRE'] ?? ''
   let space = ''
@@ -296,21 +292,15 @@ export async function jouerAgent(o: {
       cliquer,
       cliquerTexte,
       regler,
-      bascule: (i) => cliquer('.bascule-vue button', i),
       textes: (s) =>
         panneau(`[...P.querySelectorAll(${JSON.stringify(s)})].map((e) => e.innerText)`),
       ecrire,
-      envoyer: (texte) => {
+      envoyer: async (texte) => {
         if (agent) sansTerminal()
-        void garde()
+        await garde()
         hc('send', t, texte)
       },
-      touches: (...noms) => {
-        if (agent) sansTerminal()
-        hc('keys', t, ...noms)
-      },
       ecran: () => (agent ? '' : hc('read', '--lines', '0', t)),
-      fiche: () => (agent ? {} : JSON.parse(hc('get', t, '--json'))),
       repos: () =>
         attendre(
           'tour fini',
@@ -350,7 +340,8 @@ export async function jouerAgent(o: {
         ),
       js,
       lireSpace,
-      hc
+      hc,
+      garde
     }
     if (agent && !reprendre)
       await attendre('écran de choix', `P.querySelector('.panneau-choix button')`, 10_000)
@@ -360,19 +351,7 @@ export async function jouerAgent(o: {
     if (etapes.includes('blanc')) note('essai à blanc : rien tapé')
     else if (enTerminal) {
       await pause(1500)
-      await ouvrirTerminal(outils)
-      if (etapes.includes('bascule')) {
-        await largeurBascule(outils)
-        await outils.bascule(1)
-        await outils.attendre('vue agent', `P.querySelector('.vue-agent')`)
-      }
-      if (etapes.includes('frappe')) await frappe(outils)
-      if (etapes.includes('file')) await file(outils)
-      if (etapes.includes('touches')) await touches(outils)
-      if (etapes.includes('question')) await questionTerminal(outils)
-      if (etapes.includes('usage')) await usage(outils)
-      if (etapes.includes('permission')) await permissionTerminal(outils)
-      if (etapes.includes('base')) await base(outils)
+      await terminalSimple(outils)
     } else {
       await pause(1000)
       if (reprendre) {
@@ -387,6 +366,7 @@ export async function jouerAgent(o: {
       if (etapes.includes('copie')) await copie(outils, process.env['BERGER_DONNEES'])
       if (etapes.includes('reglages')) await reglages(outils, process.env['BERGER_DONNEES'])
       if (etapes.includes('animations')) await animations(outils, process.env['BERGER_DONNEES'])
+      if (etapes.includes('base')) await base(outils)
       if (etapes.includes('permission')) await permission(outils)
       if (etapes.includes('question')) await question(outils)
       if (etapes.includes('plan')) await plan(outils)
@@ -444,8 +424,7 @@ async function copie(x: Outils, donnees: string): Promise<void> {
     await x.pause(1200)
   }
   await regler(true)
-  await x.bascule(1)
-  await x.attendre('dossier', `P.querySelector('.agent-depart .agent-note')?.textContent`)
+  await x.attendre('conversation', `P.querySelector('.vue-agent .agent-fil')`)
   const copies = (): Promise<string> =>
     x.panneau(`JSON.stringify(window.copiesEssai) + ' bulles=' + JSON.stringify(
       [...document.querySelectorAll('.notification')].map((b) => b.innerText))`)
@@ -455,7 +434,7 @@ async function copie(x: Outils, donnees: string): Promise<void> {
       configurable: true, value: { writeText: async (t) => { window.copiesEssai.push(t) } } })
     const essai = document.createElement('div')
     essai.textContent = 'Un texte à copier dans la vue'
-    P.querySelector('.agent-depart').append(essai)
+    P.querySelector('.vue-agent .agent-fil').append(essai)
     const b = essai.getBoundingClientRect()
     return { x: Math.round(b.x), y: Math.round(b.y + b.height / 2) }
   })()`)
@@ -543,264 +522,42 @@ async function commandes(x: Outils): Promise<void> {
   await x.capture('28-clear')
 }
 
-// La vue agent remplit le panneau dès la première image de son fondu (rien tapé).
-async function largeurBascule(x: Outils): Promise<void> {
-  for (let i = 0; i < 2; i++) {
-    await x.bascule(1)
-    await x.attendre('vue agent', `P.querySelector('.vue-agent')`)
-    const r = await x.panneau<string>(`(async () => {
-      const mesures = []
-      for (const fin = performance.now() + 400; performance.now() < fin; await new Promise((f) => setTimeout(f, 20))) {
-        const v = P.querySelector('.vue-agent').getBoundingClientRect()
-        const c = P.querySelector('.corps').getBoundingClientRect()
-        mesures.push(Math.round(v.width) + 'x' + Math.round(v.height) + '/' + Math.round(c.width) + 'x' + Math.round(c.height))
-      }
-      return [...new Set(mesures)].join(' ')
-    })()`)
-    x.note(`bascule ${i + 1} : ${r}`)
-    x.note(`terminal sous la vue agent : ${await terminalVu(x)}`)
-    if (i === 0) await x.capture('bascule-agent')
-    await x.bascule(0)
-    await x.pause(500)
-    x.note(`terminal revenu : ${await terminalVu(x)}`)
-    if (i === 0) await x.capture('bascule-terminal')
-  }
-}
-
-// Ce que voit xterm de son écran (il cesse de dessiner quand il ne le voit plus),
-// et la taille gardée du terminal.
-function terminalVu(x: Outils): Promise<string> {
-  return x.panneau<string>(`new Promise((fin) => {
-    const e = P.querySelector('.xterm-screen')
-    const h = P.querySelector('.xterm-hote')
-    const o = new IntersectionObserver((n) => {
-      o.disconnect()
-      fin((n[n.length - 1].isIntersecting ? 'dessiné' : 'en pause') + ', ' + h.clientWidth + 'x' + h.clientHeight)
-    }, { threshold: 0 })
-    o.observe(e)
-  })`)
-}
-
 // Claude Code lancé dans le terminal du space de test (compte ~/.claude-antoine, Haiku,
-// mode manuel), puis la vue agent par la bascule. La confiance du dossier neuf se
-// donne dans la carte, par la frappe d'une touche.
-async function ouvrirTerminal(x: Outils): Promise<void> {
-  const skill = join(x.dossier, '.claude', 'skills', 'essai-ok')
-  mkdirSync(skill, { recursive: true })
-  writeFileSync(
-    join(skill, 'SKILL.md'),
-    '---\nname: essai-ok\ndescription: Commande d’essai\n---\nRéponds seulement OK, sans outil.\n'
-  )
-  x.envoyer(
-    `cd '${x.dossier}' && CLAUDE_CONFIG_DIR='${join(homedir(), '.claude-antoine')}' claude --model haiku --permission-mode default`
+// mode manuel) : le panneau reste un terminal, sans bascule ni vue agent, et l'agent
+// est dans la colonne. La confiance du dossier neuf se donne dans le terminal.
+async function terminalSimple(x: Outils): Promise<void> {
+  await x.envoyer(
+    `cd '${x.dossier}' && CLAUDE_CONFIG_DIR='${COMPTE_ESSAI}' claude --model haiku --permission-mode default`
   )
   await x.attendre('Claude Code', `P.querySelector('.programme')?.textContent === 'Claude Code'`)
-  await x.bascule(1)
-  await x.attendre('vue agent', `P.querySelector('.vue-agent')`)
-  // Dossier neuf : la confiance est donnée dans la carte.
-  await x.attendre('carte de confiance', `P.querySelector('.agent-option')`, 20_000)
-  x.note(`carte : ${JSON.stringify(await x.textes('.agent-choix'))}`)
-  await x.capture('01-confiance')
-  // Cliquée trop tôt, Claude ne voit pas la touche : recliquée tant que la carte reste.
-  for (let essai = 0; ; essai++) {
-    await x.cliquer('.agent-option', 1)
-    try {
-      await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 6000)
-      break
-    } catch (e) {
-      x.note(`carte encore là : ${JSON.stringify(await x.textes('.agent-note'))}`)
-      if (essai >= 2) throw e
+  for (let i = 0; i < 40; i++, await x.pause(500)) {
+    const ecran = x.ecran()
+    if (/Yes, I trust this folder/.test(ecran)) {
+      x.note('confiance donnée dans le terminal')
+      await x.garde()
+      x.hc('keys', x.t, 'down', 'enter')
     }
+    if (/─{10,}/.test(ecran) && /^❯ /m.test(ecran)) break
   }
-  await x.pause(3000)
-}
-
-// Trois messages envoyés pendant que Claude travaille : ils arrivent dans
-// l'ordre où ils ont été tapés.
-async function file(x: Outils): Promise<void> {
-  await x.ecrire('Écris les nombres de 1 à 400 en toutes lettres, un par ligne, sans outil.')
-  await x.attendre('au travail', `P.querySelector('.vue-agent.au-travail')`)
-  for (const m of ['Réponds A', 'Réponds B', 'Réponds C']) {
-    await x.ecrire(m)
-    await x.pause(400)
-  }
-  x.note(`bulles en attente : ${JSON.stringify(await x.textes('.agent-moi.en-attente'))}`)
-  x.note(`écran : ${JSON.stringify(x.ecran().split('\n').slice(-24).join('\n'))}`)
-  await x.capture('file')
-  // ↑ dans le champ vide : la file revient dans le champ, et ne part plus.
-  await x.panneau(
-    `P.querySelector('.vue-agent textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }))`
-  )
-  await x.attendre('file reprise', `P.querySelector('.vue-agent textarea').value`, 10_000)
-  x.note(
-    `champ repris : ${JSON.stringify(await x.panneau(`P.querySelector('.vue-agent textarea').value`))}`
-  )
-  x.note(`bulles restantes : ${JSON.stringify(await x.textes('.agent-moi.en-attente'))}`)
-  x.note(`champ de Claude : ${JSON.stringify(x.ecran().split('\n').slice(-6).join('\n'))}`)
-  await x.capture('file-reprise')
-  await x.panneau(
-    `(() => { const c = P.querySelector('.vue-agent textarea'); c.value = ''; c.dispatchEvent(new Event('input', { bubbles: true })) })()`
-  )
   await x.attendre(
-    'file vidée',
-    `!P.querySelector('.agent-moi.en-attente') && !P.querySelector('.vue-agent.au-travail')`,
-    120_000
-  )
-  x.note(`messages : ${JSON.stringify(await x.textes('.agent-moi'))}`)
-}
-
-// Une question de Claude : titres et descriptions à part, réponse écrite dans la
-// carte, puis « En parler d'abord » qui laisse la main au champ de la vue.
-async function questionTerminal(x: Outils): Promise<void> {
-  const demander = async (): Promise<void> => {
-    await x.ecrire(
-      'Utilise l’outil AskUserQuestion pour me demander ma couleur préférée, avec trois options et leur description.'
-    )
-    await x.attendre('question', `P.querySelector('.agent-option-detail')`, 60_000)
-  }
-  await demander()
-  x.note(`options : ${JSON.stringify(await x.textes('.agent-option'))}`)
-  await x.capture('question')
-  const libre = `[...P.querySelectorAll('.agent-option')].find((b) => b.textContent.includes('Écrire une réponse'))`
-  await x.panneau(`${libre}.click()`)
-  await x.attendre('champ libre', `P.querySelector('.agent-option-libre')`)
-  await x.panneau(`(() => {
-    const c = P.querySelector('.agent-option-libre')
-    c.value = 'Violet, très joli'
-    c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
-  })()`)
-  await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 20_000)
-  await x.repos()
-  x.note(`après la réponse : ${JSON.stringify((await x.textes('.agent-fil > *')).slice(-3))}`)
-  await demander()
-  const discuter = `[...P.querySelectorAll('.agent-option')].find((b) => b.textContent.includes('En parler'))`
-  await x.panneau(`${discuter}.click()`)
-  await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 20_000)
-  await x.pause(800)
-  x.note(
-    `en parler : vue agent ${await x.panneau<boolean>(`!!P.querySelector('.vue-agent')`)}, champ actif ${await x.panneau<boolean>(`document.activeElement === P.querySelector('.agent-saisie textarea')`)}`
-  )
-  await x.repos()
-}
-
-// ⌃↵ pendant un long tour : Claude le coupe et prend le message tout de suite.
-// Puis Échap dans le champ coupe un autre long tour.
-async function touches(x: Outils): Promise<void> {
-  const touche = (init: string): Promise<unknown> =>
-    x.panneau(
-      `(() => { const c = P.querySelector('.vue-agent textarea'); c.focus(); c.dispatchEvent(new KeyboardEvent('keydown', { ${init}, bubbles: true, cancelable: true })) })()`
-    )
-  const libre = `!P.querySelector('.agent-moi.en-attente') && !P.querySelector('.vue-agent.au-travail')`
-  await x.ecrire('Écris les nombres de 1 à 400 en toutes lettres, un par ligne, sans outil.')
-  await x.attendre('au travail', `P.querySelector('.vue-agent.au-travail')`)
-  await x.pause(2000)
-  await x.panneau(
-    `(() => { const c = P.querySelector('.vue-agent textarea'); c.value = 'Arrête la liste. Réponds seulement le mot FORCÉ.'; c.dispatchEvent(new Event('input', { bubbles: true })) })()`
-  )
-  const debut = Date.now()
-  await touche(`key: 'Enter', ctrlKey: true`)
-  await x.attendre(
-    'message forcé pris',
-    `[...P.querySelectorAll('.agent-moi')].some((e) => e.textContent.includes('FORCÉ') && !e.classList.contains('en-attente'))`,
-    15_000
-  )
-  x.note(`message forcé pris en ${Date.now() - debut} ms`)
-  await x.attendre('repos', libre, 120_000)
-  x.note(
-    `dernière réponse : ${JSON.stringify((await x.textes('.agent-texte')).at(-1)?.slice(0, 80))}`
-  )
-  x.note(
-    `écran : ${JSON.stringify(
-      x
-        .ecran()
-        .split('\n')
-        .filter((l) => l.trim())
-        .slice(-14)
-        .join('\n')
-    )}`
-  )
-  await x.capture('force')
-  await x.ecrire('Écris les nombres de 1 à 400 en toutes lettres, un par ligne, sans outil.')
-  await x.attendre('au travail', `P.querySelector('.vue-agent.au-travail')`)
-  await x.pause(2000)
-  const arret = Date.now()
-  await touche(`key: 'Escape'`)
-  await x.attendre('arrêté par Échap', libre, 30_000)
-  x.note(`arrêté en ${Date.now() - arret} ms`)
-  await x.attendre('message rendu', `P.querySelector('.vue-agent textarea').value`, 5000)
-  x.note(
-    `champ après Échap : ${JSON.stringify(await x.panneau(`P.querySelector('.vue-agent textarea').value`))}`
-  )
-  x.note(
-    `écran : ${JSON.stringify(
-      x
-        .ecran()
-        .split('\n')
-        .filter((l) => l.trim())
-        .slice(-8)
-        .join('\n')
-    )}`
-  )
-  await x.capture('echap')
-}
-
-// `/usage` : l'écran de la vue montre le panneau de Claude (refermé chez lui),
-// et les jauges vieillies (grisées, sans « il y a ») en reprennent les limites.
-async function usage(x: Outils): Promise<void> {
-  await x.ecrire('Réponds seulement OK')
-  await x.attendre('réponse', `P.querySelector('.agent-texte')`)
-  await x.repos()
-  await x.attendre('jauges', `P.querySelectorAll('.agent-jauge').length >= 2`, 20_000)
-  const lire = async (): Promise<string[][]> =>
-    x.panneau(
-      `[...P.querySelectorAll('.agent-jauge')].map((e) => [e.innerText, e.title, e.className])`
-    )
-  const racine = join(homedir(), '.cache', 'berger', 'etat')
-  const fichier = readdirSync(racine)
-    .filter((n) => n.endsWith('.json'))
-    .map((n) => join(racine, n))
-    .find((f) => readFileSync(f, 'utf8').includes(x.dossier))
-  if (!fichier) throw new Error('fichier d’état de la session introuvable')
-  // La ligne d'état de Claude peut réécrire le fichier entre-temps : la date est remise.
-  for (let essai = 0; ; essai++) {
-    const avant = Date.now() / 1000 - 12 * 60
-    utimesSync(fichier, avant, avant)
-    try {
-      await x.attendre('vieillies', `P.querySelector('.agent-jauge.vieille')`, 2000)
-      break
-    } catch (e) {
-      if (essai >= 4) throw e
-    }
-  }
-  const vieilles = await lire()
-  x.note(`jauges vieilles : ${JSON.stringify(vieilles)}`)
-  if (vieilles.some(([t]) => t.includes('il y a'))) throw new Error('« il y a » encore affiché')
-  await x.capture('90-usage-avant')
-  await x.ecrire('/usage')
-  await x.attendre(
-    'écran /usage',
-    `P.querySelector('.agent-ecran.usage .agent-usage-limite')`,
+    'agent dans la colonne',
+    `document.querySelector('.ligne-agent[data-cle=' + JSON.stringify(${JSON.stringify(x.t)}) + ']')`,
     20_000
   )
-  x.note(
-    `écran /usage : ${JSON.stringify(await x.textes('.agent-ecran.usage .agent-ecran-liste > *'))}`
-  )
-  const message = await x.textes('.agent-ecran.usage .agent-ecran-message.erreur')
-  if (message.length) throw new Error(`erreur : ${message.join(' | ')}`)
-  await x.capture('91-usage-ecran')
-  await x.cliquer('.agent-ecran.usage .agent-sous-tete .agent-icone')
-  await x.attendre('écran fermé', `!P.querySelector('.agent-ecran')`, 3000)
-  // Le contexte est propre à la session : seules les limites du compte reviennent.
-  await x.attendre(
-    'relevées',
-    `[...P.querySelectorAll('.agent-jauge')].slice(1).every((e) => !e.classList.contains('vieille'))`,
-    20_000
-  )
-  x.note(`jauges après /usage : ${JSON.stringify(await lire())}`)
-  const erreurs = await x.textes('.agent-note.erreur')
-  if (erreurs.length) throw new Error(`erreur : ${erreurs.join(' | ')}`)
   await x.pause(1500)
-  await x.capture('92-usage-apres')
+  const panneau = await x.panneau<{
+    bascule: number
+    vue: number
+    xterm: boolean
+    bandeau: string
+  }>(
+    `({ bascule: P.querySelectorAll('.bascule-vue, .bandeau button:not(.fermer-panneau)').length, vue: P.querySelectorAll('.vue-agent').length, xterm: !!P.querySelector('.xterm-screen'), bandeau: P.querySelector('.bandeau').innerText })`
+  )
+  x.note(`panneau : ${JSON.stringify(panneau)}`)
+  x.note(`dans la colonne : ${await x.etatColonne()}`)
+  await x.capture('t0-terminal-simple')
+  if (panneau.bascule || panneau.vue || !panneau.xterm)
+    throw new Error('le terminal de Claude Code n’est pas un simple terminal')
 }
 
 // Le dossier d'essai : une skill d'essai pour la liste des commandes.
@@ -1037,19 +794,6 @@ async function autreBerger(x: Outils): Promise<void> {
   await x.pause(1000)
 }
 
-// Une autorisation de Claude en terminal, réglée dans la carte par la frappe d'une touche.
-async function permissionTerminal(x: Outils): Promise<void> {
-  await x.ecrire('Lance exactement cette commande avec l’outil Bash : touch essai-terminal.txt')
-  await x.attendre('carte d’autorisation', `P.querySelector('.agent-choix .agent-option')`, 90_000)
-  x.note(`carte : ${JSON.stringify(await x.textes('.agent-choix .agent-option'))}`)
-  await x.capture('t0-permission')
-  await x.cliquer('.agent-choix .agent-option', 0)
-  await x.attendre('carte partie', `!P.querySelector('.agent-choix')`, 20_000)
-  await x.repos()
-  x.note(`fichier créé : ${readdirSync(x.dossier).includes('essai-terminal.txt')}`)
-  await x.capture('t1-autorise')
-}
-
 // Une question à cases à cocher : deux cases cochées, la réponse part dans la carte.
 async function question(x: Outils): Promise<void> {
   await x.ecrire(
@@ -1198,9 +942,15 @@ async function allerRetour(x: Outils): Promise<void> {
   x.note(
     `dans le terminal : session ${reprise} (attendue ${session}), ALPHA ${tout.includes('ALPHA')}`
   )
+  // Un simple terminal : ni bascule ni vue agent.
+  const simple = await x.panneau<boolean>(
+    `!P.querySelector('.bascule-vue, .vue-agent') && !!P.querySelector('.xterm-screen')`
+  )
+  x.note(`simple terminal : ${simple}`)
   await x.capture('95-terminal')
   if (!session || reprise !== session || !tout.includes('ALPHA'))
     throw new Error('la conversation n’est pas reprise')
+  if (!simple) throw new Error('le terminal montre encore une vue agent')
 }
 
 // Une autorisation réglée dans la carte, sans jamais ouvrir le terminal.
@@ -1413,8 +1163,7 @@ async function bash(x: Outils): Promise<void> {
   await x.capture('bash')
 }
 
-// Un message, une autorisation, le même message dans le terminal, puis Claude
-// se ferme : la vue redevient le terminal et un message ne part pas dans le shell.
+// Un message (sa bulle ne saute pas), puis une autorisation donnée dans la carte.
 async function base(x: Outils): Promise<void> {
   // Après l'envoi, la bulle ne doit pas sauter : sa position image par image.
   await x.panneau(`(() => {
@@ -1463,26 +1212,12 @@ async function base(x: Outils): Promise<void> {
   await x.ecrire('Lance avec Bash la commande exacte : touch essai.txt && sleep 3')
   await x.attendre('autorisation', `P.querySelector('.agent-option')`)
   x.note(`carte : ${JSON.stringify(await x.textes('.agent-choix'))}`)
-  x.note(`écran : ${JSON.stringify(x.ecran())}`)
   await x.capture('04-autorisation')
   await x.cliquer('.agent-option')
   await x.attendre('carte partie', `!P.querySelector('.agent-choix')`)
   await x.repos()
   x.note(`éléments : ${JSON.stringify(await x.textes('.agent-fil > *'))}`)
   await x.capture('05-outil')
-  await x.bascule(0)
-  await x.pause(800)
-  x.note(`terminal montre le message : ${x.ecran().includes('Réponds seulement OK')}`)
-  await x.capture('06-terminal')
-  await x.bascule(1)
-  await x.attendre('conversation revenue', `P.querySelector('.agent-texte')`)
-  // Claude se ferme pendant qu'un message part (le core attend 3 s avant de taper).
-  await x.ecrire('NE PAS TAPER DANS LE SHELL')
-  x.touches('ctrl+d', 'ctrl+d')
-  await x.pause(8000)
-  const ecran = x.ecran()
-  x.note(`fin de l'écran : ${JSON.stringify(ecran.trim().split('\n').slice(-3))}`)
-  await x.capture('07-claude-ferme')
 }
 
 // Mode, effort et modèle d'un clic, cases à cocher, « @ », ↑, ⌘F, copie d'un
@@ -1504,9 +1239,7 @@ async function ajouts(x: Outils): Promise<void> {
         20_000
       )
       .catch(async (e) => {
-        x.note(
-          `notes : ${JSON.stringify(await x.textes('.agent-note'))} écran : ${x.ecran().trimEnd().slice(-2500)}`
-        )
+        x.note(`notes : ${JSON.stringify(await x.textes('.agent-note'))}`)
         throw e
       })
   }
@@ -1582,15 +1315,8 @@ async function ajouts(x: Outils): Promise<void> {
   )
   await x.capture('63-cases')
   await x.pause(600)
+  // « Répondre » envoie les deux cases cochées.
   await x.cliquer('.agent-option.suite')
-  await x.attendre(
-    'relecture',
-    `!P.querySelector('.agent-case') && P.querySelector('.agent-option')`,
-    10_000
-  )
-  x.note(`relecture : ${JSON.stringify(await x.textes('.agent-choix'))}`)
-  await x.pause(600)
-  await x.cliquer('.agent-option', 0)
   await x.attendre('choix rendus', `!P.querySelector('.agent-choix')`, 15_000)
   await x.pause(1500)
   await x.repos()
@@ -1949,11 +1675,6 @@ async function fichiers(x: Outils): Promise<void> {
   x.note(`joints : ${JSON.stringify(await x.textes('.agent-joint'))}`)
   await x.capture('10-joints')
   await x.cliquer('.agent-joint button', 1)
-  // Le brouillon et ses fichiers restent au changement de vue.
-  await x.bascule(0)
-  await x.pause(500)
-  await x.bascule(1)
-  await x.pause(500)
   x.note(`joints gardés : ${JSON.stringify(await x.textes('.agent-joint'))}`)
   const avant = (await x.textes('.agent-fil > *')).length
   await x.ecrire('Quelle est la couleur de cette image ? Un seul mot.')

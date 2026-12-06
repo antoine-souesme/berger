@@ -29,22 +29,8 @@ export function messageArrive(
   return !reste && (r !== '' || images > 0)
 }
 
-// Le texte repris du champ de Claude contient-il ce message ? Ses chemins y sont échappés.
-export function messageRepris(a: { texte: string; chemins: string[] }, repris: string): boolean {
-  const r = serrer(repris)
-  if (!r) return false
-  if (a.texte) return r.includes(serrer(a.texte))
-  return a.chemins.some((c) => r.includes(serrer(echapperChemin(c))) || r.includes(serrer(c)))
-}
-
 export const estImage = (chemin: string): boolean =>
   /\.(png|jpe?g|gif|webp|bmp|tiff?|heic)$/i.test(chemin)
-
-// Claude glisse tout de suite dans son travail un message en texte seul, mais
-// garde pour la fin du tour ceux qui ont une image : un message tapé après une
-// image encore en attente attend qu'elle soit prise, sinon il la doublerait.
-export const doitAttendre = (avant: { chemins: string[] }[]): boolean =>
-  avant.some((a) => a.chemins.some(estImage))
 
 // Un message envoyé, découpé pour l'affichage : les chemins absolus en tête
 // (les fichiers joints) à part, puis le texte où les autres chemins sont

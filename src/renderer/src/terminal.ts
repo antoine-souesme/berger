@@ -10,7 +10,6 @@ import {
 } from '@xterm/xterm'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { WebLinksAddon } from '@xterm/addon-web-links'
-import { suggestionEcran, type Morceau } from '../../shared/suggestion'
 import '@xterm/xterm/css/xterm.css'
 import { actionDe } from '../../shared/raccourcis'
 import { sequenceMac } from '../../shared/touches-mac'
@@ -489,28 +488,4 @@ export function donnerClavier(adresse: string): void {
 export function aLeClavier(adresse: string): boolean {
   const o = ouverts.get(adresse)
   return !!o && o.el.contains(document.activeElement)
-}
-
-// La suggestion grisée que Claude Code montre dans son champ, lue sur l'écran
-// du terminal (gardé vivant sous la vue agent) ; null s'il n'y en a pas.
-export function suggestionTerminal(adresse: string): string | null {
-  const o = ouverts.get(adresse)
-  if (!o) return null
-  const b = o.xterm.buffer.active
-  const lignes: Morceau[][] = []
-  for (let y = b.baseY; y < b.baseY + o.xterm.rows; y++) {
-    const ligne = b.getLine(y)
-    if (!ligne) continue
-    const morceaux: Morceau[] = []
-    for (let x = 0; x < ligne.length; x++) {
-      const c = ligne.getCell(x)
-      if (!c || !c.getWidth()) continue
-      const estompe = !!c.isDim()
-      const dernier = morceaux.at(-1)
-      if (dernier && dernier.estompe === estompe) dernier.texte += c.getChars() || ' '
-      else morceaux.push({ texte: c.getChars() || ' ', estompe })
-    }
-    lignes.push(morceaux)
-  }
-  return suggestionEcran(lignes)
 }

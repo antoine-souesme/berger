@@ -1,9 +1,9 @@
 // Sous le champ de message : le modèle et son effort, puis les jauges contexte, 5 h, semaine. Sans
-// valeur, la jauge est absente ; une vieille valeur est grisée, son âge dans la bulle.
+// valeur, la jauge est absente.
 import { EFFORTS, MODELES, MODES, MODES_PROPOSES, nomModele } from '../../shared/ecran-agent'
 import type { ModeHote } from '../../shared/hote'
 import { ouvrirMenu } from './menus'
-import { AGE_MAX, texteAge, type Jauge, type Jauges } from '../../shared/jauges'
+import type { Jauge, Jauges } from '../../shared/jauges'
 import type { Artefact } from '../../shared/conversation'
 
 const ROUGE = 50
@@ -13,16 +13,12 @@ function jauge(nom: string, j: Jauge | null, rougeAuDela: number | null): HTMLEl
   const pct = Math.max(0, Math.floor(j.pct))
   const g = document.createElement('span')
   g.className = 'agent-jauge'
-  const vieille = j.age > AGE_MAX
-  g.classList.toggle('vieille', vieille)
   g.classList.toggle('rouge', rougeAuDela !== null && j.pct > rougeAuDela)
   const remise =
     j.remise === null
       ? ''
       : ` · remise à zéro ${new Date(j.remise).toLocaleString('fr-FR', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`
-  const seuil = j.seuil === undefined ? '' : ` · résumé automatique à ${Math.round(j.seuil)} %`
-  const age = vieille ? ` · relevé ${texteAge(j.age)}` : ''
-  g.title = `${nom} : ${pct} %${seuil}${remise}${age}`
+  g.title = `${nom} : ${pct} %${remise}`
   const libelle = document.createElement('span')
   libelle.textContent = nom
   const barre = document.createElement('span')
@@ -30,13 +26,6 @@ function jauge(nom: string, j: Jauge | null, rougeAuDela: number | null): HTMLEl
   const plein = document.createElement('span')
   plein.style.width = `${Math.min(100, pct)}%`
   barre.append(plein)
-  // Le seuil du résumé automatique : un trait en travers de la barre.
-  if (j.seuil !== undefined) {
-    const trait = document.createElement('i')
-    trait.className = 'seuil'
-    trait.style.left = `${j.seuil}%`
-    barre.append(trait)
-  }
   const valeur = document.createElement('span')
   valeur.textContent = `${pct} %`
   g.append(libelle, barre, valeur)
@@ -56,7 +45,7 @@ function reglage(
   regler: Regler | null
 ): HTMLElement[] {
   if (!valeur) return []
-  // Claude en terminal : montré, pas changé.
+  // Panneau piloté par un autre Berger : montré, pas changé.
   if (!regler) {
     const s = document.createElement('span')
     s.className = 'agent-modele'
@@ -96,7 +85,7 @@ export function remplirJauges(
   el: HTMLElement,
   j: Jauges | null,
   mode: ModeHote | null,
-  regler: Regler | null, // null : Claude en terminal, rien ne se change d'ici
+  regler: Regler | null, // null : panneau d'un autre Berger, rien ne se change d'ici
   miseAJour: string | null = null,
   relancer: () => void = () => {},
   artefact: Artefact | null = null
