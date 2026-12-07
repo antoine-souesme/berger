@@ -403,7 +403,7 @@ function montrerSiDessine(): void {
   }
 }
 
-// ⇧⌘F : le fichier affiché, montré et choisi dans l'explorateur (affiché s'il
+// ⌥⌘F : le fichier affiché, montré et choisi dans l'explorateur (affiché s'il
 // était masqué), qui prend le clavier.
 export function montrerFichierActuel(): void {
   const chemin = fichierAffiche()

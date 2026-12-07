@@ -242,7 +242,7 @@ export function jouerScenario(
       [9000, () => capture('03-masque')],
       [9500, () => touche('e', ['meta', 'shift'])],
       [10500, () => capture('04-affiche')],
-      // ⇧⌘F : tout replié et l'explorateur masqué, le fichier affiché (un fichier
+      // ⌥⌘F : tout replié et l'explorateur masqué, le fichier affiché (un fichier
       // profond, `profond/a/b/c.txt`, écrit ici) est montré et choisi dans l'arbre.
       [
         11000,
@@ -254,7 +254,7 @@ export function jouerScenario(
         }
       ],
       [12500, () => touche('e', ['meta', 'shift'])],
-      [13500, () => touche('f', ['meta', 'shift'])],
+      [13500, () => touche('f', ['meta', 'alt'])],
       [
         15000,
         async () => {

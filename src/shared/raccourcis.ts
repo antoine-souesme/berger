@@ -105,7 +105,7 @@ export const COMMANDES: Commande[] = [
     'explorateur.montrer',
     "Montrer le fichier dans l'explorateur",
     { type: 'explorateur.montrer' },
-    'cmd-shift-f'
+    'cmd-alt-f'
   ),
   cmd('onglet.renommer', "Renommer l'onglet", { type: 'onglet.renommer' }, 'f2'),
   cmd('fichier.nouveau', 'Nouveau fichier', { type: 'fichier.nouveau' }, 'cmd-n'),
@@ -169,9 +169,10 @@ export const COMMANDES: Commande[] = [
 ]
 
 // Touches de Berger hors de la table modifiable : ⌘F (recherche dans le
-// fichier) et la touche réservée à la palette de commandes à venir.
+// fichier) et les touches réservées aux outils à venir.
 const COMMANDES_FIXES: Commande[] = [
   cmd('fichier.chercher', 'Rechercher dans le fichier', { type: 'fichier.chercher' }, 'cmd-f'),
+  cmd('projet.rechercher', 'Rechercher dans le projet', { type: 'rien' }, 'cmd-shift-f'),
   cmd('commandes', 'Commandes', { type: 'rien' }, 'cmd-shift-p')
 ]
 
