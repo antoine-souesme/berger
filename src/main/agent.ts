@@ -339,7 +339,6 @@ export function brancherAgent(
       mode: etatHote?.mode ?? null,
       modele: etatHote?.modele ?? null,
       effort: etatHote?.effort ?? null,
-      reflexion: etatHote?.reflexion ?? null,
       jauges,
       suggestion: etatHote?.suggestion ?? null,
       pilotePar,

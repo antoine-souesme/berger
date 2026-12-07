@@ -1,5 +1,5 @@
-// Les actions qui se suivent partagent une carte repliée : son en-tête dit
-// combien, de quelles sortes, et ce qui tourne en ce moment.
+// Les actions qui se suivent partagent une carte, dépliée d'office (un clic la replie) :
+// son en-tête dit combien, de quelles sortes, et ce qui tourne en ce moment.
 import type { Element } from '../../shared/conversation'
 import {
   estModification,
@@ -43,6 +43,7 @@ const el = (tag: string, classe: string, texte = ''): HTMLElement => {
 function creerGroupe(): HTMLElement {
   const g = el('div', 'agent-outil agent-groupe')
   const d = document.createElement('details')
+  d.open = true
   const s = document.createElement('summary')
   const chevron = icone('chevron-right', 'var(--gris)', 12)
   chevron.classList.add('chevron')
@@ -128,23 +129,5 @@ export function nettoyerGroupes(fil: HTMLElement, elements: Map<string, Element>
   for (const g of fil.querySelectorAll<HTMLElement>(':scope > .agent-groupe')) {
     if (!liste(g).children.length) g.remove()
     else majGroupe(g, elements)
-  }
-}
-
-// Le groupe où Claude travaille est ouvert ; il se replie quand Claude passe à
-// autre chose (un texte le suit, ou le tour est fini). Seuls ces changements
-// le touchent : un groupe fermé à la main pendant le travail le reste. Une
-// erreur ne le garde pas ouvert.
-export function suivreGroupesActifs(fil: HTMLElement, travaille: boolean): void {
-  for (const g of fil.querySelectorAll<HTMLElement>(':scope > .agent-groupe')) {
-    let apres = g.nextElementSibling as HTMLElement | null
-    while (apres && (apres.hidden || apres.classList.contains('en-attente')))
-      apres = apres.nextElementSibling as HTMLElement | null
-    const actif = travaille && !apres
-    if (g.dataset['actif'] === String(actif)) continue
-    g.dataset['actif'] = String(actif)
-    const d = g.querySelector<HTMLDetailsElement>(':scope > details')!
-    if (actif) d.open = true
-    else d.open = false
   }
 }

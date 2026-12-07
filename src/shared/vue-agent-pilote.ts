@@ -2,7 +2,7 @@
 // qu'elle montre selon qui pilote Claude dans le panneau.
 import type { Artefact, Element } from './conversation'
 import type { CommandeFond } from './arriere-plan'
-import type { Demande, ModeHote, Reflexion, Reponse } from './hote'
+import type { Demande, ModeHote, Reponse } from './hote'
 import type { Jauges } from './jauges'
 import type { SousAgent } from './sous-agents'
 
@@ -26,7 +26,6 @@ export type EnvoiAgent = {
   mode: ModeHote | null
   modele: string | null
   effort: string | null
-  reflexion: Reflexion | null // pilote 'hote' seulement
   jauges: Jauges | null
   suggestion: string | null
   pilotePar: string | null // pilote 'lecture' : le Berger qui pilote ce panneau

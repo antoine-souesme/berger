@@ -25,6 +25,7 @@ import { brancherEtatFichiers } from './etat-fichiers'
 import { brancherLangage } from './services/langage'
 import { brancherSchemas } from './services/schemas'
 import { brancherReglages, etatReglages, themeApplication } from './reglages'
+import type { Reflexion } from '../shared/hote'
 import { brancherSons } from './sons'
 import { brancherMajCore } from './maj-core'
 import { couleursFenetre } from '../shared/themes'
@@ -165,8 +166,15 @@ app.whenReady().then(() => {
   // En développement, le Dock montre l'icône de Electron : on y met celle de Berger.
   if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(icon)
   poserMenu(() => fenetre)
+  // La réflexion se règle pour tous les panneaux d'agent : donnée aux Claude lancés.
+  let reflexion = etatReglages().reglages.vueAgent.reflexion
+  let reglerReflexion: ((r: Reflexion) => void) | null = null
   brancherReglages((e) => {
     envoyerA(fenetre, 'berger:reglages', e)
+    if (e.reglages.vueAgent.reflexion !== reflexion) {
+      reflexion = e.reglages.vueAgent.reflexion
+      reglerReflexion?.(reflexion)
+    }
     if (fenetre && !fenetre.isDestroyed())
       fenetre.setBackgroundColor(couleursFenetre(themeApplication().theme).fond)
   })
@@ -211,6 +219,7 @@ app.whenReady().then(() => {
     },
     trace
   })
+  reglerReflexion = (r) => agents.reglerReflexion(r)
   const actions = brancherActions(coeur, () => fenetre, {
     agents,
     berger: basename(app.getPath('userData')),

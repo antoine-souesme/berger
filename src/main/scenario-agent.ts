@@ -1404,8 +1404,8 @@ async function frappe(x: Outils): Promise<void> {
 
 // Une modification de deux passages éloignés, puis un long fichier créé ; un clic
 // sur une ligne ouvre l'éditeur à cet endroit (en dernier).
-// Des lectures à la suite : une seule carte repliée, qui dit combien et de
-// quelles sortes, puis qui s'ouvre au clic.
+// Des lectures à la suite : une seule carte, dépliée d'office, qui dit combien et de
+// quelles sortes, puis qui se replie au clic.
 async function groupes(x: Outils): Promise<void> {
   for (const f of ['un', 'deux', 'trois', 'quatre'])
     writeFileSync(join(x.dossier, `${f}.txt`), `${f}\n`)
@@ -1435,11 +1435,11 @@ async function groupes(x: Outils): Promise<void> {
   x.note(
     `actions seules : ${await x.panneau(`P.querySelectorAll('.agent-fil > .agent-outil:not(.agent-groupe)').length`)}`
   )
-  await x.capture('groupe-replie')
+  await x.capture('groupe-deplie')
   await x.cliquer('.agent-groupe > details > summary')
   await x.pause(400)
   x.note(`ouvert : ${await x.panneau(`P.querySelector('.agent-groupe details').open`)}`)
-  await x.capture('groupe-deplie')
+  await x.capture('groupe-replie')
 }
 
 // Lisibilité (spec, point 13) : pied de la réponse, réponse
@@ -2656,24 +2656,17 @@ async function ecrans(x: Outils): Promise<void> {
   await verifier(x, 'aucune commande envoyée à Claude', !envoyes.length, envoyes.join(', '))
 }
 
-// Le choix « Réflexion » sous le champ : résumée (le texte de la réflexion se déplie),
-// masquée, coupée.
+// La réflexion se règle dans les réglages de Berger (pas sous le champ) et vaut tout de
+// suite pour le panneau ouvert : résumée (le texte de la réflexion se déplie), masquée,
+// coupée. Le fichier des réglages du dossier de données à part est remis à la fin.
 async function reflexion(x: Outils): Promise<void> {
-  await x.attendre(
-    'choix de la réflexion',
-    `P.querySelector('.agent-modele[data-quoi="reflexion"]')`,
-    10_000
+  await verifier(
+    x,
+    'pas de choix de la réflexion sous le champ',
+    !(await x.panneau<boolean>(`!!P.querySelector('.agent-modele[data-quoi="reflexion"]')`)),
+    ''
   )
-  x.note(
-    `choix : ${await x.panneau<string>(`P.querySelector('.agent-modele[data-quoi="reflexion"]').textContent`)}`
-  )
-  await x.cliquer('.agent-modele[data-quoi="reflexion"]')
-  await x.pause(400)
-  await x.capture('98-reflexion-menu')
-  await x.js(
-    `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`
-  )
-  await x.pause(300)
+  const reglages = join(process.env['BERGER_DONNEES'] ?? '', 'reglages.json')
   // Un calcul neuf à chaque fois : sinon Claude reprend le résultat sans réfléchir.
   const question = (a: number, b: number): string =>
     `Réfléchis soigneusement avant de répondre : combien font ${a} × ${b} ? Réponds seulement le nombre, sans outil.`
@@ -2682,12 +2675,8 @@ async function reflexion(x: Outils): Promise<void> {
     ['masquee', 'masquée', 4321, 8765],
     ['coupee', 'coupée', 2468, 1357]
   ] as const) {
-    await x.regler('reflexion', valeur)
-    await x.attendre(
-      `réflexion ${nom}`,
-      `P.querySelector('.agent-modele[data-quoi="reflexion"]')?.textContent === ${JSON.stringify(`réflexion ${nom}`)}`,
-      5000
-    )
+    writeFileSync(reglages, JSON.stringify({ vueAgent: { reflexion: valeur } }))
+    await x.pause(1500)
     const avant = await x.panneau<number>(`P.querySelectorAll('.agent-reflexion').length`)
     await x.ecrire(question(a, b))
     await x.attendre('réponse', `!P.querySelector('.agent-moi.en-attente')`, 90_000)
@@ -2703,4 +2692,5 @@ async function reflexion(x: Outils): Promise<void> {
     await x.pause(300)
     await x.capture(`99-reflexion-${valeur}`)
   }
+  writeFileSync(reglages, '{}')
 }

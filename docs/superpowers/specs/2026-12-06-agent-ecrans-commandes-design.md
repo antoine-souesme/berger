@@ -76,6 +76,11 @@ réflexion, et le dialogue que Claude ouvre quand le modèle refuse une demande.
 
 ### 2. Réflexion
 
+> Changé le 7 décembre 2026 à la demande d'Antoine : le choix n'est plus sous le champ,
+> seulement dans les réglages de Berger (rubrique de la vue agent), et il vaut tout de
+> suite pour tous les panneaux d'agent de ce Berger. Ce qui suit décrit la première
+> version.
+
 - Dans la ligne des réglages sous le champ (modèle, effort, mode), un quatrième
   choix « Réflexion » : « Résumée », « Masquée », « Coupée » (choix des
   libellés). Au lancement : `thinking: { type: 'adaptive', display }` selon le
