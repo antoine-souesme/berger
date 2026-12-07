@@ -6,6 +6,7 @@ import {
   ajouterDossier,
   basculerDeplie,
   basculerRacine,
+  deplierJusqua,
   deWorkspace,
   pourVisionneuse,
   racines,
@@ -61,6 +62,9 @@ export let lignes: Ligne[] = []
 let version = 0
 let dernierDessin = ''
 let racinesSurveillees = ''
+// Le fichier à faire défiler jusqu'à la vue dès que sa ligne est dessinée
+// (ses dossiers se lisent un par un après « Montrer dans l'explorateur »).
+let aMontrer: string | null = null
 
 export const parent = (c: string): string => c.slice(0, c.lastIndexOf('/')) || '/'
 export const nomDe = (c: string): string => c.slice(c.lastIndexOf('/') + 1)
@@ -381,6 +385,37 @@ function dessiner(): void {
     }
   }
   arbre().replaceChildren(...enfants)
+  montrerSiDessine()
+}
+
+function montrerSiDessine(): void {
+  if (!aMontrer) return
+  const l = lignes.find((x) => x.chemin === aMontrer)
+  if (!l) return
+  aMontrer = null
+  selection.clear()
+  selection.add(l.chemin)
+  choisi = l
+  ancre = l.chemin
+  for (const ligne of arbre().querySelectorAll<HTMLElement>('.ligne-arbre')) {
+    ligne.classList.toggle('choisie', ligne.dataset['chemin'] === l.chemin)
+    if (ligne.dataset['chemin'] === l.chemin) ligne.scrollIntoView({ block: 'nearest' })
+  }
+}
+
+// ⇧⌘F : le fichier affiché, montré et choisi dans l'explorateur (affiché s'il
+// était masqué), qui prend le clavier.
+export function montrerFichierActuel(): void {
+  const chemin = fichierAffiche()
+  if (!chemin) return
+  const liste = racinesDuWorkspace()
+  if (!liste.some((r) => chemin.startsWith(r === '/' ? '/' : r + '/')))
+    return annoncer("Ce fichier n'est dans aucun dossier de l'explorateur")
+  aMontrer = chemin
+  if (etat().explorateurMasque) changer((e) => (e.explorateurMasque = false))
+  changerFichiers((x, ws) => deplierJusqua(x, ws, liste, chemin))
+  aRedessiner()
+  requestAnimationFrame(() => arbre().focus())
 }
 
 export function basculerExplorateur(): void {

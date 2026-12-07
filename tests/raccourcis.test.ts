@@ -228,9 +228,7 @@ test('conflits', () => {
       ?.libelle
   ).toBe('Diviser à droite')
   // Les touches fixes de Berger aussi.
-  expect(conflitDe({}, 'panneau.diviserBas', 'cmd-shift-f')?.libelle).toBe(
-    'Rechercher dans le projet'
-  )
+  expect(conflitDe({}, 'panneau.diviserBas', 'cmd-shift-p')?.libelle).toBe('Commandes')
 })
 
 test("⌘, ouvre les réglages, même dans l'éditeur", () => {
@@ -295,3 +293,16 @@ test('⌃B met en arrière-plan, seulement dans la vue agent', () => {
 
 test('la vue agent garde les raccourcis de Berger', () =>
   expect(actionDe(t('KeyT', cmd), 'agent')).toEqual({ type: 'onglet.nouveau' }))
+
+test("⇧⌘F montre le fichier dans l'explorateur, même depuis l'éditeur", () => {
+  const f = t('KeyF', { metaKey: true, shiftKey: true })
+  expect(actionDe(f, 'editeur')).toEqual({ type: 'explorateur.montrer' })
+  expect(actionDe(f, 'explorateur')).toEqual({ type: 'explorateur.montrer' })
+  expect(
+    actionDe(
+      t('KeyF', { metaKey: true, altKey: true }),
+      'editeur',
+      tableRaccourcis({ 'explorateur.montrer': ['cmd-alt-f'] })
+    )
+  ).toEqual({ type: 'explorateur.montrer' })
+})

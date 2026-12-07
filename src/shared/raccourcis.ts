@@ -32,6 +32,7 @@ export type ActionClavier =
   | { type: 'fichier.chercher' }
   | { type: 'fichier.rechercher' }
   | { type: 'explorateur.basculer' }
+  | { type: 'explorateur.montrer' }
   | { type: 'explorateur.renommer' }
   | { type: 'explorateur.copier' }
   | { type: 'explorateur.coller' }
@@ -100,6 +101,12 @@ export const COMMANDES: Commande[] = [
     { type: 'explorateur.basculer' },
     'cmd-shift-e'
   ),
+  cmd(
+    'explorateur.montrer',
+    "Montrer le fichier dans l'explorateur",
+    { type: 'explorateur.montrer' },
+    'cmd-shift-f'
+  ),
   cmd('onglet.renommer', "Renommer l'onglet", { type: 'onglet.renommer' }, 'f2'),
   cmd('fichier.nouveau', 'Nouveau fichier', { type: 'fichier.nouveau' }, 'cmd-n'),
   cmd('fichier.enregistrer', 'Enregistrer', { type: 'fichier.enregistrer' }, 'cmd-s'),
@@ -162,10 +169,9 @@ export const COMMANDES: Commande[] = [
 ]
 
 // Touches de Berger hors de la table modifiable : ⌘F (recherche dans le
-// fichier) et les touches réservées aux outils à venir.
+// fichier) et la touche réservée à la palette de commandes à venir.
 const COMMANDES_FIXES: Commande[] = [
   cmd('fichier.chercher', 'Rechercher dans le fichier', { type: 'fichier.chercher' }, 'cmd-f'),
-  cmd('projet.rechercher', 'Rechercher dans le projet', { type: 'rien' }, 'cmd-shift-f'),
   cmd('commandes', 'Commandes', { type: 'rien' }, 'cmd-shift-p')
 ]
 
@@ -331,6 +337,7 @@ const PRIS_A_L_EDITEUR = new Set<ActionClavier['type']>([
   'agent.voisin',
   'colonne.basculer',
   'explorateur.basculer',
+  'explorateur.montrer',
   'fichier.rechercher',
   'zoom',
   'rien',
