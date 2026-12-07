@@ -466,7 +466,7 @@ function pageVueAgent(e: EtatReglages): HTMLElement[] {
     ),
     ligne(
       'Réflexion',
-      'Au lancement de Claude ; chaque panneau peut en choisir une autre',
+      'Pour tous les panneaux d’agent, tout de suite',
       liste(
         REFLEXIONS.map((x): [string, string] => [LIBELLES_REFLEXION[x], x]),
         r.reflexion,

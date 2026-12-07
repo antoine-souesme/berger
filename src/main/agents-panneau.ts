@@ -30,6 +30,9 @@ export type AgentsPanneau = {
   lancer(panneau: string): void // tout de suite (écran de choix)
   arreter(panneau: string): Promise<void>
   auTravail(): number // pour la confirmation de ⌘Q
+  // Le réglage de la réflexion a changé : donné aux Claude lancés ici (les autres le
+  // liront à leur lancement).
+  reglerReflexion(r: Reflexion): void
   fermerTout(): Promise<void>
   surChangement(f: () => void): () => void
 }
@@ -316,6 +319,11 @@ export function creerAgentsPanneau(o: {
     auTravail: () =>
       [...entrees.values()].filter((e) => !!e.hote && (e.etat?.travaille || !!e.etat?.demande))
         .length,
+    reglerReflexion(r) {
+      for (const e of entrees.values())
+        if (aMoi(e) && e.hote)
+          void e.hote.ordre({ n: 0, type: 'regler', quoi: 'reflexion', valeur: r })
+    },
     async fermerTout() {
       await Promise.all([...entrees.values()].map(fermerHote))
     },

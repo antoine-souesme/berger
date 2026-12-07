@@ -49,14 +49,7 @@ import { derouler } from './agent-deroule'
 import { creerTours, type Tours } from './agent-tours'
 import { creerEpingle, type Epingle } from './agent-epingle'
 import { dureeCommande, sortieCommande, texteReflexion } from '../../shared/tours'
-import {
-  dessinOutil,
-  majGroupeDe,
-  marqueFin,
-  nettoyerGroupes,
-  rangerOutil,
-  suivreGroupesActifs
-} from './agent-groupes'
+import { dessinOutil, majGroupeDe, marqueFin, nettoyerGroupes, rangerOutil } from './agent-groupes'
 import { etat, ouvrirChemins, redessiner } from './etat'
 import { icone, momentane } from './icones'
 import { COULEUR_AGENT } from '../../shared/libelles'
@@ -469,8 +462,7 @@ function recevoir(v: Vue, adresse: string, m: EnvoiAgent): void {
     m.miseAJour ?? null,
     () => void relancer(v, adresse),
     m.artefact ?? null,
-    () => ouvrirEcran(v, adresse, { ecran: 'contexte', reste: '' }),
-    m.pilote === 'hote' ? (m.reflexion ?? null) : null
+    () => ouvrirEcran(v, adresse, { ecran: 'contexte', reste: '' })
   )
   // Un panneau d'agent montre son en-tête dès le lancement, avant tout message.
   majEntete(v.entete, m.session || m.pilote === 'hote' ? m.jauges : null)
@@ -1067,7 +1059,6 @@ function majTravail(v: Vue, adresse: string): void {
   v.suggestion =
     travaille || v.attentes.length || v.choix || v.pilote !== 'hote' ? null : v.suggestionHote
   v.saisie.placeholder = v.suggestion ? `${v.suggestion}  →` : ''
-  suivreGroupesActifs(v.fil, travaille)
   if (v.travaille !== enCours(adresse)) majTours(v, adresse)
   if (!travaille) return
   // Pendant /compact, le journal ne dit rien avant la fin. Un nouvel essai de Claude
