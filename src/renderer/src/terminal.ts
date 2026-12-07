@@ -108,6 +108,33 @@ function envoyerTaille(adresse: string, o: Ouvert): void {
   window.berger.envoyer('berger:taille', { adresse, cols: o.xterm.cols, rows: o.xterm.rows })
 }
 
+// Le rendu graphique dessine chaque lettre sur une toile qu'il range dans le
+// dernier terminal qui en a demandé une. Les lettres courantes sont préparées
+// d'avance, sans terminal : si cette toile est alors dans un terminal caché
+// (changement de workspace), elle est hors de la page et macOS les dessine plus
+// épaisses que les accents, dessinés plus tard dans le terminal affiché. On
+// remet donc la toile dans la page avant chaque lettre dessinée hors de la page.
+let toileCorrigee = false
+const abriToile = document.createElement('div')
+abriToile.style.display = 'none'
+
+function garderToileDansLaPage(webgl: WebglAddon): void {
+  if (toileCorrigee) return
+  const atlas = (webgl as unknown as { _renderer?: { _charAtlas?: object } })._renderer?._charAtlas
+  const proto = atlas && (Object.getPrototypeOf(atlas) as Record<string, unknown>)
+  const dessiner = proto?.['_drawToCache']
+  if (!proto || typeof dessiner !== 'function') return
+  toileCorrigee = true
+  proto['_drawToCache'] = function (this: { _tmpCanvas?: HTMLCanvasElement }, ...args: unknown[]) {
+    const toile = this._tmpCanvas
+    if (toile && !toile.isConnected) {
+      if (!abriToile.isConnected) document.body.append(abriToile)
+      abriToile.append(toile)
+    }
+    return dessiner.apply(this, args)
+  }
+}
+
 // Rendu par la carte graphique, comme Herdr : les caractères de bloc (logo de
 // Claude Code) sont dessinés pleins, sans jour entre les lignes. Le terminal
 // n'est ouvert qu'une fois son élément dans la page (sinon les cases sont mal
@@ -126,6 +153,8 @@ function ouvrir(adresse: string, o: Ouvert): void {
       const webgl = new WebglAddon()
       webgl.onContextLoss(() => webgl.dispose())
       o.xterm.loadAddon(webgl)
+      garderToileDansLaPage(webgl)
+      webgl.onChangeTextureAtlas(() => garderToileDansLaPage(webgl))
     } catch {
       // Pas de WebGL : rendu ordinaire.
     }
