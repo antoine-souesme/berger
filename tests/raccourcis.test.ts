@@ -295,3 +295,17 @@ test('⌃B met en arrière-plan, seulement dans la vue agent', () => {
 
 test('la vue agent garde les raccourcis de Berger', () =>
   expect(actionDe(t('KeyT', cmd), 'agent')).toEqual({ type: 'onglet.nouveau' }))
+
+test("⌥⌘F montre le fichier dans l'explorateur, même depuis l'éditeur", () => {
+  const f = t('KeyF', { metaKey: true, altKey: true })
+  expect(actionDe(f, 'editeur')).toEqual({ type: 'explorateur.montrer' })
+  expect(actionDe(f, 'explorateur')).toEqual({ type: 'explorateur.montrer' })
+  expect(
+    actionDe(
+      t('KeyR', { metaKey: true, altKey: true }),
+      'editeur',
+      tableRaccourcis({ 'explorateur.montrer': ['cmd-alt-r'] })
+    )
+  ).toEqual({ type: 'explorateur.montrer' })
+  expect(actionDe(f, 'editeur', tableRaccourcis({ 'explorateur.montrer': ['cmd-alt-r'] }))).toBeNull()
+})

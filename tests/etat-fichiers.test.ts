@@ -21,7 +21,8 @@ import {
   retirerAbsents,
   retirerDossier,
   suivreDeplacement,
-  toutReplier
+  toutReplier,
+  deplierJusqua
 } from '../src/shared/etat-fichiers'
 
 // Cas utiles repris de ~/dev/playground/herdr-app-mod/tests/files.test.mjs.
@@ -182,4 +183,15 @@ test('un onglet déplacé reste dans son groupe (épinglés devant, ouverts derr
   const f = deplacerOnglet(e, ws, '/p/a', 3)
   expect(deWorkspace(f, ws).epingles).toEqual(['/p/b', '/p/a'])
   expect(deWorkspace(f, ws).ouverts).toEqual(['/p/c', '/p/d'])
+})
+
+test("deplierJusqua déplie la racine la plus proche et les dossiers jusqu'au fichier", () => {
+  const ws = 'w'
+  let e = toutReplier({}, ws, ['/p', '/p/sous', '/q'])
+  e = deplierJusqua(e, ws, ['/p', '/p/sous', '/q'], '/p/sous/a/b/f.ts')
+  expect(deWorkspace(e, ws).replies).toEqual(['/p', '/q'])
+  expect(deWorkspace(e, ws).deplies).toEqual(['/p/sous/a', '/p/sous/a/b'])
+  // Déjà déplié : rien ne change ; hors des racines : rien non plus.
+  expect(deplierJusqua(e, ws, ['/p', '/p/sous', '/q'], '/p/sous/a/b/g.ts')).toBe(e)
+  expect(deplierJusqua(e, ws, ['/p'], '/pp/f.ts')).toBe(e)
 })

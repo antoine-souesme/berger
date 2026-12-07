@@ -32,6 +32,7 @@ export type ActionClavier =
   | { type: 'fichier.chercher' }
   | { type: 'fichier.rechercher' }
   | { type: 'explorateur.basculer' }
+  | { type: 'explorateur.montrer' }
   | { type: 'explorateur.renommer' }
   | { type: 'explorateur.copier' }
   | { type: 'explorateur.coller' }
@@ -99,6 +100,12 @@ export const COMMANDES: Commande[] = [
     "Afficher l'explorateur",
     { type: 'explorateur.basculer' },
     'cmd-shift-e'
+  ),
+  cmd(
+    'explorateur.montrer',
+    "Montrer le fichier dans l'explorateur",
+    { type: 'explorateur.montrer' },
+    'cmd-alt-f'
   ),
   cmd('onglet.renommer', "Renommer l'onglet", { type: 'onglet.renommer' }, 'f2'),
   cmd('fichier.nouveau', 'Nouveau fichier', { type: 'fichier.nouveau' }, 'cmd-n'),
@@ -331,6 +338,7 @@ const PRIS_A_L_EDITEUR = new Set<ActionClavier['type']>([
   'agent.voisin',
   'colonne.basculer',
   'explorateur.basculer',
+  'explorateur.montrer',
   'fichier.rechercher',
   'zoom',
   'rien',

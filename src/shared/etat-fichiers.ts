@@ -256,6 +256,27 @@ export function basculerRacine(e: EtatFichiers, ws: string, racine: string): Eta
   return modifier(e, ws, (w) => ({ replies: basculer(w.replies, racine) }))
 }
 
+// Montrer un fichier dans l'arbre : sa racine (la plus proche) et tous les
+// dossiers entre elle et lui dépliés. Rend `e` tel quel s'il n'est sous aucune racine.
+export function deplierJusqua(
+  e: EtatFichiers,
+  ws: string,
+  racines: string[],
+  chemin: string
+): EtatFichiers {
+  const racine = racines
+    .filter((r) => chemin.startsWith(r === '/' ? '/' : r + '/'))
+    .sort((a, b) => b.length - a.length)[0]
+  if (!racine) return e
+  const dossiers: string[] = []
+  for (let d = chemin.slice(0, chemin.lastIndexOf('/')); d.length > racine.length; )
+    dossiers.unshift(d), (d = d.slice(0, d.lastIndexOf('/')))
+  return modifier(e, ws, (w) => ({
+    replies: sans(w.replies, racine),
+    deplies: [...w.deplies, ...dossiers.filter((d) => !w.deplies.includes(d))]
+  }))
+}
+
 // Tout replier, racines comprises (comme « Réduire les dossiers » de VS Code).
 export function toutReplier(e: EtatFichiers, ws: string, racines: string[]): EtatFichiers {
   return modifier(e, ws, () => ({ deplies: [], replies: [...racines] }))

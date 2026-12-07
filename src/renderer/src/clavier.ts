@@ -28,7 +28,7 @@ import { menuOuvert } from './menus'
 import { ouvrirRechercheFichiers, rechercheOuverte } from './recherche-fichiers'
 import { basculerRetourLigne, chercher, enregistrer, fichierAffiche } from './editeur'
 import { basculerColonne } from './fenetre'
-import { basculerExplorateur } from './explorateur'
+import { basculerExplorateur, montrerFichierActuel } from './explorateur'
 import {
   collerIci,
   copierCheminChoisi,
@@ -143,6 +143,9 @@ function executer(a: ActionClavier): void {
       return
     case 'explorateur.basculer':
       basculerExplorateur()
+      return
+    case 'explorateur.montrer':
+      montrerFichierActuel()
       return
     case 'fichier.rechercher':
       ouvrirRechercheFichiers()

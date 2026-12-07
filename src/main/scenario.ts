@@ -1,6 +1,7 @@
 import {
   appendFileSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -241,7 +242,30 @@ export function jouerScenario(
       [9000, () => capture('03-masque')],
       [9500, () => touche('e', ['meta', 'shift'])],
       [10500, () => capture('04-affiche')],
-      [11000, () => wc.send('berger:scenario-retirer-dossier', { chemin: dossier })]
+      // ⌥⌘F : tout replié et l'explorateur masqué, le fichier affiché (un fichier
+      // profond, `profond/a/b/c.txt`, écrit ici) est montré et choisi dans l'arbre.
+      [
+        11000,
+        () => {
+          mkdirSync(`${dossier}/profond/a/b`, { recursive: true })
+          writeFileSync(`${dossier}/profond/a/b/c.txt`, 'profond\n')
+          void wc.executeJavaScript(`document.getElementById('tout-replier')?.click()`)
+          wc.send('berger:scenario-fichier', { chemin: `${dossier}/profond/a/b/c.txt` })
+        }
+      ],
+      [12500, () => touche('e', ['meta', 'shift'])],
+      [13500, () => touche('f', ['meta', 'alt'])],
+      [
+        15000,
+        async () => {
+          const r = await wc.executeJavaScript(
+            `[...document.querySelectorAll('#arbre .ligne-arbre.choisie')].map((l) => l.dataset.chemin).join(',') + ' clavier=' + (document.activeElement?.id ?? '')`
+          )
+          console.log(`[berger] scenario: montrer ${r}`)
+          await capture('05-montrer')
+        }
+      ],
+      [15500, () => wc.send('berger:scenario-retirer-dossier', { chemin: dossier })]
     ])
     return
   }
