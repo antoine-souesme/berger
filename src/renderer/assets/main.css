@@ -358,6 +358,10 @@ body {
   position: relative;
   z-index: 3;
 }
+/* L'onglet de passage (ouvert d'un clic, remplacé par le suivant) : nom en italique. */
+.onglet-fichier.passage > span:not(.fermer):not(.dossier-onglet) {
+  font-style: italic;
+}
 .ligne-space.glisse {
   z-index: 3;
   background: var(--actif);
