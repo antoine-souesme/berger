@@ -1,6 +1,9 @@
 // Règles pures de l'état des fichiers de chaque workspace : onglets épinglés
 // et ouverts, fichiers récents, dossiers ajoutés à l'explorateur, ordre des
 // racines, dossiers dépliés ; reprise depuis Herdr ; libellés des onglets.
+// L'onglet de passage (comme l'aperçu de VS Code) : au plus un fichier ouvert
+// d'un clic, que l'ouverture suivante remplace à la même place, jusqu'à ce
+// qu'on le garde (double clic, modification, glissement, épinglage).
 // Repris et réécrits de `files.js` et `quickopen.js` (`remember`) du mod
 // `antoine`. Toutes les fonctions rendent un nouvel
 // objet quand quelque chose change, et le même sinon.
@@ -15,9 +18,10 @@ export type FichiersWorkspace = {
   ordreRacines: string[]
   deplies: string[] // dossiers dépliés sous les racines
   replies: string[] // racines repliées (une racine est dépliée par défaut)
+  passage: string[] // l'onglet de passage : 0 ou 1 chemin, toujours aussi dans `ouverts`
 }
 export type EtatFichiers = Record<string, FichiersWorkspace>
-export type OngletFichier = { chemin: string; epingle: boolean }
+export type OngletFichier = { chemin: string; epingle: boolean; passage: boolean }
 
 const MAX_RECENTS = 30
 const CHAMPS = [
@@ -27,7 +31,8 @@ const CHAMPS = [
   'dossiers',
   'ordreRacines',
   'deplies',
-  'replies'
+  'replies',
+  'passage'
 ] as const
 
 const vide = (): FichiersWorkspace => ({
@@ -37,7 +42,8 @@ const vide = (): FichiersWorkspace => ({
   dossiers: [],
   ordreRacines: [],
   deplies: [],
-  replies: []
+  replies: [],
+  passage: []
 })
 
 const objet = (x: unknown): Record<string, unknown> | null =>
@@ -76,6 +82,7 @@ export function lireEtatFichiers(brut: unknown): EtatFichiers | null {
     if (!w) continue
     r[ws] = vide()
     for (const c of CHAMPS) r[ws][c] = chaines(w[c])
+    r[ws].passage = r[ws].passage.filter((c) => r[ws].ouverts.includes(c)).slice(0, 1)
   }
   return r
 }
@@ -111,29 +118,58 @@ export function reprendreFichiersDeHerdr(partage: unknown): EtatFichiers {
 export function ongletsFichiers(e: EtatFichiers, ws: string): OngletFichier[] {
   const w = deWorkspace(e, ws)
   return [
-    ...w.epingles.map((chemin) => ({ chemin, epingle: true })),
-    ...w.ouverts.map((chemin) => ({ chemin, epingle: false }))
+    ...w.epingles.map((chemin) => ({ chemin, epingle: true, passage: false })),
+    ...w.ouverts.map((chemin) => ({ chemin, epingle: false, passage: w.passage.includes(chemin) }))
   ]
 }
 
+const enTeteDesRecents = (recents: string[], c: string): string[] =>
+  estSansTitre(c) ? recents : [c, ...sans(recents, c)].slice(0, MAX_RECENTS)
+
 // Chaque fichier ouvert (s'il ne l'est pas déjà) va à la fin des ouverts et
-// en tête des récents (sauf un fichier temporaire).
+// en tête des récents (sauf un fichier temporaire). Une ouverture gardée :
+// le fichier, s'il était de passage, ne l'est plus.
 export function ouvrirFichiers(e: EtatFichiers, ws: string, chemins: string[]): EtatFichiers {
   return modifier(e, ws, (w) => {
     const ouverts = [...w.ouverts]
     let recents = w.recents
     for (const c of chemins) {
       if (!w.epingles.includes(c) && !ouverts.includes(c)) ouverts.push(c)
-      if (!estSansTitre(c)) recents = [c, ...sans(recents, c)].slice(0, MAX_RECENTS)
+      recents = enTeteDesRecents(recents, c)
     }
-    return { ouverts, recents }
+    return { ouverts, recents, passage: w.passage.filter((c) => !chemins.includes(c)) }
   })
+}
+
+// Ouvrir d'un clic (explorateur, ⌘P) : un fichier qui a déjà un onglet ne
+// change rien aux onglets ; sinon il prend la place de l'onglet de passage
+// (ou va à la fin des ouverts) et devient l'onglet de passage. Un fichier
+// temporaire n'est jamais de passage.
+export function ouvrirEnPassage(e: EtatFichiers, ws: string, chemin: string): EtatFichiers {
+  if (estSansTitre(chemin)) return ouvrirFichiers(e, ws, [chemin])
+  return modifier(e, ws, (w) => {
+    const recents = enTeteDesRecents(w.recents, chemin)
+    if (w.epingles.includes(chemin) || w.ouverts.includes(chemin)) return { recents }
+    const i = w.passage.length ? w.ouverts.indexOf(w.passage[0]) : -1
+    const ouverts =
+      i >= 0
+        ? [...w.ouverts.slice(0, i), chemin, ...w.ouverts.slice(i + 1)]
+        : [...w.ouverts, chemin]
+    return { ouverts, recents, passage: [chemin] }
+  })
+}
+
+// Garder l'onglet de passage (double clic, modification) : il devient un onglet ordinaire.
+export function garderFichier(e: EtatFichiers, ws: string, chemin: string): EtatFichiers {
+  if (!deWorkspace(e, ws).passage.includes(chemin)) return e
+  return modifier(e, ws, (w) => ({ passage: sans(w.passage, chemin) }))
 }
 
 export function epingler(e: EtatFichiers, ws: string, chemin: string): EtatFichiers {
   return modifier(e, ws, (w) => ({
     epingles: w.epingles.includes(chemin) ? w.epingles : [...w.epingles, chemin],
-    ouverts: sans(w.ouverts, chemin)
+    ouverts: sans(w.ouverts, chemin),
+    passage: sans(w.passage, chemin)
   }))
 }
 
@@ -162,7 +198,10 @@ export function deplacerOnglet(
     w.epingles.includes(chemin)
       ? { epingles: placer(w.epingles, index) }
       : w.ouverts.includes(chemin)
-        ? { ouverts: placer(w.ouverts, index - w.epingles.length) }
+        ? {
+            ouverts: placer(w.ouverts, index - w.epingles.length),
+            passage: sans(w.passage, chemin)
+          }
         : {}
   )
 }
@@ -170,7 +209,8 @@ export function deplacerOnglet(
 export function fermerFichierWs(e: EtatFichiers, ws: string, chemin: string): EtatFichiers {
   return modifier(e, ws, (w) => ({
     epingles: sans(w.epingles, chemin),
-    ouverts: sans(w.ouverts, chemin)
+    ouverts: sans(w.ouverts, chemin),
+    passage: sans(w.passage, chemin)
   }))
 }
 
@@ -200,7 +240,8 @@ export function retirerAbsents(e: EtatFichiers, existe: (chemin: string) => bool
   for (const ws of Object.keys(e))
     r = modifier(r, ws, (w) => ({
       epingles: w.epingles.filter(existe),
-      ouverts: w.ouverts.filter(existe)
+      ouverts: w.ouverts.filter(existe),
+      passage: w.passage.filter(existe)
     }))
   return r
 }
@@ -269,8 +310,8 @@ export function deplierJusqua(
     .sort((a, b) => b.length - a.length)[0]
   if (!racine) return e
   const dossiers: string[] = []
-  for (let d = chemin.slice(0, chemin.lastIndexOf('/')); d.length > racine.length; )
-    dossiers.unshift(d), (d = d.slice(0, d.lastIndexOf('/')))
+  for (let d = chemin.slice(0, chemin.lastIndexOf('/')); d.length > racine.length;)
+    (dossiers.unshift(d), (d = d.slice(0, d.lastIndexOf('/'))))
   return modifier(e, ws, (w) => ({
     replies: sans(w.replies, racine),
     deplies: [...w.deplies, ...dossiers.filter((d) => !w.deplies.includes(d))]
