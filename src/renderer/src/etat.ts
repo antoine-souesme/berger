@@ -4,7 +4,10 @@
 import { ETAT_PAR_DEFAUT, type EtatFenetre } from '../../shared/etat-fenetre'
 import { barre, memeOnglet, type RefOnglet } from '../../shared/onglets'
 import {
+  deWorkspace,
+  garderFichier,
   ongletsFichiers,
+  ouvrirEnPassage,
   ouvrirFichiers,
   type EtatFichiers,
   type OngletFichier
@@ -171,6 +174,32 @@ export function ouvrirChemins(chemins: string[]): void {
   changerFichiers((x, ws) => ouvrirFichiers(x, ws, chemins))
   if (!workspaceOuvert() || !e.fichiersWs) return
   changer((x) => (x.onglet = { type: 'fichier', chemin: chemins[chemins.length - 1] }))
+}
+
+// Oublier le modèle de l'éditeur d'un fichier qui n'a plus d'onglet : branché
+// par l'éditeur (`etat.ts` ne l'importe pas).
+let oublierFichier: (chemin: string) => void = () => {}
+
+export function brancherOubliFichier(f: (chemin: string) => void): void {
+  oublierFichier = f
+}
+
+// Clic dans l'explorateur ou ⌘P : le fichier s'ouvre dans l'onglet de
+// passage (ou s'affiche s'il a déjà un onglet). Le fichier qu'il remplace,
+// s'il n'a plus d'onglet dans aucun workspace, voit son modèle oublié.
+export function ouvrirEnPassageUi(chemin: string): void {
+  const w = workspaceOuvert()
+  if (!w || !e.fichiersWs) return
+  const ancien = deWorkspace(e.fichiersWs, w.id).passage[0]
+  changerFichiers((x, ws) => ouvrirEnPassage(x, ws, chemin))
+  changer((x) => (x.onglet = { type: 'fichier', chemin }))
+  const tous = Object.values(e.fichiersWs).flatMap((f) => [...f.epingles, ...f.ouverts])
+  if (ancien && ancien !== chemin && !tous.includes(ancien)) oublierFichier(ancien)
+}
+
+// L'onglet de passage devient un onglet ordinaire (double clic, modification).
+export function garderFichierUi(chemin: string): void {
+  changerFichiers((x, ws) => garderFichier(x, ws, chemin))
 }
 
 // ⌘N ou double clic dans la barre d'onglets : un fichier temporaire « Sans
