@@ -176,12 +176,17 @@ export function ouvrirChemins(chemins: string[]): void {
   changer((x) => (x.onglet = { type: 'fichier', chemin: chemins[chemins.length - 1] }))
 }
 
-// Oublier le modèle de l'éditeur d'un fichier qui n'a plus d'onglet : branché
-// par l'éditeur (`etat.ts` ne l'importe pas).
+// Oublier le modèle de l'éditeur d'un fichier qui n'a plus d'onglet, et
+// savoir s'il est modifié : branchés par l'éditeur (`etat.ts` ne l'importe pas).
 let oublierFichier: (chemin: string) => void = () => {}
+let fichierModifie: (chemin: string) => boolean = () => false
 
-export function brancherOubliFichier(f: (chemin: string) => void): void {
-  oublierFichier = f
+export function brancherOubliFichier(
+  oublier: (chemin: string) => void,
+  modifie: (chemin: string) => boolean
+): void {
+  oublierFichier = oublier
+  fichierModifie = modifie
 }
 
 // Clic dans l'explorateur ou ⌘P : le fichier s'ouvre dans l'onglet de
@@ -191,7 +196,7 @@ export function ouvrirEnPassageUi(chemin: string): void {
   const w = workspaceOuvert()
   if (!w || !e.fichiersWs) return
   const ancien = deWorkspace(e.fichiersWs, w.id).passage[0]
-  changerFichiers((x, ws) => ouvrirEnPassage(x, ws, chemin))
+  changerFichiers((x, ws) => ouvrirEnPassage(x, ws, chemin, fichierModifie))
   changer((x) => (x.onglet = { type: 'fichier', chemin }))
   const tous = Object.values(e.fichiersWs).flatMap((f) => [...f.epingles, ...f.ouverts])
   if (ancien && ancien !== chemin && !tous.includes(ancien)) oublierFichier(ancien)

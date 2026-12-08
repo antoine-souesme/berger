@@ -907,7 +907,8 @@ export function jouerScenario(
     // de a.md est oublié), double clic sur l'onglet b.md (gardé), clic sur c.md
     // puis frappe (gardé et modifié) et ⌘Z (reste gardé), clic puis double clic
     // sur a.md dans l'explorateur (gardé, un seul onglet), ⌘P « d.md » Entrée (de
-    // passage). Les onglets du dossier sont fermés et la racine retirée à la fin.
+    // passage), puis d.md réécrit sur le disque (rechargé, reste de passage).
+    // Les onglets du dossier sont fermés et la racine retirée à la fin.
     const dossier = process.env['BERGER_SCENARIO_DOSSIER'] ?? ''
     if (!dossier.includes('berger-essai')) {
       console.error('[berger] passage scenario refused: the folder must contain berger-essai')
@@ -997,6 +998,10 @@ export function jouerScenario(
       await pause(1500)
       await lire('6-palette-d')
       await capture('03-palette')
+      // 7. Un agent réécrit d.md sur le disque : il est rechargé et reste de passage.
+      writeFileSync(`${dossier}/d.md`, '# Fichier d\n\nRéécrit sur le disque.\n')
+      await pause(2000)
+      await lire('7-disque-d')
       wc.send('berger:scenario-oublier', { prefixe: dossier })
       await pause(800)
       await lire('fin')

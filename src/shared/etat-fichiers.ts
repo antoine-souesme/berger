@@ -144,13 +144,20 @@ export function ouvrirFichiers(e: EtatFichiers, ws: string, chemins: string[]): 
 // Ouvrir d'un clic (explorateur, ⌘P) : un fichier qui a déjà un onglet ne
 // change rien aux onglets ; sinon il prend la place de l'onglet de passage
 // (ou va à la fin des ouverts) et devient l'onglet de passage. Un fichier
-// temporaire n'est jamais de passage.
-export function ouvrirEnPassage(e: EtatFichiers, ws: string, chemin: string): EtatFichiers {
+// temporaire n'est jamais de passage. Un onglet de passage `modifie` (changé
+// hors de l'éditeur affiché, par un renommage F2) est gardé, pas remplacé.
+export function ouvrirEnPassage(
+  e: EtatFichiers,
+  ws: string,
+  chemin: string,
+  modifie: (chemin: string) => boolean = () => false
+): EtatFichiers {
   if (estSansTitre(chemin)) return ouvrirFichiers(e, ws, [chemin])
   return modifier(e, ws, (w) => {
     const recents = enTeteDesRecents(w.recents, chemin)
     if (w.epingles.includes(chemin) || w.ouverts.includes(chemin)) return { recents }
-    const i = w.passage.length ? w.ouverts.indexOf(w.passage[0]) : -1
+    const ancien = w.passage[0]
+    const i = ancien && !modifie(ancien) ? w.ouverts.indexOf(ancien) : -1
     const ouverts =
       i >= 0
         ? [...w.ouverts.slice(0, i), chemin, ...w.ouverts.slice(i + 1)]

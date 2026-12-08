@@ -58,6 +58,7 @@ import {
   fermerFichierAvecQuestion,
   fichierAffiche,
   initEditeur,
+  modifie,
   oublierFichier,
   quitterAvecQuestion,
   raisonEchec,
@@ -93,7 +94,7 @@ function agentsEtTerminaux(): PlaceAgent[] {
 brancherClavier()
 initWorkspaces()
 brancherFichiers(fermerFichierAvecQuestion)
-brancherOubliFichier(oublierFichier)
+brancherOubliFichier(oublierFichier, modifie)
 initColonne({ choisirAgent: choisirPlace })
 
 // Le contenu de la colonne de droite : l'onglet de terminal ou le fichier.

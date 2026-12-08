@@ -273,3 +273,10 @@ test("un fichier Sans titre ne s'ouvre jamais en passage", () => {
   const e = ouvrirEnPassage({}, ws, 'sans-titre:/Sans titre-1')
   expect(deWorkspace(e, ws).passage).toEqual([])
 })
+
+test("un onglet de passage modifié hors de l'éditeur affiché n'est pas remplacé", () => {
+  const base = ouvrirEnPassage(ouvrirFichiers({}, ws, ['/p/a.ts']), ws, '/p/b.ts')
+  const e = ouvrirEnPassage(base, ws, '/p/c.ts', (c) => c === '/p/b.ts')
+  expect(deWorkspace(e, ws).ouverts).toEqual(['/p/a.ts', '/p/b.ts', '/p/c.ts'])
+  expect(deWorkspace(e, ws).passage).toEqual(['/p/c.ts'])
+})
