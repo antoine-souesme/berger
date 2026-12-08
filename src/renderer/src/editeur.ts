@@ -311,8 +311,14 @@ export function initEditeur(m: string): void {
   if (import.meta.env.DEV)
     (window as unknown as { bergerEssai: unknown }).bergerEssai = { monaco, editeur, modifie }
   editeur.onDidChangeCursorPosition(dessinerPosition)
-  editeur.onDidChangeModelContent(() => {
-    if (affiche) suivreModifies(affiche)
+  // Pendant un ⌘Z (ou ⇧⌘Z), Monaco ne remet la version du modèle qu'après
+  // l'évènement : on regarde juste après, sinon le point de « modifié » resterait
+  // sur un fichier revenu à son état enregistré.
+  editeur.onDidChangeModelContent((ev) => {
+    const chemin = affiche
+    if (!chemin) return
+    if (ev.isUndoing || ev.isRedoing) queueMicrotask(() => suivreModifies(chemin))
+    else suivreModifies(chemin)
   })
 }
 

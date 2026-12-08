@@ -310,8 +310,8 @@ export function deplierJusqua(
     .sort((a, b) => b.length - a.length)[0]
   if (!racine) return e
   const dossiers: string[] = []
-  for (let d = chemin.slice(0, chemin.lastIndexOf('/')); d.length > racine.length;)
-    (dossiers.unshift(d), (d = d.slice(0, d.lastIndexOf('/'))))
+  for (let d = chemin.slice(0, chemin.lastIndexOf('/')); d.length > racine.length; )
+    dossiers.unshift(d), (d = d.slice(0, d.lastIndexOf('/')))
   return modifier(e, ws, (w) => ({
     replies: sans(w.replies, racine),
     deplies: [...w.deplies, ...dossiers.filter((d) => !w.deplies.includes(d))]
