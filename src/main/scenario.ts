@@ -73,6 +73,8 @@ import { jouerAgent, SPACE_TERMINAL } from './scenario-agent'
 //   Étape 1 : place la fenêtre (ou plein écran avec BERGER_SCENARIO_PLEIN=1), affiche le space de
 //   test, ouvre a.ts, tire le séparateur des spaces, déplie src, capture, journal, puis quitte
 //   (comme ⌘Q). Étape 2 : capture et journal de ce qui est revenu. Dossier Berger-dev seulement.
+// BERGER_SCENARIO=passage BERGER_SCENARIO_DOSSIER=<dossier berger-essai…> BERGER_SCENARIO_SORTIE=<préfixe>
+//   L'onglet de passage (dossier avec a.md, b.md, c.md, d.md) : voir le bloc du scénario.
 // BERGER_SCENARIO=raccourcis : ⌃1, ⌃2, ⌥⌘], ⌥⌘[, ⌘], ⌘[ et le tri des agents, avec le
 //   space et l'agent choisis après chaque touche dans le journal.
 type Mod = 'meta' | 'shift' | 'alt' | 'control'
@@ -895,6 +897,115 @@ export function jouerScenario(
       [8000, () => lire('milieu')],
       [8200, () => capture('video')]
     ])
+    return
+  }
+
+  if (scenario === 'passage') {
+    // L'onglet de passage. BERGER_SCENARIO_DOSSIER (berger-essai…) contient a.md,
+    // b.md, c.md et d.md ; il est ajouté comme racine de l'explorateur. Clic sur
+    // a.md (de passage, en italique), clic sur b.md (il prend sa place, le modèle
+    // de a.md est oublié), double clic sur l'onglet b.md (gardé), clic sur c.md
+    // puis frappe (gardé et modifié) et ⌘Z (reste gardé), clic puis double clic
+    // sur a.md dans l'explorateur (gardé, un seul onglet), ⌘P « d.md » Entrée (de
+    // passage), puis d.md réécrit sur le disque (rechargé, reste de passage).
+    // Les onglets du dossier sont fermés et la racine retirée à la fin.
+    const dossier = process.env['BERGER_SCENARIO_DOSSIER'] ?? ''
+    if (!dossier.includes('berger-essai')) {
+      console.error('[berger] passage scenario refused: the folder must contain berger-essai')
+      return
+    }
+    const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms * lent))
+    const ligne = (nom: string): string => `#arbre .ligne-arbre[data-chemin="${dossier}/${nom}"]`
+    const onglet = (nom: string): string => `.onglet-fichier[data-chemin="${dossier}/${nom}"]`
+    // Un vrai double clic : le second clic arrive après le redessin du premier.
+    const clic = async (sel: string, clickCount = 1): Promise<void> => {
+      for (let n = 1; n <= clickCount; n++) {
+        const p: Point | null = await wc.executeJavaScript(`(() => {
+          const el = document.querySelector(${JSON.stringify(sel)})
+          if (!el) return null
+          el.scrollIntoView({ block: 'nearest' })
+          const r = el.getBoundingClientRect()
+          return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
+        })()`)
+        if (!p) return console.error(`[berger] scenario: not found ${sel}`)
+        wc.sendInputEvent({ type: 'mouseMove', x: p.x, y: p.y })
+        wc.sendInputEvent({ type: 'mouseDown', x: p.x, y: p.y, button: 'left', clickCount: n })
+        wc.sendInputEvent({ type: 'mouseUp', x: p.x, y: p.y, button: 'left', clickCount: n })
+        if (n < clickCount) await pause(120)
+      }
+    }
+    const lire = async (nom: string): Promise<void> => {
+      const r = await wc.executeJavaScript(`(() => {
+        const sous = (c) => c.startsWith(${JSON.stringify(dossier + '/')})
+        const onglets = [...document.querySelectorAll('.onglet-fichier')]
+          .filter((o) => sous(o.dataset.chemin))
+          .map((o) => {
+            const n = o.querySelector('span:not(.fermer):not(.dossier-onglet)')
+            return o.dataset.chemin.split('/').pop() +
+              (o.classList.contains('passage') ? ' [passage]' : '') +
+              (o.classList.contains('actif') ? ' [actif]' : '') +
+              (o.querySelector('.fermer.modifie') ? ' [modifié]' : '') +
+              ' ' + getComputedStyle(n).fontStyle
+          })
+        const modeles = window.bergerEssai.monaco.editor.getModels()
+          .map((m) => m.uri.path).filter(sous).map((c) => c.split('/').pop()).sort()
+        return onglets.join(' | ') + ' — modèles: ' + modeles.join(',')
+      })()`)
+      console.log(`[berger] scenario: passage ${nom} ${r}`)
+    }
+    const editer = (code: string): Promise<unknown> =>
+      wc.executeJavaScript(
+        `(() => { const e = window.bergerEssai.editeur; const m = window.bergerEssai.monaco; ${code} })()`
+      )
+    void (async () => {
+      await pause(2500)
+      wc.send('berger:scenario-oublier', { prefixe: dossier })
+      await pause(300)
+      wc.send('berger:scenario-dossier', { chemin: dossier })
+      await pause(1500)
+      await clic(ligne('a.md'))
+      await pause(1200)
+      await lire('1-clic-a')
+      await capture('01-passage')
+      await clic(ligne('b.md'))
+      await pause(1200)
+      await lire('2-clic-b')
+      await clic(onglet('b.md'), 2)
+      await pause(800)
+      await lire('3-double-clic-onglet-b')
+      await clic(ligne('c.md'))
+      await pause(1200)
+      await lire('4-clic-c')
+      await editer(`e.executeEdits('essai', [{ range: new m.Range(1, 1, 1, 1), text: 'x' }])`)
+      await pause(800)
+      await lire('4-frappe-c')
+      await capture('02-garde')
+      await editer(`e.focus()`)
+      touche('z', ['meta'])
+      await pause(800)
+      await lire('4-annule-c')
+      await clic(ligne('a.md'))
+      await pause(1200)
+      await lire('5-clic-a')
+      await clic(ligne('a.md'), 2)
+      await pause(800)
+      await lire('5-double-clic-a')
+      touche('p', ['meta'])
+      await pause(800)
+      wc.insertText('d.md')
+      await pause(1200)
+      touche('Enter')
+      await pause(1500)
+      await lire('6-palette-d')
+      await capture('03-palette')
+      // 7. Un agent réécrit d.md sur le disque : il est rechargé et reste de passage.
+      writeFileSync(`${dossier}/d.md`, '# Fichier d\n\nRéécrit sur le disque.\n')
+      await pause(2000)
+      await lire('7-disque-d')
+      wc.send('berger:scenario-oublier', { prefixe: dossier })
+      await pause(800)
+      await lire('fin')
+    })()
     return
   }
 

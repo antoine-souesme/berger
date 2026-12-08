@@ -11,7 +11,7 @@ import {
   type FichierRacine,
   type Trouve
 } from '../../shared/recherche'
-import { etat, ouvrirChemins, workspaceOuvert } from './etat'
+import { etat, ouvrirEnPassageUi, workspaceOuvert } from './etat'
 import { racinesDuWorkspace } from './explorateur'
 import { icone, iconeMaterial } from './icones'
 
@@ -99,7 +99,7 @@ export function ouvrirRechercheFichiers(): void {
   const ouvrir = (t: Trouve | undefined): void => {
     if (!t) return
     fermer()
-    ouvrirChemins([cheminDe(t.fichier)])
+    ouvrirEnPassageUi(cheminDe(t.fichier))
   }
 
   const dessiner = (): void => {

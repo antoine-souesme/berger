@@ -26,6 +26,7 @@ import {
   changerFichiers,
   etat,
   ouvrirChemins,
+  ouvrirEnPassageUi,
   spacesVisiblesUi,
   surChangement,
   workspaceOuvert
@@ -222,7 +223,7 @@ function cliquer(l: Ligne, ev: MouseEvent): void {
   choisir(l)
   if (!l.dossier) {
     if (fichierAffiche() !== l.chemin && !pourVisionneuse(l.chemin)) laisserLeClavier()
-    ouvrirChemins([l.chemin])
+    ouvrirEnPassageUi(l.chemin)
   } else if (l.chemin === l.racine) changerFichiers((x, ws) => basculerRacine(x, ws, l.chemin))
   else changerFichiers((x, ws) => basculerDeplie(x, ws, l.chemin))
 }
@@ -374,6 +375,10 @@ function dessiner(): void {
     ligne.dataset['chemin'] = l.chemin
     ligne.title = l.chemin
     ligne.addEventListener('click', (ev) => cliquer(l, ev))
+    // Double clic sur un fichier : son onglet de passage devient gardé.
+    ligne.addEventListener('dblclick', (ev) => {
+      if (!l.dossier && !ev.metaKey && !ev.shiftKey) ouvrirChemins([l.chemin])
+    })
     rappels.ligneDessinee(ligne, l)
     enfants.push(ligne)
     enfants.push(...rappels.lignesEnPlus(l))

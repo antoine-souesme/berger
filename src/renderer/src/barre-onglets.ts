@@ -18,6 +18,7 @@ import {
   changerFichiers,
   etat,
   fichiersDuWorkspace,
+  garderFichierUi,
   nouveauFichierTemporaire,
   ongletAffiche,
   ongletsAffiches,
@@ -124,14 +125,19 @@ function ongletTerminal(space: VueSpace, onglet: VueOnglet, actif: boolean): HTM
 // Un onglet de fichier (maquette explorateur.html d) : icône Material, nom,
 // dossier en gris quand deux noms se ressemblent ; à droite la punaise d'un
 // épinglé, le point d'un fichier non enregistré (il gagne), sinon la croix.
+// L'onglet de passage a son nom en italique ; un double clic le garde.
 function ongletFichier(
   o: OngletFichier,
   libelle: { nom: string; dossier: string },
   actif: boolean
 ): HTMLElement {
-  const { chemin, epingle } = o
+  const { chemin, epingle, passage } = o
   const el = document.createElement('div')
-  el.className = 'onglet onglet-fichier' + (actif ? ' actif' : '') + (epingle ? ' epingle' : '')
+  el.className =
+    'onglet onglet-fichier' +
+    (actif ? ' actif' : '') +
+    (epingle ? ' epingle' : '') +
+    (passage ? ' passage' : '')
   el.title = chemin
   el.dataset['chemin'] = chemin
   const ref: RefOnglet = { type: 'fichier', chemin }
@@ -161,6 +167,10 @@ function ongletFichier(
   })
   el.append(bout)
   el.addEventListener('click', () => afficherOnglet(ref))
+  el.addEventListener('dblclick', (e) => {
+    e.stopPropagation()
+    garderFichierUi(chemin)
+  })
   el.addEventListener('auxclick', (e) => {
     if (e.button === 1) void fermerOnglet(ref)
   })

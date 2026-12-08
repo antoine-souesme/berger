@@ -24,7 +24,15 @@ import { organiserImports, suivreModele } from './langage'
 import { dossierAffiche } from '../../shared/libelles'
 import { fermerFichierWs, ouvrirFichiers, suivreDeplacement } from '../../shared/etat-fichiers'
 import { estSansTitre, nomSansTitre } from '../../shared/sans-titre'
-import { changer, changerFichiers, etat, redessiner, spaceAffiche, surChangement } from './etat'
+import {
+  changer,
+  changerFichiers,
+  etat,
+  garderFichierUi,
+  redessiner,
+  spaceAffiche,
+  surChangement
+} from './etat'
 import { dossierDuClavier } from './panneaux'
 import { retourLigneApresReglage } from '../../shared/etat-fenetre'
 import { icone } from './icones'
@@ -153,6 +161,8 @@ export function modifie(chemin: string): boolean {
 
 function suivreModifies(chemin: string): void {
   const m = modifie(chemin)
+  // Modifié, l'onglet de passage devient gardé (et le reste après ⌘Z).
+  if (m) garderFichierUi(chemin)
   if (etat().modifies.has(chemin) === m) return
   if (m) etat().modifies.add(chemin)
   else etat().modifies.delete(chemin)
@@ -301,8 +311,13 @@ export function initEditeur(m: string): void {
   if (import.meta.env.DEV)
     (window as unknown as { bergerEssai: unknown }).bergerEssai = { monaco, editeur, modifie }
   editeur.onDidChangeCursorPosition(dessinerPosition)
+  // On regarde juste après l'évènement : pendant un ⌘Z, Monaco ne remet la
+  // version du modèle qu'après lui, et un rechargement depuis le disque note la
+  // version enregistrée juste après. Sinon le point de « modifié » resterait
+  // après ⌘Z, et un fichier réécrit par un agent garderait l'onglet de passage.
   editeur.onDidChangeModelContent(() => {
-    if (affiche) suivreModifies(affiche)
+    const chemin = affiche
+    if (chemin) queueMicrotask(() => suivreModifies(chemin))
   })
 }
 
