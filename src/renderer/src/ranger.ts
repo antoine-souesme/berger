@@ -353,6 +353,41 @@ async function deposer(sources: string[], cible: string, copier: boolean): Promi
   for (const d of new Set(liste.map(parent))) relire(d)
 }
 
+// Les lignes de l'arbre en cours de glissement. Le glissement de macOS ne rend
+// pas de « dragend » à la page : il est fini au premier mouvement sans bouton
+// enfoncé, au premier clic ou au premier dépôt dans la fenêtre.
+let glissees: string[] | null = null
+
+function marquerGlissees(): void {
+  for (const r of arbre().querySelectorAll('.glissee')) r.classList.remove('glissee')
+  for (const s of glissees ?? [])
+    arbre()
+      .querySelector(`.ligne-arbre[data-chemin="${CSS.escape(s)}"]`)
+      ?.classList.add('glissee')
+}
+
+function finirGlisser(): void {
+  if (!glissees) return
+  glissees = null
+  surligner(null)
+  marquerGlissees()
+  window.removeEventListener('mousemove', siRelache, true)
+  window.removeEventListener('mousedown', finirGlisser, true)
+}
+
+function siRelache(ev: MouseEvent): void {
+  if (!(ev.buttons & 1)) finirGlisser()
+}
+
+function commencerGlisser(sources: string[]): void {
+  finirGlisser()
+  glissees = sources
+  marquerGlissees()
+  window.addEventListener('mousemove', siRelache, true)
+  window.addEventListener('mousedown', finirGlisser, true)
+  window.berger.envoyer('berger:glisser-dehors', { chemins: sources })
+}
+
 function brancherGlisser(ligne: HTMLElement, l: Ligne): void {
   ligne.draggable = !edition
   ligne.addEventListener('dragstart', (ev) => {
@@ -365,14 +400,10 @@ function brancherGlisser(ligne: HTMLElement, l: Ligne): void {
     const sources = selection.has(l.chemin)
       ? sansRacines(lignes.filter((x) => selection.has(x.chemin))).map((x) => x.chemin)
       : [l.chemin]
-    dt.setData(INTERNE, JSON.stringify(sources))
-    dt.effectAllowed = 'copyMove'
-    requestAnimationFrame(() => {
-      for (const s of sources)
-        arbre()
-          .querySelector(`.ligne-arbre[data-chemin="${CSS.escape(s)}"]`)
-          ?.classList.add('glissee')
-    })
+    // Un glissement de fichiers de macOS plutôt qu'un glisser-déposer HTML :
+    // il peut sortir de Berger (Finder, navigateur, autre application).
+    ev.preventDefault()
+    commencerGlisser(sources)
   })
   ligne.addEventListener('dragend', () => {
     surligner(null)
@@ -390,7 +421,8 @@ function brancherGlisser(ligne: HTMLElement, l: Ligne): void {
     if (!types.includes(INTERNE) && !types.includes('Files')) return
     ev.preventDefault()
     ev.stopPropagation()
-    ev.dataTransfer!.dropEffect = types.includes('Files') || ev.altKey ? 'copy' : 'move'
+    ev.dataTransfer!.dropEffect =
+      (types.includes('Files') && !glissees) || ev.altKey ? 'copy' : 'move'
     surligner(dossierDe(l))
   })
   ligne.addEventListener('drop', (ev) => {
@@ -411,13 +443,13 @@ function brancherGlisser(ligne: HTMLElement, l: Ligne): void {
     ev.stopPropagation()
     surligner(null)
     const interne = dt.getData(INTERNE)
-    if (interne) void deposer(JSON.parse(interne) as string[], dossierDe(l), ev.altKey)
-    else if (dt.files.length)
-      void deposer(
-        [...dt.files].map((f) => window.berger.cheminDe(f)).filter(Boolean),
-        dossierDe(l),
-        true
-      )
+    if (interne) return void deposer(JSON.parse(interne) as string[], dossierDe(l), ev.altKey)
+    if (!dt.files.length) return
+    const chemins = [...dt.files].map((f) => window.berger.cheminDe(f)).filter(Boolean)
+    // Les lignes de l'arbre, revenues dans l'arbre : déplacées (copiées avec ⌥).
+    const revenues = !!glissees && chemins.every((c) => glissees!.includes(c))
+    finirGlisser()
+    void deposer(chemins, dossierDe(l), revenues ? ev.altKey : true)
   })
 }
 
@@ -472,6 +504,9 @@ export function initRanger(): void {
     },
     true
   )
+  // Un dépôt n'importe où dans la fenêtre termine un glissement parti de l'arbre
+  // (après que l'arbre, un terminal ou une vue agent l'a reçu).
+  window.addEventListener('drop', () => setTimeout(finirGlisser))
   window.addEventListener(
     'drop',
     (ev) => {

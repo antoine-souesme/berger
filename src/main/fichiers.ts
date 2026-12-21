@@ -1,5 +1,6 @@
-import { clipboard, dialog, ipcMain, nativeImage, shell, type BrowserWindow } from 'electron'
+import { app, clipboard, dialog, ipcMain, nativeImage, shell, type BrowserWindow } from 'electron'
 import { spawn } from 'child_process'
+import { existsSync } from 'fs'
 import { mkdtemp, writeFile } from 'fs/promises'
 import { tmpdir } from 'os'
 import { basename, join } from 'path'
@@ -66,6 +67,21 @@ function brancherDisque(fenetre: () => BrowserWindow | null): void {
       return chemin
     }
   )
+  // Glisser des lignes de l'explorateur hors de Berger (Finder, navigateur, autre
+  // application) : un glissement de fichiers de macOS, que Berger reçoit aussi
+  // s'il est lâché dans sa propre fenêtre.
+  ipcMain.on('berger:glisser-dehors', async (e, { chemins }: { chemins: string[] }) => {
+    const existants = chemins.filter((c) => existsSync(c))
+    if (!existants.length) return
+    const icon = await app.getFileIcon(existants[0], { size: 'normal' }).catch(() => null)
+    if (e.sender.isDestroyed()) return
+    trace(`glisser dehors : ${existants.length} élément(s)`)
+    e.sender.startDrag({
+      file: existants[0],
+      files: existants,
+      icon: icon && !icon.isEmpty() ? icon : nativeImage.createFromNamedImage('NSMultipleDocuments')
+    })
+  })
   ipcMain.handle('berger:dossier', (_e, { dossier }) => listerDossier(dossier))
   ipcMain.handle('berger:git', (_e, { racine }) => statutGit(racine))
   ipcMain.handle('berger:texte-commit', (_e, { chemin }) => texteAuCommit(chemin))
