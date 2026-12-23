@@ -143,6 +143,7 @@ function garderToileDansLaPage(webgl: WebglAddon): void {
 function ouvrir(adresse: string, o: Ouvert): void {
   o.ouvert = true
   o.xterm.open(o.el)
+  garderClicLien(o.el, o.xterm)
   if (o.clavierEnAttente) {
     o.clavierEnAttente = false
     o.xterm.focus()
@@ -339,6 +340,25 @@ export function vueTerminal(adresse: string): HTMLElement {
     o.attente = setTimeout(() => ajuster(adresse, o), PAUSE_REDIMENSION)
   }).observe(el)
   return el
+}
+
+// Un programme qui suit la souris (Claude Code en plein écran) ouvre lui-même
+// les liens qu'on clique, et ne sait pas que ⌘ est tenue : le ⌘-clic sur un
+// lien, que Berger ouvre, ne lui est pas transmis (sinon il s'ouvre deux fois).
+// xterm repère le lien sur `.xterm-screen` et envoie le clic au programme
+// depuis l'élément au-dessus : on arrête le clic entre les deux.
+function garderClicLien(el: HTMLElement, xterm: Terminal): void {
+  const ecran = el.querySelector<HTMLElement>('.xterm-screen')
+  ecran?.addEventListener('mousedown', (ev) => {
+    if (ev.button !== 0 || !ev.metaKey || xterm.modes.mouseTrackingMode === 'none') return
+    // Classe posée par xterm quand la souris est sur un lien.
+    if (!ecran.classList.contains('xterm-cursor-pointer')) return
+    ev.preventDefault()
+    ev.stopPropagation()
+    xterm.focus()
+    // Le panneau, lui, doit voir le clic (il devient le panneau choisi).
+    el.dispatchEvent(new MouseEvent('mousedown', ev))
+  })
 }
 
 // ⌘-clic sur un lien : une adresse web s'ouvre dans le navigateur, un fichier

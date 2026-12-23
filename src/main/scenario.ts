@@ -1136,6 +1136,12 @@ export function jouerScenario(
         `[berger] scenario: liens clic ${modifiers.join('+') || 'seul'} ${Date.now() % 100000}`
       )
     }
+    // `cat -v` montre les clics qu'il reçoit (`^[[<0;…M`).
+    const clicsRecus = async (quand: string): Promise<void> => {
+      const ecran = spawnSync('hc', ['read', await adresse()], { encoding: 'utf8' }).stdout
+      const n = ecran.match(/\[<0;\d+;\d+M/g)?.length ?? 0
+      console.log(`[berger] scenario: liens souris, clics reçus par le programme (${quand}) ${n}`)
+    }
     const liste: (() => void | Promise<void>)[] = [
       async () => {
         const r: { space?: string } = await wc.executeJavaScript(SPACE_TERMINAL)
@@ -1155,7 +1161,22 @@ export function jouerScenario(
       () => clic([]),
       () => clic(['meta']),
       () => capture('liens'),
-      () => wc.insertText(`clear; cd ${JSON.stringify(essai)}; echo "Modifié note.md:3 aussi"`),
+      // Un programme qui suit la souris (comme Claude Code) reçoit le clic seul,
+      // mais pas le ⌘-clic sur un lien (il l'ouvrirait une seconde fois).
+      () =>
+        wc.insertText(
+          `clear; printf '\\033[?1000h\\033[?1006h'; echo "Voir https://example.com/berger-souris"; cat -v`
+        ),
+      () => touche('Enter'),
+      () => clic([]),
+      () => clicsRecus('clic seul'),
+      () => clic(['meta']),
+      () => clicsRecus('puis ⌘-clic'),
+      () => touche('c', ['control']),
+      () =>
+        wc.insertText(
+          `printf '\\033[?1000l\\033[?1006l'; clear; cd ${JSON.stringify(essai)}; echo "Modifié note.md:3 aussi"`
+        ),
       () => touche('Enter'),
       // Le core met quelques secondes à donner le nouveau dossier du terminal :
       // on attend que le bandeau du panneau le montre, puis on clique.
